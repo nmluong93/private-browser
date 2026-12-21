@@ -19,6 +19,9 @@ crates grow cross-dependencies, and untested fixes regress.
 - Every feature and bugfix ships with tests. Bugfixes start with a failing
   regression test. CI fails a PR that changes core source without tests
   (`scripts/check-tests-touched.sh`) unless labelled `no-tests-needed`.
+- Security and privacy rules are listed in `CLAUDE.md` with a full checklist
+  in `docs/security-privacy.md`; any confirmed privacy or security issue
+  blocks merge.
 - Lints: `unsafe_code` forbidden; clippy warnings are errors; no
   `unwrap`/`expect`/`panic!` in library code.
 - Review: a Claude `code-reviewer` agent (`.claude/agents/code-reviewer.md`)

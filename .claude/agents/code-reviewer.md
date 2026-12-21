@@ -19,7 +19,9 @@ git diff --merge-base origin/main...HEAD   # or: git diff main...HEAD
 git diff                                    # plus uncommitted work
 ```
 
-Read `CLAUDE.md` (and any `CLAUDE.md` in touched directories) first. Then read
+Read `CLAUDE.md` (and any `CLAUDE.md` in touched directories) first. If the
+change touches networking, storage, filter lists, FFI, settings, logging or
+`pb-privacy`, also read `docs/security-privacy.md` and apply its checklist. Then read
 the changed hunks with enough surrounding context to judge them. Open a whole
 file, or the callers and tests of a changed public item, only when the hunk
 alone is not enough. Do not read unchanged crates.
@@ -32,10 +34,15 @@ branch exists and is given to you, review only the commits since it.
 1. **Correctness.** Logic errors, unhandled edge cases (empty input, last tab,
    malformed URL, unicode/IDN hosts), error paths, integer overflow, wrong
    state transitions.
-2. **Privacy and security.** Anything that could leak user data: logging URLs
-   or page content, new network calls not going through a port, identifiers in
-   requests, weakened defaults (cookies, HTTPS-only, GPC, tracking params),
-   unsigned filter-list data trusted, new `unsafe`, secrets committed.
+2. **Privacy and security** (the "Security and privacy rules" in `CLAUDE.md`).
+   Anything that could leak user data: URLs, page content or identifiers in
+   logs, errors or `Debug` output; new outgoing requests; identifiers in
+   requests; private-tab data reaching disk; weakened defaults (cookies,
+   HTTPS-only, GPC, tracking params); raw user strings reaching the engine
+   without `prepare_navigation`; unsigned filter-list data trusted; panics on
+   external input; new `unsafe`; secrets committed; new tracking, analytics
+   or unvetted networking/crypto dependencies. Every confirmed privacy or
+   security issue is BLOCKING.
 3. **Architecture rules** from `CLAUDE.md`:
    - core depends on nothing platform-specific; no new crate dependency edge
      outside the allowed graph without an ADR;

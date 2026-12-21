@@ -1,0 +1,74 @@
+# Security and privacy checklist
+
+The rules in `CLAUDE.md` are the summary. This is the checklist the
+`code-reviewer` agent and human reviewers apply to every PR that touches
+networking, storage, filter lists, FFI, settings or `pb-privacy`.
+
+## Data flows
+
+- [ ] The change adds no outgoing request, or the request is one of: a page
+      load the user started, a signed filter-list update, an opt-in update
+      check. Anything else has an ADR and is listed in the published
+      "requests the browser makes" document.
+- [ ] Requests made by the browser itself carry no user or device identifier,
+      no cookies, and a generic User-Agent.
+- [ ] No new third-party SDK, analytics, ads, attribution or crash-reporting
+      library.
+
+## Logging and errors
+
+- [ ] No URL, hostname, query, page title, page content, search term, cookie,
+      form value, file path inside user data, or identifier is logged, put in
+      an error message, a panic message, or a `Debug` impl that may be logged.
+- [ ] Error enums carry kinds/codes. `PortError::Platform(String)` holds a
+      short fixed reason, never user data.
+
+## Defaults and settings
+
+- [ ] Every `PrivacyPolicy` default stays the most private option (enforced by
+      `defaults_are_the_most_private_choice`).
+- [ ] A new setting that reduces privacy is off by default, explained in the
+      UI, and covered by an ADR.
+
+## Private tabs and data at rest
+
+- [ ] Private tabs use non-persistent engine data stores (`open_tab(.., true)`).
+- [ ] Nothing from a private tab reaches disk: history, bookmarks suggestions,
+      session restore, cache, thumbnails, logs, crash data.
+- [ ] Persistent user data (history, bookmarks) is encrypted at rest with keys
+      from `SecureStore`. "Burn" / clear-data removes keys and files.
+
+## Untrusted input
+
+- [ ] URLs go through `pb_privacy::prepare_navigation` (http/https only,
+      HTTPS upgrade, tracking-parameter stripping) before reaching state or
+      the engine.
+- [ ] Parsers of filter lists, URLs and engine messages bound input size and
+      recursion and return errors instead of panicking.
+- [ ] No `unwrap`/`expect`/indexing that can panic on external input.
+- [ ] Engine callbacks (navigation events, script messages) are validated;
+      injected scripts never expose core functions to page JavaScript without
+      origin checks.
+
+## Integrity and secrets
+
+- [ ] Filter-list bundles are rejected unless the Ed25519 signature verifies
+      against a public key compiled into the app; failed updates roll back to
+      the last good bundle.
+- [ ] No secrets, private keys, tokens, `.env`, keystores or provisioning
+      profiles committed (see `.gitignore`).
+- [ ] Crypto comes from vetted crates chosen in an ADR; no custom primitives.
+
+## Dependencies and platform
+
+- [ ] New dependencies are justified in the PR, pinned, and the lockfile is
+      committed. Networking/crypto/parser dependencies have an ADR.
+- [ ] OS permissions are requested only when the feature is used.
+- [ ] No `unsafe` in the core; FFI only through generated UniFFI bindings.
+
+## Tests
+
+- [ ] Each privacy or security fix has a regression test that reproduces the
+      leak or bypass and fails without the fix.
+- [ ] New privacy behavior is tested at the unit level and end to end through
+      `pb-api` with fake ports.

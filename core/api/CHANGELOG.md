@@ -7,3 +7,7 @@ version bump and a migration note here.
 ## 0.1.0 (unreleased)
 
 - Initial `Core` facade: `new`, `dispatch`, `snapshot`, `blocking_strategy`.
+- `dispatch` is atomic: on any error the state is unchanged and tabs opened
+  for the failed command are closed.
+- Navigation URLs must be `http(s)`; `http` is upgraded to `https` when
+  `https_only` is on.

@@ -23,7 +23,13 @@
 - [ ] Core stays platform-free; engine differences use `EngineCapabilities`
 - [ ] No new crate dependency edge (or ADR added and `scripts/check_architecture.py` updated)
 - [ ] `pb-api` public changes noted in `core/api/CHANGELOG.md`
-- [ ] No URLs, page content or identifiers logged; no new network calls outside a port
+
+## Security and privacy (see `docs/security-privacy.md`)
+
+- [ ] No new outgoing request (or ADR added); no telemetry or tracking dependency
+- [ ] No URLs, page content or identifiers in logs, errors or `Debug` output
+- [ ] Privacy defaults unchanged or stricter; private tabs write nothing to disk
+- [ ] External input validated; no panics on it; no secrets committed
 
 ## Verification
 

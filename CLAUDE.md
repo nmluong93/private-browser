@@ -58,6 +58,48 @@ A new edge between our crates needs an ADR and an update to
 `scripts/check_architecture.py`, which CI runs. Domain crates must not depend on
 `pb-api`. No cycles.
 
+## Security and privacy rules (non-negotiable)
+
+This is a privacy product: a privacy regression is a release blocker, like a
+crash. Full checklist with examples: `docs/security-privacy.md` (read it
+before touching networking, storage, filter lists, FFI or anything in
+`pb-privacy`).
+
+1. **No data leaves the device except what the user asked for.** The browser
+   itself may only make: page loads the user started, signed filter-list
+   updates, and (opt-in) update checks. Any new outgoing request needs an ADR.
+   No telemetry, analytics, crash reporting, or third-party SDKs by default.
+2. **Never log or persist sensitive data.** No URLs, hostnames, page content,
+   search terms, cookies, form data or tab titles in logs, errors, panics,
+   metrics or crash reports. Error types carry codes, not user data.
+3. **Private by default.** Defaults in `PrivacyPolicy` are always the most
+   private option. Weakening a default, or adding a setting that weakens
+   privacy, needs an ADR and the user's opt-in.
+4. **Private tabs leave no trace.** Nothing from a private tab is written to
+   disk (history, cache, cookies, session restore, thumbnails, logs).
+5. **Treat all web and network input as hostile.** URLs, filter lists, page
+   messages and engine callbacks are untrusted: parse with strict types,
+   bound sizes, never `unwrap` on them. Navigation only allows `http(s)`
+   (`pb_privacy::prepare_navigation`); never pass a raw user string to the engine.
+6. **Verify before trusting.** Filter-list bundles and updates are rejected
+   unless their Ed25519 signature verifies; a bad update rolls back.
+7. **Secrets stay in the platform secure store.** Keys only via `SecureStore`;
+   never hard-code, log or commit keys, tokens or signing material. Data at
+   rest (history, bookmarks) is encrypted.
+8. **Memory safety.** `unsafe` is forbidden in the core. FFI goes only through
+   generated UniFFI bindings in `pb-api`.
+9. **Minimal, vetted dependencies.** Every new crate, Swift package or Gradle
+   dependency is justified in the PR; anything doing networking, crypto, or
+   parsing untrusted input needs an ADR. Pin versions; commit lockfiles. No
+   ads, tracking or analytics libraries, ever.
+10. **Least privilege on platforms.** Request only the OS permissions a feature
+    needs, when it needs them; no background network or location use the user
+    did not enable.
+11. **Use vetted crypto only.** No hand-rolled cryptography; use well-reviewed
+    crates (e.g. `ring`, `ed25519-dalek`) chosen in an ADR.
+12. **Security fixes are tested like bugs**: a regression test that reproduces
+    the leak or bypass first, then the fix.
+
 ## Modularity conventions
 
 - One responsibility per crate, one concept per module. If a file passes ~400
@@ -72,8 +114,6 @@ A new edge between our crates needs an ADR and an update to
   / `expect()` / `panic!` in library code outside tests (clippy enforces this).
 - No `unsafe` in the core (`unsafe_code = "forbid"` at workspace level). FFI
   glue will live only in `pb-api` once UniFFI is added, behind an ADR.
-- Privacy by construction: the core makes no network calls on its own except
-  through a port, and never logs URLs, page content or identifiers.
 
 ## Testing policy: every feature and bugfix ships with tests
 
@@ -86,7 +126,7 @@ A new edge between our crates needs an ADR and an update to
   conformance suite against its real adapter in CI.
 - Tests are deterministic: no network, no wall clock, no sleeps. Inject time
   and I/O through ports/fakes.
-- Test names describe behavior: `closing_last_tab_opens_a_blank_tab`.
+- Test names describe behavior: `closing_the_only_tab_leaves_no_active_tab`.
 - CI fails a PR that changes source under `core/*/src` without touching tests
   (`scripts/check-tests-touched.sh`). Pure refactors/docs may use the
   `no-tests-needed` label, and the PR description must say why.

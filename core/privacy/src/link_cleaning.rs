@@ -46,6 +46,7 @@ pub fn is_tracking_param(name: &str) -> bool {
 ///
 /// The fragment, the order of the remaining parameters and their encoding are
 /// preserved. If no parameter is removed, the URL is returned as parsed.
+/// Only `&` separates parameters; legacy `;`-separated queries are left as is.
 pub fn clean_url(input: &str) -> Result<CleanedUrl, Error> {
     let mut url = Url::parse(input).map_err(|_| Error::InvalidUrl)?;
 

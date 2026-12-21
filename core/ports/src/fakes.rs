@@ -30,6 +30,7 @@ pub enum EngineCall {
 #[derive(Debug, Default)]
 pub struct FakeEngine {
     caps: EngineCapabilities,
+    fail_loads: bool,
     open: Mutex<BTreeMap<TabId, bool>>,
     calls: Mutex<Vec<EngineCall>>,
 }
@@ -39,6 +40,17 @@ impl FakeEngine {
     pub fn with_capabilities(caps: EngineCapabilities) -> Self {
         Self {
             caps,
+            ..Self::default()
+        }
+    }
+
+    /// A fault-injection fake whose `load_url` always fails with
+    /// [`PortError::Platform`]. Deliberately breaks the engine contract; use it
+    /// only to test how the core handles engine failures.
+    pub fn with_failing_loads(caps: EngineCapabilities) -> Self {
+        Self {
+            caps,
+            fail_loads: true,
             ..Self::default()
         }
     }
@@ -79,6 +91,9 @@ impl EnginePort for FakeEngine {
     fn load_url(&self, id: TabId, url: &str) -> Result<(), PortError> {
         if !lock(&self.open).contains_key(&id) {
             return Err(PortError::UnknownTab(id.0));
+        }
+        if self.fail_loads {
+            return Err(PortError::Platform("injected load failure".into()));
         }
         lock(&self.calls).push(EngineCall::Load(id, url.to_owned()));
         Ok(())
