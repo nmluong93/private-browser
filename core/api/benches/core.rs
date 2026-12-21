@@ -1,0 +1,78 @@
+//! Benchmarks for the core's per-action hot paths: applying a command and
+//! taking the state snapshot the UI renders, with many tabs open.
+//!
+//! Run with `cargo bench -p pb-api`.
+
+#![allow(clippy::unwrap_used, missing_docs)]
+
+use std::hint::black_box;
+use std::sync::Arc;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use pb_api::{Command, Core, EngineCapabilities, EngineEvent, PrivacyPolicy};
+use pb_ports::RuleFormat;
+use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget};
+
+const TABS: usize = 100;
+
+fn core_with_tabs() -> Core {
+    let caps = EngineCapabilities {
+        declarative_rules: true,
+        private_sessions: true,
+        ..EngineCapabilities::default()
+    };
+    let engine = Arc::new(FakeEngine::with_capabilities(caps));
+    let target = Arc::new(RecordingShieldsTarget::new(vec![
+        RuleFormat::WebKitContentRules,
+    ]));
+    let mut core = Core::new(engine, target, PrivacyPolicy::default()).unwrap();
+    for i in 0..TABS {
+        core.dispatch(Command::OpenTab {
+            url: Some(format!(
+                "https://site{i}.example/a/long/path/to/an/article?id={i}"
+            )),
+            private: false,
+        })
+        .unwrap();
+    }
+    core
+}
+
+fn bench(c: &mut Criterion) {
+    let mut core = core_with_tabs();
+    let tab = core.snapshot().tabs()[TABS / 2].id;
+
+    c.bench_function("snapshot_100_tabs", |b| {
+        b.iter(|| black_box(core.snapshot()));
+    });
+    c.bench_function("dispatch_activate_100_tabs", |b| {
+        b.iter(|| black_box(core.dispatch(Command::ActivateTab(tab)).unwrap()));
+    });
+    c.bench_function("dispatch_navigate_100_tabs", |b| {
+        b.iter(|| {
+            black_box(
+                core.dispatch(Command::Navigate {
+                    tab,
+                    url: "https://news.example/story?id=1&utm_source=x".into(),
+                })
+                .unwrap(),
+            )
+        });
+    });
+    c.bench_function("engine_event_progress_100_tabs", |b| {
+        let mut percent = 0u8;
+        b.iter(|| {
+            percent = (percent + 1) % 100;
+            black_box(core.handle_engine_event(EngineEvent::Progress { tab, percent }))
+        });
+    });
+    c.bench_function("address_bar_classify", |b| {
+        b.iter(|| black_box(core.classify_address_bar(black_box("news.example/world/story?id=7"))));
+    });
+    c.bench_function("address_bar_classify_search", |b| {
+        b.iter(|| black_box(core.classify_address_bar(black_box("private browser benchmarks"))));
+    });
+}
+
+criterion_group!(benches, bench);
+criterion_main!(benches);

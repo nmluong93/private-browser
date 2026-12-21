@@ -9,4 +9,10 @@ pub enum Error {
     /// The URL scheme is not one the browser navigates to (only http and https).
     #[error("URL scheme not allowed")]
     DisallowedScheme,
+    /// The address-bar input is empty.
+    #[error("empty input")]
+    EmptyInput,
+    /// The address-bar input is longer than the limit.
+    #[error("input too long")]
+    InputTooLong,
 }

@@ -1,29 +1,36 @@
 use std::sync::Arc;
 
-use pb_ports::{EnginePort, ShieldsTarget};
-use pb_privacy::{PrivacyPolicy, prepare_navigation};
-use pb_shields::{BlockingStrategy, Compiled, Decision, RequestInfo, SharedMatcher};
+use pb_ports::{EngineEvent, EnginePort, EnginePrivacy, RulePayload, ShieldsTarget, TabId};
+use pb_privacy::{
+    AddressInput, PrivacyPolicy, interpret_input, prepare_navigation, validate_page_url,
+};
+use pb_shields::{BlockingStrategy, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
-    engine: Arc<dyn EnginePort>,
-    shields_target: Arc<dyn ShieldsTarget>,
-    policy: PrivacyPolicy,
-    shields: BlockingStrategy,
+    pub(crate) engine: Arc<dyn EnginePort>,
+    pub(crate) shields_target: Arc<dyn ShieldsTarget>,
+    pub(crate) policy: PrivacyPolicy,
+    pub(crate) shields: BlockingStrategy,
     /// Current per-request rules. Shared so a network thread can match
     /// without locking the core, and still see rule updates.
-    matcher: SharedMatcher,
-    state: BrowserState,
+    pub(crate) matcher: SharedMatcher,
+    /// Declarative rules as compiled, before site exceptions are added, so
+    /// exceptions can change without recompiling the lists.
+    pub(crate) base_rules: Option<RulePayload>,
+    pub(crate) exceptions: SiteExceptions,
+    pub(crate) state: BrowserState,
 }
 
 impl Core {
-    /// Create a core for an engine and its shields target.
+    /// Create a core for an engine and its shields target, and give the
+    /// engine the policy's privacy settings.
     ///
-    /// Fails if the engine cannot apply content blocking: an ad-free browser
-    /// must not start without shields.
+    /// Fails if the engine cannot apply content blocking (an ad-free browser
+    /// must not start without shields) or rejects the privacy settings.
     pub fn new(
         engine: Arc<dyn EnginePort>,
         shields_target: Arc<dyn ShieldsTarget>,
@@ -31,56 +38,33 @@ impl Core {
     ) -> Result<Self, Error> {
         let shields =
             BlockingStrategy::select(engine.capabilities(), &shields_target.accepted_formats())?;
+        engine.apply_privacy(engine_privacy(&policy))?;
         Ok(Self {
             engine,
             shields_target,
             policy,
             shields,
             matcher: SharedMatcher::default(),
+            base_rules: None,
+            exceptions: SiteExceptions::new(),
             state: BrowserState::default(),
         })
     }
 
-    /// Install filter rules built with [`pb_shields::compile`] for this
-    /// core's [`blocking_strategy`](Self::blocking_strategy).
-    ///
-    /// Compiling takes from milliseconds to seconds for full lists, so shells
-    /// run `compile` on a background thread and call this, which is cheap,
-    /// with the result. On error the previous rules stay active.
-    pub fn install_rules(&mut self, compiled: Compiled) -> Result<(), Error> {
-        if !compiled.fits(self.shields) {
-            return Err(pb_shields::Error::StrategyMismatch.into());
-        }
-        match compiled {
-            Compiled::Matcher(m) => self.matcher.replace(m),
-            Compiled::Rules(payload) => self.shields_target.apply(&payload)?,
-        }
+    /// The privacy policy in force.
+    pub fn policy(&self) -> &PrivacyPolicy {
+        &self.policy
+    }
+
+    /// Change the privacy policy. The engine gets the new settings first; if
+    /// it rejects them the old policy stays.
+    pub fn set_policy(&mut self, policy: PrivacyPolicy) -> Result<(), Error> {
+        self.engine.apply_privacy(engine_privacy(&policy))?;
+        self.policy = policy;
         Ok(())
     }
 
-    /// Decide a network request, for engines using
-    /// [`BlockingStrategy::PerRequest`].
-    ///
-    /// Allows everything until rules are installed, and always allows for
-    /// declarative engines, which block inside the engine instead.
-    pub fn check_request(&self, request: &RequestInfo) -> Decision {
-        self.matcher.decide(request)
-    }
-
-    /// A handle for a network thread to decide requests without going
-    /// through the core. It stays valid across rule updates: later
-    /// [`install_rules`](Self::install_rules) calls are seen by every handle.
-    /// `None` for declarative engines, which block inside the engine.
-    pub fn request_matcher(&self) -> Option<SharedMatcher> {
-        (self.shields == BlockingStrategy::PerRequest).then(|| self.matcher.clone())
-    }
-
-    /// The blocking strategy chosen for this engine.
-    pub fn blocking_strategy(&self) -> BlockingStrategy {
-        self.shields
-    }
-
-    /// Current state snapshot for the UI to render.
+    /// Current state snapshot for the UI to render. O(1): tabs are shared.
     pub fn snapshot(&self) -> BrowserState {
         self.state.clone()
     }
@@ -93,13 +77,82 @@ impl Core {
     /// The command is atomic: on any error (invalid command, rejected URL or
     /// engine failure) the state is unchanged, and a tab the engine opened
     /// for this command is closed again.
+    ///
+    /// Commands that close many tabs at once ([`Command::CloseAllPrivateTabs`],
+    /// [`Command::DiscardBackgroundTabs`]) first run the effects that can
+    /// fail the command (showing the newly focused tab), then close tabs
+    /// best effort: a tab the engine fails to close is still gone from the
+    /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
         let cmd = self.sanitize(cmd)?;
+        let bulk_close = matches!(
+            cmd,
+            Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
+        );
         let mut next = self.state.clone();
         let effects = next.apply(cmd)?;
-        self.run_all(effects)?;
+        if bulk_close {
+            let (closes, rest): (Vec<Effect>, Vec<Effect>) = effects
+                .into_iter()
+                .partition(|e| matches!(e, Effect::CloseTab(_)));
+            self.run_all(rest)?;
+            for close in closes {
+                // Best effort, see above; the adapter contract makes this
+                // fail only for tabs the engine no longer has.
+                let _ = self.run(close);
+            }
+        } else {
+            self.run_all(effects)?;
+        }
         self.state = next;
         Ok(self.snapshot())
+    }
+
+    /// Handle what the user typed in the address bar: load it in `tab`, or
+    /// in a new tab (private if `private`) when `tab` is `None`. Web
+    /// addresses are prepared like any navigation; other text is searched
+    /// with the policy's search engine.
+    pub fn submit_address_bar(
+        &mut self,
+        input: &str,
+        tab: Option<TabId>,
+        private: bool,
+    ) -> Result<BrowserState, Error> {
+        let url = interpret_input(input, &self.policy)?.into_url();
+        let cmd = match tab {
+            Some(tab) => Command::Navigate { tab, url },
+            None => Command::OpenTab {
+                url: Some(url),
+                private,
+            },
+        };
+        self.dispatch(cmd)
+    }
+
+    /// Classify address-bar input without loading it, e.g. to show
+    /// "Search" or "Go" while the user types. O(input length).
+    pub fn classify_address_bar(&self, input: &str) -> Result<AddressInput, Error> {
+        Ok(interpret_input(input, &self.policy)?)
+    }
+
+    /// Fold in something the engine reported. Returns whether the state
+    /// changed, so the shell redraws only when needed.
+    ///
+    /// Event data is untrusted: URLs are checked with
+    /// [`validate_page_url`] and titles are sanitized. Events for tabs that
+    /// are gone are ignored.
+    pub fn handle_engine_event(&mut self, event: EngineEvent) -> bool {
+        self.state.apply_event(event, validate_page_url)
+    }
+
+    /// Free memory: drop the engine view of every background tab that is
+    /// not private, keeping placeholders that reload when shown. Call on the
+    /// platform's memory-pressure signal. Returns how many were discarded.
+    pub fn on_memory_pressure(&mut self) -> Result<usize, Error> {
+        let before = self.state.tabs().iter().filter(|t| t.discarded).count();
+        let snap = self.dispatch(Command::DiscardBackgroundTabs)?;
+        let after = snap.tabs().iter().filter(|t| t.discarded).count();
+        Ok(after.saturating_sub(before))
     }
 
     fn sanitize(&self, cmd: Command) -> Result<Command, Error> {
@@ -113,6 +166,12 @@ impl Core {
                 tab,
                 url: prepare(&url)?,
             },
+            Command::RestoreTabs { mut tabs, active } => {
+                for t in &mut tabs {
+                    t.url = prepare(&t.url)?;
+                }
+                Command::RestoreTabs { tabs, active }
+            }
             other => other,
         })
     }
@@ -139,11 +198,25 @@ impl Core {
     }
 
     fn run(&self, effect: Effect) -> Result<(), Error> {
+        let engine = &self.engine;
         match effect {
-            Effect::OpenTab { id, private } => self.engine.open_tab(id, private)?,
-            Effect::CloseTab(id) => self.engine.close_tab(id)?,
-            Effect::LoadUrl(id, url) => self.engine.load_url(id, &url)?,
+            Effect::OpenTab { id, private } => engine.open_tab(id, private)?,
+            Effect::CloseTab(id) => engine.close_tab(id)?,
+            Effect::LoadUrl(id, url) => engine.load_url(id, &url)?,
+            Effect::GoBack(id) => engine.go_back(id)?,
+            Effect::GoForward(id) => engine.go_forward(id)?,
+            Effect::Reload(id) => engine.reload(id)?,
+            Effect::Stop(id) => engine.stop(id)?,
         }
         Ok(())
+    }
+}
+
+/// The part of the policy the engine enforces itself.
+fn engine_privacy(policy: &PrivacyPolicy) -> EnginePrivacy {
+    EnginePrivacy {
+        block_third_party_cookies: policy.block_third_party_cookies,
+        send_gpc: policy.send_gpc,
+        https_only: policy.https_only,
     }
 }

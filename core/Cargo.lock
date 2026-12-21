@@ -443,11 +443,13 @@ dependencies = [
 name = "pb-api"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "pb-ports",
  "pb-privacy",
  "pb-shields",
  "pb-state",
  "proptest",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -464,6 +466,7 @@ dependencies = [
 name = "pb-privacy"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "thiserror 2.0.21",
  "url",
 ]
@@ -485,6 +488,7 @@ name = "pb-state"
 version = "0.1.0"
 dependencies = [
  "pb-ports",
+ "proptest",
  "thiserror 2.0.21",
 ]
 

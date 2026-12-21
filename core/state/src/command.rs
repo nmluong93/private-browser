@@ -1,7 +1,16 @@
 use pb_ports::TabId;
 
+/// A tab to recreate from a saved session, already validated by the caller.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RestoredTab {
+    /// Page URL to load when the tab is first shown.
+    pub url: String,
+    /// Last known title, shown while the tab is a placeholder.
+    pub title: Option<String>,
+}
+
 /// A user intent sent from the UI to the core.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Command {
     /// Open a new tab, optionally private, optionally loading a URL, and focus it.
     OpenTab {
@@ -11,8 +20,9 @@ pub enum Command {
         private: bool,
     },
     /// Close a tab. If it was active, the nearest remaining tab becomes active.
+    /// Non-private tabs can be brought back with [`Command::ReopenClosedTab`].
     CloseTab(TabId),
-    /// Focus a tab.
+    /// Focus a tab. A discarded tab is reopened in the engine and reloaded.
     ActivateTab(TabId),
     /// Load a URL in a tab.
     Navigate {
@@ -21,10 +31,37 @@ pub enum Command {
         /// URL to load, already cleaned by the caller.
         url: String,
     },
+    /// Go one page back in the tab's history.
+    GoBack(TabId),
+    /// Go one page forward in the tab's history.
+    GoForward(TabId),
+    /// Reload the tab's page.
+    Reload(TabId),
+    /// Stop loading the tab's page.
+    Stop(TabId),
+    /// Reopen the most recently closed non-private tab at its old position.
+    ReopenClosedTab,
+    /// Close every private tab at once ("leave private browsing").
+    CloseAllPrivateTabs,
+    /// Drop a background tab's engine view to save memory, keeping it as a
+    /// placeholder that reloads when activated.
+    DiscardTab(TabId),
+    /// Discard every background tab that is not private (on memory
+    /// pressure). Private tabs keep their view: reloading them would lose
+    /// their session.
+    DiscardBackgroundTabs,
+    /// Append tabs from a saved session as placeholders and focus one of
+    /// them; only the focused tab is loaded.
+    RestoreTabs {
+        /// Tabs in display order.
+        tabs: Vec<RestoredTab>,
+        /// Index in `tabs` of the tab to focus.
+        active: Option<usize>,
+    },
 }
 
 /// Work the engine must do after a command is applied, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Create the tab in the engine.
     OpenTab {
@@ -37,4 +74,84 @@ pub enum Effect {
     CloseTab(TabId),
     /// Load a URL.
     LoadUrl(TabId, String),
+    /// Go back in history.
+    GoBack(TabId),
+    /// Go forward in history.
+    GoForward(TabId),
+    /// Reload.
+    Reload(TabId),
+    /// Stop loading.
+    Stop(TabId),
+}
+
+// URLs and titles are user data: Debug output shows ids only.
+impl std::fmt::Debug for RestoredTab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RestoredTab")
+    }
+}
+
+impl std::fmt::Debug for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OpenTab { url, private } => {
+                write!(f, "OpenTab(url: {}, private: {private})", url.is_some())
+            }
+            Self::CloseTab(t) => write!(f, "CloseTab({})", t.0),
+            Self::ActivateTab(t) => write!(f, "ActivateTab({})", t.0),
+            Self::Navigate { tab, .. } => write!(f, "Navigate({})", tab.0),
+            Self::GoBack(t) => write!(f, "GoBack({})", t.0),
+            Self::GoForward(t) => write!(f, "GoForward({})", t.0),
+            Self::Reload(t) => write!(f, "Reload({})", t.0),
+            Self::Stop(t) => write!(f, "Stop({})", t.0),
+            Self::ReopenClosedTab => f.write_str("ReopenClosedTab"),
+            Self::CloseAllPrivateTabs => f.write_str("CloseAllPrivateTabs"),
+            Self::DiscardTab(t) => write!(f, "DiscardTab({})", t.0),
+            Self::DiscardBackgroundTabs => f.write_str("DiscardBackgroundTabs"),
+            Self::RestoreTabs { tabs, active } => {
+                write!(f, "RestoreTabs({} tabs, active: {active:?})", tabs.len())
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for Effect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OpenTab { id, private } => write!(f, "OpenTab({}, private: {private})", id.0),
+            Self::CloseTab(t) => write!(f, "CloseTab({})", t.0),
+            Self::LoadUrl(t, _) => write!(f, "LoadUrl({})", t.0),
+            Self::GoBack(t) => write!(f, "GoBack({})", t.0),
+            Self::GoForward(t) => write!(f, "GoForward({})", t.0),
+            Self::Reload(t) => write!(f, "Reload({})", t.0),
+            Self::Stop(t) => write!(f, "Stop({})", t.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_hides_urls_and_titles() {
+        let secret = "https://secret.example/private-page";
+        let shown = format!(
+            "{:?} {:?} {:?}",
+            Command::Navigate {
+                tab: TabId(1),
+                url: secret.into()
+            },
+            Effect::LoadUrl(TabId(1), secret.into()),
+            Command::RestoreTabs {
+                tabs: vec![RestoredTab {
+                    url: secret.into(),
+                    title: Some("Secret title".into())
+                }],
+                active: Some(0)
+            }
+        );
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(!shown.contains("Secret"), "{shown}");
+    }
 }
