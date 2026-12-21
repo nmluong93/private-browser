@@ -9,6 +9,9 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+# Only for the simulated WebKit target in `fakes` (test builds, never shipped).
+regex = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 
 [lints]
@@ -17,7 +20,7 @@ workspace = true
 [features]
 # Test doubles and the port conformance suite. Enabled in dev-dependencies
 # of other crates and by shells' test harnesses; never in release builds.
-fakes = []
+fakes = ["dep:regex", "dep:serde_json"]
 
 [[test]]
 name = "fakes_conform"

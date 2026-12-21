@@ -1,12 +1,27 @@
 //! Shields: ad and tracker blocking for the Private Browser core.
 //!
-//! The filter pipeline (signed list download, parsing with `adblock-rust`,
-//! one compiler module per [`pb_ports::RuleFormat`]) will live here. For now
-//! the crate holds the strategy selection that decides *how* blocking is
-//! delivered to an engine, based only on its capabilities.
+//! - [`BlockingStrategy`] decides *how* blocking reaches an engine, from its
+//!   capabilities only.
+//! - [`compile`] turns [`FilterList`]s into what that strategy needs: a
+//!   [`Matcher`] the core asks per request, or a precompiled
+//!   [`RulePayload`](pb_ports::RulePayload) for the engine (one compiler
+//!   module per [`RuleFormat`](pb_ports::RuleFormat)).
+//!
+//! Parsing and matching use `adblock-rust` (ADR 0003). Signed list
+//! downloads come in a later change.
 
+mod compile;
 mod error;
+mod list;
+mod matcher;
+mod request;
+mod shared;
 mod strategy;
 
+pub use compile::{Compiled, MAX_WEBKIT_RULES, compile};
 pub use error::Error;
+pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};
+pub use matcher::Matcher;
+pub use request::{Decision, MAX_URL_BYTES, RequestInfo, ResourceType};
+pub use shared::SharedMatcher;
 pub use strategy::BlockingStrategy;

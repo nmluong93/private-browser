@@ -66,7 +66,7 @@ pub fn shields_target(target: &dyn ShieldsTarget) {
 
     let ok = RulePayload {
         format: formats[0],
-        bytes: b"rules".to_vec(),
+        bytes: valid_sample(formats[0]),
     };
     target.apply(&ok).unwrap();
 
@@ -81,5 +81,17 @@ pub fn shields_target(target: &dyn ShieldsTarget) {
             bytes: Vec::new(),
         };
         assert_eq!(target.apply(&bad), Err(PortError::Unsupported));
+    }
+}
+
+/// A smallest valid payload for `format`, so targets that validate their
+/// input (as real engines do) can pass the suite.
+fn valid_sample(format: RuleFormat) -> Vec<u8> {
+    match format {
+        RuleFormat::WebKitContentRules => {
+            br#"[{"trigger":{"url-filter":"conformance\\.invalid"},"action":{"type":"block"}}]"#
+                .to_vec()
+        }
+        RuleFormat::GeckoExtension | RuleFormat::PerRequestMatcher => Vec::new(),
     }
 }

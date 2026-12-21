@@ -1,0 +1,12 @@
+# cargo-nextest configuration. CI uses `--profile ci`.
+# Locally: `cargo nextest run --workspace --all-features` (or plain `cargo test`).
+
+[profile.default]
+# Property and simulation tests are the slowest; flag anything stuck.
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.ci]
+# Report every failing test in one run instead of stopping at the first.
+fail-fast = false
+failure-output = "immediate-final"
+slow-timeout = { period = "30s", terminate-after = 4 }

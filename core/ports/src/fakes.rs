@@ -1,5 +1,9 @@
 //! In-memory test doubles for every port. Enabled with the `fakes` feature.
 
+mod webkit;
+
+pub use webkit::SimulatedWebKitTarget;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;

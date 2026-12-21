@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pb_ports::{EnginePort, ShieldsTarget};
 use pb_privacy::{PrivacyPolicy, prepare_navigation};
-use pb_shields::BlockingStrategy;
+use pb_shields::{BlockingStrategy, Compiled, Decision, RequestInfo, SharedMatcher};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
@@ -10,8 +10,12 @@ use crate::Error;
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
     engine: Arc<dyn EnginePort>,
+    shields_target: Arc<dyn ShieldsTarget>,
     policy: PrivacyPolicy,
     shields: BlockingStrategy,
+    /// Current per-request rules. Shared so a network thread can match
+    /// without locking the core, and still see rule updates.
+    matcher: SharedMatcher,
     state: BrowserState,
 }
 
@@ -22,17 +26,53 @@ impl Core {
     /// must not start without shields.
     pub fn new(
         engine: Arc<dyn EnginePort>,
-        shields_target: &dyn ShieldsTarget,
+        shields_target: Arc<dyn ShieldsTarget>,
         policy: PrivacyPolicy,
     ) -> Result<Self, Error> {
         let shields =
             BlockingStrategy::select(engine.capabilities(), &shields_target.accepted_formats())?;
         Ok(Self {
             engine,
+            shields_target,
             policy,
             shields,
+            matcher: SharedMatcher::default(),
             state: BrowserState::default(),
         })
+    }
+
+    /// Install filter rules built with [`pb_shields::compile`] for this
+    /// core's [`blocking_strategy`](Self::blocking_strategy).
+    ///
+    /// Compiling takes from milliseconds to seconds for full lists, so shells
+    /// run `compile` on a background thread and call this, which is cheap,
+    /// with the result. On error the previous rules stay active.
+    pub fn install_rules(&mut self, compiled: Compiled) -> Result<(), Error> {
+        if !compiled.fits(self.shields) {
+            return Err(pb_shields::Error::StrategyMismatch.into());
+        }
+        match compiled {
+            Compiled::Matcher(m) => self.matcher.replace(m),
+            Compiled::Rules(payload) => self.shields_target.apply(&payload)?,
+        }
+        Ok(())
+    }
+
+    /// Decide a network request, for engines using
+    /// [`BlockingStrategy::PerRequest`].
+    ///
+    /// Allows everything until rules are installed, and always allows for
+    /// declarative engines, which block inside the engine instead.
+    pub fn check_request(&self, request: &RequestInfo) -> Decision {
+        self.matcher.decide(request)
+    }
+
+    /// A handle for a network thread to decide requests without going
+    /// through the core. It stays valid across rule updates: later
+    /// [`install_rules`](Self::install_rules) calls are seen by every handle.
+    /// `None` for declarative engines, which block inside the engine.
+    pub fn request_matcher(&self) -> Option<SharedMatcher> {
+        (self.shields == BlockingStrategy::PerRequest).then(|| self.matcher.clone())
     }
 
     /// The blocking strategy chosen for this engine.

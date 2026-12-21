@@ -8,7 +8,7 @@ use pb_api::{BlockingStrategy, Command, Core, EngineCapabilities, Error, Privacy
 use pb_ports::RuleFormat;
 use pb_ports::fakes::{EngineCall, FakeEngine, RecordingShieldsTarget};
 
-fn webkit_like() -> (Arc<FakeEngine>, RecordingShieldsTarget) {
+fn webkit_like() -> (Arc<FakeEngine>, Arc<RecordingShieldsTarget>) {
     let caps = EngineCapabilities {
         declarative_rules: true,
         private_sessions: true,
@@ -16,14 +16,16 @@ fn webkit_like() -> (Arc<FakeEngine>, RecordingShieldsTarget) {
     };
     (
         Arc::new(FakeEngine::with_capabilities(caps)),
-        RecordingShieldsTarget::new(vec![RuleFormat::WebKitContentRules]),
+        Arc::new(RecordingShieldsTarget::new(vec![
+            RuleFormat::WebKitContentRules,
+        ])),
     )
 }
 
 #[test]
 fn opening_a_tab_with_tracking_params_loads_the_cleaned_url() {
     let (engine, target) = webkit_like();
-    let mut core = Core::new(engine.clone(), &target, PrivacyPolicy::default()).unwrap();
+    let mut core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
 
     let snap = core
         .dispatch(Command::OpenTab {
@@ -53,7 +55,7 @@ fn link_cleaning_can_be_turned_off() {
         strip_tracking_params: false,
         ..PrivacyPolicy::default()
     };
-    let mut core = Core::new(engine, &target, policy).unwrap();
+    let mut core = Core::new(engine, target, policy).unwrap();
     let url = "https://news.test/?utm_source=x";
     let snap = core
         .dispatch(Command::OpenTab {
@@ -67,7 +69,7 @@ fn link_cleaning_can_be_turned_off() {
 #[test]
 fn closing_a_tab_closes_it_in_the_engine() {
     let (engine, target) = webkit_like();
-    let mut core = Core::new(engine.clone(), &target, PrivacyPolicy::default()).unwrap();
+    let mut core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
     let id = core
         .dispatch(Command::OpenTab {
             url: None,
@@ -86,7 +88,7 @@ fn closing_a_tab_closes_it_in_the_engine() {
 #[test]
 fn invalid_url_is_rejected_before_reaching_state_or_engine() {
     let (engine, target) = webkit_like();
-    let mut core = Core::new(engine.clone(), &target, PrivacyPolicy::default()).unwrap();
+    let mut core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
     let err = core
         .dispatch(Command::OpenTab {
             url: Some("not a url".into()),
@@ -101,7 +103,7 @@ fn invalid_url_is_rejected_before_reaching_state_or_engine() {
 #[test]
 fn core_picks_blocking_strategy_from_engine_capabilities() {
     let (engine, target) = webkit_like();
-    let core = Core::new(engine, &target, PrivacyPolicy::default()).unwrap();
+    let core = Core::new(engine, target, PrivacyPolicy::default()).unwrap();
     assert_eq!(
         core.blocking_strategy(),
         BlockingStrategy::Declarative(RuleFormat::WebKitContentRules)
@@ -111,8 +113,10 @@ fn core_picks_blocking_strategy_from_engine_capabilities() {
 #[test]
 fn core_refuses_to_start_without_content_blocking() {
     let engine = Arc::new(FakeEngine::default());
-    let target = RecordingShieldsTarget::new(vec![RuleFormat::WebKitContentRules]);
-    let err = Core::new(engine, &target, PrivacyPolicy::default()).err();
+    let target = Arc::new(RecordingShieldsTarget::new(vec![
+        RuleFormat::WebKitContentRules,
+    ]));
+    let err = Core::new(engine, target, PrivacyPolicy::default()).err();
     assert!(matches!(err, Some(Error::Shields(_))));
 }
 
@@ -124,7 +128,7 @@ fn non_web_schemes_never_reach_the_engine() {
         strip_tracking_params: false,
         ..PrivacyPolicy::default()
     };
-    let mut core = Core::new(engine.clone(), &target, lenient).unwrap();
+    let mut core = Core::new(engine.clone(), target, lenient).unwrap();
     let err = core
         .dispatch(Command::OpenTab {
             url: Some("javascript:alert(1)".into()),
@@ -138,7 +142,7 @@ fn non_web_schemes_never_reach_the_engine() {
 #[test]
 fn http_is_upgraded_to_https_by_default() {
     let (engine, target) = webkit_like();
-    let mut core = Core::new(engine, &target, PrivacyPolicy::default()).unwrap();
+    let mut core = Core::new(engine, target, PrivacyPolicy::default()).unwrap();
     let snap = core
         .dispatch(Command::OpenTab {
             url: Some("http://news.test/".into()),
@@ -154,8 +158,10 @@ fn failing_core() -> (Arc<FakeEngine>, Core) {
         ..EngineCapabilities::default()
     };
     let engine = Arc::new(FakeEngine::with_failing_loads(caps));
-    let target = RecordingShieldsTarget::new(vec![RuleFormat::WebKitContentRules]);
-    let core = Core::new(engine.clone(), &target, PrivacyPolicy::default()).unwrap();
+    let target = Arc::new(RecordingShieldsTarget::new(vec![
+        RuleFormat::WebKitContentRules,
+    ]));
+    let core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
     (engine, core)
 }
 

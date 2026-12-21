@@ -1,0 +1,101 @@
+//! One compiler per [`RuleFormat`]. Adding a format means adding a module
+//! here and one arm in [`compile`]; nothing else in the crate changes.
+
+mod webkit;
+
+use pb_ports::{RuleFormat, RulePayload};
+
+use crate::{BlockingStrategy, Error, FilterList, Matcher};
+
+pub use webkit::MAX_WEBKIT_RULES;
+
+/// Filter lists turned into what the chosen strategy needs.
+#[derive(Debug)]
+pub enum Compiled {
+    /// The core answers each request with this matcher.
+    Matcher(Matcher),
+    /// Precompiled rules for the engine's [`ShieldsTarget`](pb_ports::ShieldsTarget).
+    Rules(RulePayload),
+}
+
+impl Compiled {
+    /// Whether these compiled rules are what `strategy` needs.
+    pub fn fits(&self, strategy: BlockingStrategy) -> bool {
+        match (self, strategy) {
+            (Self::Matcher(_), BlockingStrategy::PerRequest) => true,
+            (Self::Rules(p), BlockingStrategy::Declarative(f)) => p.format == f,
+            _ => false,
+        }
+    }
+}
+
+/// Compile `lists` for `strategy`. Lists are consumed so their text is
+/// moved into the parser, not copied.
+pub fn compile(strategy: BlockingStrategy, lists: Vec<FilterList>) -> Result<Compiled, Error> {
+    match strategy {
+        BlockingStrategy::PerRequest => Matcher::new(lists).map(Compiled::Matcher),
+        BlockingStrategy::Declarative(RuleFormat::WebKitContentRules) => {
+            webkit::compile(lists).map(Compiled::Rules)
+        }
+        BlockingStrategy::Declarative(format) => Err(Error::FormatNotImplemented(format)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lists() -> Vec<FilterList> {
+        vec![FilterList::new("||ads.example^").unwrap()]
+    }
+
+    #[test]
+    fn per_request_strategy_builds_a_matcher() {
+        let out = compile(BlockingStrategy::PerRequest, lists()).unwrap();
+        assert!(matches!(out, Compiled::Matcher(_)));
+    }
+
+    #[test]
+    fn webkit_strategy_builds_webkit_rules() {
+        let out = compile(
+            BlockingStrategy::Declarative(RuleFormat::WebKitContentRules),
+            lists(),
+        )
+        .unwrap();
+        let Compiled::Rules(payload) = out else {
+            panic!("expected rules");
+        };
+        assert_eq!(payload.format, RuleFormat::WebKitContentRules);
+    }
+
+    #[test]
+    fn compiled_output_is_send_so_it_can_be_built_off_the_ui_thread() {
+        fn assert_send<T: Send>() {}
+        assert_send::<Compiled>();
+    }
+
+    #[test]
+    fn compiled_output_fits_only_its_own_strategy() {
+        let webkit = BlockingStrategy::Declarative(RuleFormat::WebKitContentRules);
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        let m = compile(BlockingStrategy::PerRequest, lists()).unwrap();
+        let r = compile(webkit, lists()).unwrap();
+        assert!(m.fits(BlockingStrategy::PerRequest));
+        assert!(!m.fits(webkit));
+        assert!(r.fits(webkit));
+        assert!(!r.fits(gecko));
+        assert!(!r.fits(BlockingStrategy::PerRequest));
+    }
+
+    #[test]
+    fn format_without_a_compiler_is_reported() {
+        let out = compile(
+            BlockingStrategy::Declarative(RuleFormat::GeckoExtension),
+            lists(),
+        );
+        assert_eq!(
+            out.err(),
+            Some(Error::FormatNotImplemented(RuleFormat::GeckoExtension))
+        );
+    }
+}
