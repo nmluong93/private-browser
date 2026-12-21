@@ -144,6 +144,44 @@ storage, filter lists or FFI).
     lists for tabs/history, images downsampled to display size, observers
     removed when views go away (no leaks).
 
+## UX and UI rules (non-negotiable)
+
+The browser should feel fast, calm and trustworthy. Full checklist:
+`docs/ux-ui.md` (read it before any UI work in `shells/` or any core change
+that changes what the user sees).
+
+1. **Native first.** Follow Apple's Human Interface Guidelines on iOS/macOS
+   and Material 3 on Android. Use system controls, gestures, fonts and
+   navigation patterns; don't reinvent them or copy one platform onto another.
+2. **Instant feedback.** Every tap or key press shows a visible response
+   within 100 ms; anything longer shows progress. Never freeze the UI
+   (see the performance rules).
+3. **Accessible by default.** Every control has an accessibility label and
+   role; support VoiceOver/TalkBack, Dynamic Type/font scaling, Reduce Motion,
+   dark mode and full keyboard use on macOS. Text contrast at least 4.5:1;
+   touch targets at least 44 pt (iOS) / 48 dp (Android).
+4. **Content first.** The page owns the screen. Browser chrome is minimal,
+   collapses while scrolling, and primary controls sit within thumb reach on
+   phones. No pop-ups, banners or upsells over content.
+5. **Honest privacy UX.** Shield and private-mode state are always visible and
+   understandable at a glance; private tabs look clearly different. No dark
+   patterns: privacy-reducing choices are never the highlighted default, and
+   consent is never nagged or pre-ticked.
+6. **Forgiving.** Destructive actions are undoable (closed tabs restorable,
+   except private tabs) or confirmed only when truly irreversible ("Burn" all
+   data). Errors say what happened and what to do next, in plain words.
+7. **Every state is designed.** Each screen handles loading, empty, error,
+   offline and long-content states; no blank or dead-end screens.
+8. **Consistent and themable.** Colors, spacing, type and icons come from the
+   shared design tokens, never hard-coded values; light and dark themes are
+   both first-class.
+9. **Localizable from day one.** All user-facing text lives in resource files,
+   layouts tolerate 40% longer text and right-to-left languages, and dates and
+   numbers use locale formatting.
+10. **UI logic lives in the core; UI is tested.** Decisions such as what a
+    shield badge shows or which tab gets focus belong in the core and are unit
+    tested. Shells add UI tests for critical flows, with accessibility checks.
+
 ## Modularity conventions
 
 - One responsibility per crate, one concept per module. If a file passes ~400

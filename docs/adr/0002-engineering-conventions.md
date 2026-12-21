@@ -25,6 +25,9 @@ crates grow cross-dependencies, and untested fixes regress.
 - Performance and memory rules are listed in `CLAUDE.md` with budgets and a
   checklist in `docs/performance.md`; budget regressions are treated as bugs.
   Release builds use LTO and size optimization.
+- UX and UI rules are listed in `CLAUDE.md` with a checklist in
+  `docs/ux-ui.md`: native-first, accessible by default, honest privacy UX,
+  no dark patterns.
 - Lints: `unsafe_code` forbidden; clippy warnings are errors; no
   `unwrap`/`expect`/`panic!` in library code.
 - Review: a Claude `code-reviewer` agent (`.claude/agents/code-reviewer.md`)

@@ -38,6 +38,14 @@
 - [ ] Hot-path change: benchmark before/after: <!-- numbers -->
 - [ ] New dependency: size impact noted, no async runtime without ADR
 
+## UX and UI (see `docs/ux-ui.md`; skip if nothing user-facing changed)
+
+- [ ] Native patterns (HIG / Material 3); design tokens, no hard-coded colors, sizes or strings
+- [ ] Accessibility: labels, Dynamic Type/font scaling, contrast, touch targets, keyboard (macOS)
+- [ ] Loading, empty, error and offline states handled; destructive actions undoable or confirmed
+- [ ] Shield and private-mode state clear; no dark patterns
+- [ ] Screenshots or recording (light and dark) attached
+
 ## Verification
 
 - [ ] `cargo fmt`, `cargo clippy -D warnings`, `cargo test` pass locally

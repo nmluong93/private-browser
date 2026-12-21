@@ -23,7 +23,9 @@ Read `CLAUDE.md` (and any `CLAUDE.md` in touched directories) first. If the
 change touches networking, storage, filter lists, FFI, settings, logging or
 `pb-privacy`, also read `docs/security-privacy.md` and apply its checklist.
 If it touches hot paths, startup, tabs, storage, filter lists, FFI or shell
-UI, also read `docs/performance.md` and apply its checklist. Then read
+UI, also read `docs/performance.md` and apply its checklist. If it changes
+anything the user sees or interacts with, also read `docs/ux-ui.md` and apply
+its checklist. Then read
 the changed hunks with enough surrounding context to judge them. Open a whole
 file, or the callers and tests of a changed public item, only when the hunk
 alone is not enough. Do not read unchanged crates.
@@ -68,6 +70,14 @@ branch exists and is given to you, review only the commits since it.
    hot-path changes without benchmark numbers. BLOCKING when it breaks a
    budget in `docs/performance.md`, adds unbounded growth, or blocks the UI
    thread; otherwise SHOULD-FIX.
+7. **UX and UI** (the "UX and UI rules" in `CLAUDE.md`). Non-native
+   patterns, missing accessibility labels or Dynamic Type/font-scaling
+   support, low contrast or small touch targets, hard-coded colors, sizes or
+   strings, missing loading/empty/error/offline states, destructive actions
+   without undo or confirmation, unclear shield or private-mode state, dark
+   patterns, UI decisions made in shell code instead of the core, missing UI
+   tests for critical flows. BLOCKING for dark patterns, accessibility
+   failures on core flows and misleading privacy state; otherwise SHOULD-FIX.
 
 Run the checks yourself when Rust code changed (from `core/`), unless the
 caller says they already passed on this exact commit. Keep output short
