@@ -16,7 +16,9 @@ use crate::{AdapterError, EngineCapabilitiesInfo, EnginePrivacyInfo, RuleFormatK
 
 /// The web engine (WKWebView, GeckoView, ...), implemented by the shell.
 /// Same contract as the core's `EnginePort`. Report what happens in the
-/// engine with `BrowserCore::handle_engine_event`.
+/// engine with `BrowserCore::handle_engine_event`, which is safe to call
+/// from inside these methods. Do not call other `BrowserCore` methods from
+/// inside them: the core is busy with the call that reached the adapter.
 #[uniffi::export(with_foreign)]
 pub trait EngineAdapter: Send + Sync {
     /// Constant capabilities.
@@ -104,6 +106,8 @@ impl ShieldsTarget for ShieldsBridge {
     }
 
     fn apply(&self, payload: &RulePayload) -> Result<(), PortError> {
+        // The foreign side takes ownership, so the rules are copied once per
+        // rule update (rare: list updates and site-shields changes).
         Ok(self.0.apply(payload.format.into(), payload.bytes.clone())?)
     }
 }

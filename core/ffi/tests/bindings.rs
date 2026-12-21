@@ -233,3 +233,84 @@ fn snapshot_debug_output_hides_urls() {
     let shown = format!("{:?}", core.snapshot());
     assert!(!shown.contains("secret"), "{shown}");
 }
+
+/// An engine that reports events synchronously from inside `load_url`,
+/// as WebKit and GeckoView delegates often do.
+struct ReentrantEngine {
+    inner: EngineFake,
+    core: std::sync::OnceLock<std::sync::Weak<BrowserCore>>,
+}
+
+impl pb_ffi::EngineAdapter for ReentrantEngine {
+    fn capabilities(&self) -> pb_ffi::EngineCapabilitiesInfo {
+        self.inner.capabilities()
+    }
+    fn open_tab(&self, id: u64, private: bool) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.open_tab(id, private)
+    }
+    fn close_tab(&self, id: u64) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.close_tab(id)
+    }
+    fn load_url(&self, id: u64, url: String) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.load_url(id, url)?;
+        if let Some(core) = self.core.get().and_then(std::sync::Weak::upgrade) {
+            assert!(core.handle_engine_event(EngineEventInfo::TitleChanged {
+                tab: id,
+                title: "Reported while busy".into(),
+            }));
+        }
+        Ok(())
+    }
+    fn go_back(&self, id: u64) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.go_back(id)
+    }
+    fn go_forward(&self, id: u64) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.go_forward(id)
+    }
+    fn reload(&self, id: u64) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.reload(id)
+    }
+    fn stop(&self, id: u64) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.stop(id)
+    }
+    fn apply_privacy(&self, s: pb_ffi::EnginePrivacyInfo) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.apply_privacy(s)
+    }
+}
+
+#[test]
+fn regression_events_reported_from_inside_an_adapter_call_do_not_deadlock() {
+    let engine = Arc::new(ReentrantEngine {
+        inner: EngineFake(Arc::new(FakeEngine::with_capabilities(caps(false)))),
+        core: std::sync::OnceLock::new(),
+    });
+    let core = BrowserCore::new(
+        engine.clone(),
+        Arc::new(WebKitFake(Arc::new(SimulatedWebKitTarget::default()))),
+        default_policy(),
+    )
+    .unwrap();
+    engine.core.set(Arc::downgrade(&core)).ok().unwrap();
+    let snap = core
+        .dispatch(BrowserCommand::OpenTab {
+            url: Some("https://a.example/".into()),
+            private: false,
+        })
+        .unwrap();
+    // The event was queued during the call and applied before it returned.
+    assert_eq!(
+        core.snapshot().tabs[0].title.as_deref(),
+        Some("Reported while busy")
+    );
+    assert_eq!(snap.tabs.len(), 1);
+}
+
+#[test]
+fn oversized_filter_lists_are_an_error_not_a_crash() {
+    let (_, _, core) = webkit();
+    let huge = "x".repeat(pb_api::MAX_LIST_BYTES + 1);
+    assert!(matches!(
+        core.compile_rules(vec![huge]),
+        Err(BrowserError::Shields { .. })
+    ));
+}

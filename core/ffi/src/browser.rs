@@ -2,7 +2,8 @@
 //! The objects shells hold: the browser core, compiled rules and the
 //! per-request matcher.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use pb_api::{self as api, BlockingStrategy, Core, FilterList, RequestInfo, TabId};
 
@@ -12,11 +13,25 @@ use crate::{
     EngineEventInfo, PolicyInfo, ResourceKind, ShieldsAdapter, ShieldsStatusInfo,
 };
 
-/// The browser core. Every method is quick (no I/O, no compiling) and
-/// safe to call from the UI thread, except [`compile_rules`](Self::compile_rules).
+/// Engine events kept while the core is busy, at most. Older ones are
+/// dropped first; later events (load finished, new URL) supersede them.
+const MAX_QUEUED_EVENTS: usize = 1_024;
+
+/// The browser core. Methods do no I/O or compiling and are safe to call
+/// from the UI thread, except [`compile_rules`](Self::compile_rules). Calls
+/// that reach an adapter take as long as the adapter: adapters must return
+/// quickly and do slow work (such as compiling content rules) in the
+/// background.
+///
+/// Adapters may call back into the core from inside an adapter method (an
+/// engine often reports "load started" synchronously from `load_url`):
+/// [`handle_engine_event`](Self::handle_engine_event) never waits for the
+/// core; while it is busy, events are queued and applied before the busy
+/// call returns, or by the next call.
 #[derive(uniffi::Object)]
 pub struct BrowserCore {
     core: Mutex<Core>,
+    inbox: Mutex<VecDeque<api::EngineEvent>>,
 }
 
 #[uniffi::export]
@@ -36,6 +51,7 @@ impl BrowserCore {
         )?;
         Ok(Arc::new(Self {
             core: Mutex::new(core),
+            inbox: Mutex::new(VecDeque::new()),
         }))
     }
 
@@ -69,9 +85,30 @@ impl BrowserCore {
         Ok(self.lock().classify_address_bar(&input)?.into())
     }
 
-    /// Report an engine event. Returns whether the UI should redraw.
+    /// Report an engine event. Returns whether the UI should redraw. Never
+    /// blocks on a busy core (see the type's docs).
     pub fn handle_engine_event(&self, event: EngineEventInfo) -> bool {
-        self.lock().handle_engine_event(event.into())
+        let event = event.into();
+        match self.core.try_lock() {
+            Ok(mut core) => {
+                let changed = drain(&mut core, &self.inbox);
+                core.handle_engine_event(event) || changed
+            }
+            Err(TryLockError::Poisoned(p)) => {
+                let mut core = p.into_inner();
+                let changed = drain(&mut core, &self.inbox);
+                core.handle_engine_event(event) || changed
+            }
+            Err(TryLockError::WouldBlock) => {
+                let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+                if inbox.len() == MAX_QUEUED_EVENTS {
+                    inbox.pop_front();
+                }
+                inbox.push_back(event);
+                // The busy call applies it; the shell redraws after that call.
+                true
+            }
+        }
     }
 
     /// Free memory on the platform's memory-pressure signal. Returns how
@@ -163,10 +200,56 @@ impl BrowserCore {
 }
 
 impl BrowserCore {
-    fn lock(&self) -> MutexGuard<'_, Core> {
+    /// The core, with queued events applied first. When the guard drops,
+    /// events queued during the call are applied too.
+    fn lock(&self) -> CoreGuard<'_> {
         // A panic cannot leave `Core` half-updated: commands build the next
         // state aside and swap it in at the end.
-        self.core.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
+        drain(&mut core, &self.inbox);
+        CoreGuard {
+            core,
+            inbox: &self.inbox,
+        }
+    }
+}
+
+/// Apply queued events. Returns whether any changed the state.
+fn drain(core: &mut Core, inbox: &Mutex<VecDeque<api::EngineEvent>>) -> bool {
+    let mut changed = false;
+    loop {
+        // Take one at a time so the inbox lock is never held while the core
+        // works, and adapters queueing from other threads never wait long.
+        let next = inbox
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some(event) = next else { return changed };
+        changed |= core.handle_engine_event(event);
+    }
+}
+
+struct CoreGuard<'a> {
+    core: MutexGuard<'a, Core>,
+    inbox: &'a Mutex<VecDeque<api::EngineEvent>>,
+}
+
+impl std::ops::Deref for CoreGuard<'_> {
+    type Target = Core;
+    fn deref(&self) -> &Core {
+        &self.core
+    }
+}
+
+impl std::ops::DerefMut for CoreGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Core {
+        &mut self.core
+    }
+}
+
+impl Drop for CoreGuard<'_> {
+    fn drop(&mut self) {
+        drain(&mut self.core, self.inbox);
     }
 }
 

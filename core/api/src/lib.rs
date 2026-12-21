@@ -26,6 +26,7 @@ pub use pb_shields::{
     BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,
     SharedMatcher, SiteExceptions, compile,
 };
+pub use pb_shields::{MAX_LIST_BYTES, MAX_LISTS};
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
 pub use session::MAX_SESSION_BYTES;

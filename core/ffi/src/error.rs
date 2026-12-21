@@ -84,7 +84,7 @@ impl From<api::Error> for BrowserError {
                 S::NothingToReopen => Self::NothingToReopen,
                 S::CannotDiscardActiveTab(_) => Self::CannotDiscardActiveTab,
                 S::TooManyTabs { limit } => Self::TooManyTabs {
-                    limit: limit as u64,
+                    limit: u64::try_from(limit).unwrap_or(u64::MAX),
                 },
             },
             api::Error::Privacy(p) => match p {
@@ -137,12 +137,34 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for AdapterError {
     }
 }
 
+/// Longest adapter failure reason kept, in characters. Reasons come from
+/// foreign code and may hold anything; a short code is all the core needs.
+pub(crate) const MAX_REASON_CHARS: usize = 64;
+
 impl From<AdapterError> for api::PortError {
     fn from(e: AdapterError) -> Self {
         match e {
             AdapterError::UnknownTab { id } => Self::UnknownTab(id),
             AdapterError::Unsupported => Self::Unsupported,
-            AdapterError::Platform { reason } => Self::Platform(reason),
+            AdapterError::Platform { reason } => {
+                Self::Platform(reason.chars().take(MAX_REASON_CHARS).collect())
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_reasons_are_cut_short() {
+        let long = AdapterError::Platform {
+            reason: "x".repeat(10_000),
+        };
+        let api::PortError::Platform(reason) = api::PortError::from(long) else {
+            panic!("expected a platform error");
+        };
+        assert_eq!(reason.chars().count(), MAX_REASON_CHARS);
     }
 }

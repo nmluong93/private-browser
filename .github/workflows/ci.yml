@@ -67,6 +67,18 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Architecture rules
         run: python3 ../scripts/check_architecture.py
+      # pb-ffi may not forbid `unsafe` crate-wide because UniFFI generates
+      # it (ADR 0005); hand-written code there must still have none.
+      - name: No hand-written unsafe in pb-ffi
+        run: |
+          if grep -rnE '\bunsafe[[:space:]]*(\{|fn|impl|extern|trait)' ffi/src; then
+            echo "unsafe code in pb-ffi; see ADR 0005" >&2
+            exit 1
+          fi
+          for f in ffi/src/*.rs; do
+            [[ "$f" == ffi/src/lib.rs ]] && continue
+            grep -q '^#!\[forbid(unsafe_code)\]' "$f" || { echo "$f lacks #![forbid(unsafe_code)]" >&2; exit 1; }
+          done
 
   clippy:
     name: Clippy
