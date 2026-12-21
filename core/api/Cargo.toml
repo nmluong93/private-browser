@@ -1,0 +1,21 @@
+[package]
+name = "pb-api"
+description = "Private Browser core: public facade used by platform shells"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pb-ports.workspace = true
+pb-privacy.workspace = true
+pb-shields.workspace = true
+pb-state.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pb-ports = { workspace = true, features = ["fakes"] }
+
+[lints]
+workspace = true

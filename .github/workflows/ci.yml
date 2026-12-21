@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  core:
+    name: Rust core (fmt, clippy, test, architecture)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --workspace --all-features
+      - name: Architecture rules
+        run: python3 ../scripts/check_architecture.py
+
+  tests-touched:
+    name: Changes include tests
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'no-tests-needed')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Require tests for core source changes
+        run: scripts/check-tests-touched.sh "origin/${{ github.base_ref }}"
+
+  # Runs the project's code-reviewer agent (.claude/agents/code-reviewer.md)
+  # and posts findings on the PR. Token-saving rules:
+  # - runs only after the core build passes (no review of broken code)
+  # - skips drafts, docs-only PRs and PRs labelled `skip-claude-review`
+  # - uses Sonnet with a turn cap; label `opus-review` for ADR-level changes
+  # - on new pushes, reviews only commits since its last review
+  # Setup: add the repository secret ANTHROPIC_API_KEY
+  # (or run `/install-github-app` in Claude Code).
+  claude-review:
+    name: Claude code review
+    needs: core
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(github.event.pull_request.labels.*.name, 'skip-claude-review')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Skip docs-only changes
+        id: scope
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}"...HEAD \
+              | grep -qvE '\.md$|^docs/|^LICENSE'; then
+            echo "review=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docs-only change; skipping Claude review."
+            echo "review=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Claude review
+        if: steps.scope.outputs.review == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE: origin/${{ github.base_ref }}
+
+            You are the `code-reviewer` agent for this repository. Follow
+            `.claude/agents/code-reviewer.md` and `CLAUDE.md` exactly: same
+            priorities, severity labels and verdict line.
+
+            fmt, clippy, tests and the architecture check already passed on
+            this commit in CI: do not run them again.
+
+            Scope: `git diff BASE...HEAD`. If you already posted a review
+            on this PR (check with `gh pr view --comments`), review only the
+            commits pushed after it and do not repeat earlier findings.
+
+            Post each BLOCKING or SHOULD-FIX finding as an inline comment on
+            its line; put NITs in the summary only. End with one summary
+            comment: the verdict and a count per severity. Do not push.
+          claude_args: >-
+            --model ${{ contains(github.event.pull_request.labels.*.name, 'opus-review') && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --max-turns 25
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"

@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["api", "state", "shields", "privacy", "ports"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://github.com/nmluong93/private-browser"
+publish = false
+
+[workspace.dependencies]
+pb-api = { path = "api" }
+pb-state = { path = "state" }
+pb-shields = { path = "shields" }
+pb-privacy = { path = "privacy" }
+pb-ports = { path = "ports" }
+thiserror = "2"
+url = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
