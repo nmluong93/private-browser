@@ -1,0 +1,125 @@
+//! Property tests: shields must never panic on hostile input, and the
+//! per-request matcher and the WebKit rules must agree on what they block.
+
+#![allow(clippy::unwrap_used)]
+
+use pb_ports::fakes::SimulatedWebKitTarget;
+use pb_ports::{RuleFormat, ShieldsTarget};
+use pb_shields::{
+    BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType, compile,
+};
+use proptest::prelude::*;
+
+const TYPES: [ResourceType; 5] = [
+    ResourceType::Script,
+    ResourceType::Image,
+    ResourceType::Stylesheet,
+    ResourceType::Xhr,
+    ResourceType::Font,
+];
+
+fn webkit_name(t: ResourceType) -> &'static str {
+    match t {
+        ResourceType::Script => "script",
+        ResourceType::Image => "image",
+        ResourceType::Stylesheet => "style-sheet",
+        ResourceType::Font => "font",
+        _ => "raw",
+    }
+}
+
+fn resource_type() -> impl Strategy<Value = ResourceType> {
+    prop::sample::select(TYPES.to_vec())
+}
+
+/// Lines that look like filter rules, plus arbitrary noise.
+fn list_text() -> impl Strategy<Value = String> {
+    let line = prop_oneof![
+        "[|@a-z0-9./*^$=,~#-]{0,40}",
+        "##[.#a-z0-9_ -]{1,20}",
+        "\\PC{0,40}",
+    ];
+    prop::collection::vec(line, 0..30).prop_map(|l| l.join("\n"))
+}
+
+const HOSTS: [&str; 4] = ["a.example", "b.example", "c.example", "d.example"];
+
+/// Rules from the syntax subset both blocking paths must support.
+fn rule() -> impl Strategy<Value = String> {
+    let host = prop::sample::select(HOSTS.to_vec());
+    let option = prop::sample::select(vec![
+        "",
+        "$third-party",
+        "$script",
+        "$image",
+        "$script,third-party",
+        "$~third-party",
+    ]);
+    prop_oneof![
+        3 => (host.clone(), option).prop_map(|(h, o)| format!("||{h}^{o}")),
+        1 => host.prop_map(|h| format!("@@||{h}/ok")),
+        1 => Just("/adserver/*".to_owned()),
+    ]
+}
+
+/// A request between the simulated hosts.
+fn request() -> impl Strategy<Value = (String, String, ResourceType)> {
+    let host = prop::sample::select(HOSTS.to_vec());
+    let sub = prop::sample::select(vec!["", "www.", "cdn."]);
+    let path = prop::sample::select(vec!["x.js", "ok", "adserver/y.js", "img/p.png"]);
+    (sub, host.clone(), path, host, resource_type()).prop_map(|(s, h, p, page, t)| {
+        (format!("https://{s}{h}/{p}"), format!("https://{page}/"), t)
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
+
+    #[test]
+    fn matcher_never_panics_on_hostile_urls(
+        url in "\\PC{0,200}",
+        page in "\\PC{0,100}",
+        t in resource_type(),
+    ) {
+        let m = Matcher::new(vec![FilterList::new("||ads.example^\n/track/*").unwrap()]).unwrap();
+        let _ = m.decide(&RequestInfo::new(url, page, t));
+    }
+
+    #[test]
+    fn hostile_lists_build_a_matcher_and_valid_webkit_rules(text in list_text()) {
+        let list = FilterList::new(text).unwrap();
+        Matcher::new(vec![list.clone()]).unwrap();
+        let webkit = BlockingStrategy::Declarative(RuleFormat::WebKitContentRules);
+        let Compiled::Rules(payload) = compile(webkit, vec![list]).unwrap() else {
+            panic!("expected WebKit rules");
+        };
+        let target = SimulatedWebKitTarget::default();
+        prop_assert!(target.apply(&payload).is_ok(), "WebKit would reject the compiled rules");
+    }
+
+    #[test]
+    fn matcher_and_webkit_rules_block_the_same_requests(
+        rules in prop::collection::vec(rule(), 1..8),
+        requests in prop::collection::vec(request(), 1..20),
+    ) {
+        let text = rules.join("\n");
+        let matcher = Matcher::new(vec![FilterList::new(text.clone()).unwrap()]).unwrap();
+        let webkit = BlockingStrategy::Declarative(RuleFormat::WebKitContentRules);
+        let Compiled::Rules(payload) =
+            compile(webkit, vec![FilterList::new(text).unwrap()]).unwrap()
+        else {
+            panic!("expected WebKit rules");
+        };
+        let target = SimulatedWebKitTarget::default();
+        target.apply(&payload).unwrap();
+        for (url, page, t) in requests {
+            let per_request = matcher.decide(&RequestInfo::new(url.as_str(), page.as_str(), t));
+            let declarative = if target.would_block(&url, &page, webkit_name(t)) {
+                Decision::Block
+            } else {
+                Decision::Allow
+            };
+            prop_assert_eq!(per_request, declarative, "{} from {} ({:?})", url, page, t);
+        }
+    }
+}

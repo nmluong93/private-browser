@@ -3,7 +3,9 @@
 
 #![cfg(feature = "fakes")]
 
-use pb_ports::fakes::{FakeEngine, InMemorySecureStore, RecordingShieldsTarget};
+use pb_ports::fakes::{
+    FakeEngine, InMemorySecureStore, RecordingShieldsTarget, SimulatedWebKitTarget,
+};
 use pb_ports::{EngineCapabilities, RuleFormat, conformance};
 
 #[test]
@@ -30,4 +32,9 @@ fn recording_shields_target_conforms() {
     conformance::shields_target(&RecordingShieldsTarget::new(vec![
         RuleFormat::WebKitContentRules,
     ]));
+}
+
+#[test]
+fn simulated_webkit_target_conforms() {
+    conformance::shields_target(&SimulatedWebKitTarget::default());
 }

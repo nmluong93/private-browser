@@ -1,0 +1,93 @@
+//! Benchmarks for the shields hot paths: deciding a request, and building
+//! a matcher or WebKit rules from an EasyList-sized list.
+//!
+//! Run with `cargo bench -p pb-shields`. The list is synthetic (no network,
+//! no third-party list text in the repo) but has EasyList's mix of rule
+//! kinds and roughly its size.
+
+#![allow(clippy::unwrap_used, missing_docs)]
+
+use std::hint::black_box;
+
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use pb_ports::RuleFormat;
+use pb_shields::{BlockingStrategy, FilterList, Matcher, RequestInfo, ResourceType, compile};
+
+/// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
+fn list() -> FilterList {
+    let mut text = String::with_capacity(1_200_000);
+    for i in 0..30_000 {
+        text.push_str(&format!("||ad{i}.example^\n"));
+    }
+    for i in 0..2_000 {
+        text.push_str(&format!("/banner{i}/*\n"));
+    }
+    for i in 0..1_000 {
+        text.push_str(&format!("@@||ad{i}.example/consent.js\n"));
+    }
+    for i in 0..1_000 {
+        text.push_str(&format!("||track{i}.example^$third-party,image\n"));
+    }
+    FilterList::new(text).unwrap()
+}
+
+fn requests() -> Vec<RequestInfo> {
+    let page = "https://news.example/world/story";
+    vec![
+        RequestInfo::new("https://ad123.example/b.js", page, ResourceType::Script),
+        RequestInfo::new("https://news.example/app.js", page, ResourceType::Script),
+        RequestInfo::new(
+            "https://img.news.example/hero.jpg",
+            page,
+            ResourceType::Image,
+        ),
+        RequestInfo::new("https://track77.example/p.gif", page, ResourceType::Image),
+        RequestInfo::new(
+            "https://news.example/banner1999/x.png",
+            page,
+            ResourceType::Image,
+        ),
+        RequestInfo::new("https://ad5.example/consent.js", page, ResourceType::Script),
+        RequestInfo::new(
+            "https://cdn.example/lib.js?v=1234567890",
+            page,
+            ResourceType::Script,
+        ),
+        RequestInfo::new("https://api.news.example/feed", page, ResourceType::Xhr),
+    ]
+}
+
+fn bench(c: &mut Criterion) {
+    let matcher = Matcher::new(vec![list()]).unwrap();
+    let reqs = requests();
+
+    c.bench_function("matcher_decide_8_requests", |b| {
+        b.iter(|| {
+            for r in &reqs {
+                black_box(matcher.decide(black_box(r)));
+            }
+        });
+    });
+
+    let mut slow = c.benchmark_group("build");
+    slow.sample_size(10);
+    slow.bench_function("matcher_new_34k_rules", |b| {
+        b.iter_batched(
+            || vec![list()],
+            |l| Matcher::new(l).unwrap(),
+            BatchSize::LargeInput,
+        );
+    });
+    slow.bench_function("webkit_compile_34k_rules", |b| {
+        let webkit = BlockingStrategy::Declarative(RuleFormat::WebKitContentRules);
+        b.iter_batched(
+            || vec![list()],
+            |l| compile(webkit, l).unwrap(),
+            BatchSize::LargeInput,
+        );
+    });
+    slow.finish();
+}
+
+criterion_group!(benches, bench);
+criterion_main!(benches);

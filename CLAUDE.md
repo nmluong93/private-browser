@@ -184,8 +184,16 @@ cargo fmt --all                                          # format
 cargo clippy --workspace --all-targets --all-features -- -D warnings  # lint
 cargo test --workspace --all-features                    # all tests
 cargo test -p pb-privacy                                 # one crate
+cargo nextest run --workspace --all-features             # all tests in parallel (what CI runs)
+cargo bench -p pb-shields                                # hot-path benchmarks
 python3 ../scripts/check_architecture.py               # crate dependency graph
 ```
+
+Test kinds: unit tests next to the code; integration tests in `tests/`;
+property tests (`proptest`) for anything that takes untrusted input; and
+simulation tests (`core/api/tests/browsing_simulation.rs`) that browse a
+simulated web on every engine kind. Engine behavior is simulated by fakes in
+`pb_ports::fakes` (e.g. `SimulatedWebKitTarget`), never by ad-hoc mocks.
 
 Before saying work is done, fmt, clippy, tests and the architecture check must
 all pass (the `test-runner` agent runs all four and reports briefly).

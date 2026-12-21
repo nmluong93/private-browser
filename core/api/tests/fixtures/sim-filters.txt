@@ -1,0 +1,16 @@
+[Adblock Plus 2.0]
+! Hand-written list for the browsing simulation. Same syntax as EasyList,
+! one rule per blocking feature the core must support on every engine.
+! Ad network: block everything except its consent script.
+||adnet.example^
+@@||adnet.example/consent.js
+! Tracker
+||metrics.example^
+! Path rule
+/adserver/*
+! Social widgets only when embedded by another site
+||social.example^$third-party
+! Comments widget only on one site
+||comments.example^$domain=blog.example
+! Font CDN: fonts are fine, its scripts are not
+||fontcdn.example^$script

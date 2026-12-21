@@ -9,16 +9,66 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Superseded PR runs are cancelled; runs on main always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # CI builds from scratch or from cache: incremental data and debug info
+  # only make artifacts, links and the cache bigger and slower.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
 
+# Jobs run in parallel: `changes` decides in seconds whether Rust jobs are
+# needed; `lint`, `clippy` and `test` then run side by side, each with its
+# own build cache.
 jobs:
-  core:
-    name: Rust core (fmt, clippy, test, architecture)
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: Did core, scripts or CI change?
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "origin/${{ github.base_ref }}"...HEAD \
+              | grep -qE '^(core/|scripts/|\.github/workflows/)'; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No core changes; skipping Rust jobs."
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  lint:
+    name: Format and architecture
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Architecture rules
+        run: python3 ../scripts/check_architecture.py
+
+  clippy:
+    name: Clippy
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,14 +80,40 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - name: Format
-        run: cargo fmt --all -- --check
+          shared-key: clippy
+          # PRs reuse main's cache but do not overwrite it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Test
-        run: cargo test --workspace --all-features
-      - name: Architecture rules
-        run: python3 ../scripts/check_architecture.py
+
+  test:
+    name: Tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      # nextest runs every test in its own process, all in parallel,
+      # and reports every failure instead of stopping at the first crate.
+      - name: Unit, integration, property and simulation tests
+        run: cargo nextest run --workspace --all-features --profile ci
+      - name: Doc tests
+        run: cargo test --workspace --all-features --doc
+      - name: Benchmarks compile
+        run: cargo bench --workspace --no-run
 
   tests-touched:
     name: Changes include tests
@@ -60,7 +136,7 @@ jobs:
   # (or run `/install-github-app` in Claude Code).
   claude-review:
     name: Claude code review
-    needs: core
+    needs: [lint, clippy, test]
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft == false &&

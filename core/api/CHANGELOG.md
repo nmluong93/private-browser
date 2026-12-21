@@ -11,3 +11,9 @@ version bump and a migration note here.
   for the failed command are closed.
 - Navigation URLs must be `http(s)`; `http` is upgraded to `https` when
   `https_only` is on.
+- `Core::new` takes the shields target as `Arc<dyn ShieldsTarget>` so the
+  core can apply rule updates later (was `&dyn ShieldsTarget`).
+- Content blocking: `compile` (run off the UI thread), `Core::install_rules`,
+  `Core::check_request` and `Core::request_matcher`. New re-exports:
+  `Compiled`, `Decision`, `FilterList`, `Matcher`, `RequestInfo`,
+  `ResourceType`, `ShieldsError`.
