@@ -9,7 +9,8 @@ Android). See `docs/adr/0001-architecture.md` for the full rationale.
 
 ```
 core/                 Rust workspace (all shared logic lives here)
-  api/                public facade exposed to shells (UniFFI later), semver-versioned
+  api/                public Rust facade over the domain crates, semver-versioned
+  ffi/                UniFFI bindings for Swift and Kotlin (thin layer over pb-api)
   state/              tabs, sessions, navigation, settings (command -> state reducer)
   shields/            ad/tracker filtering, list updates, one compiler per rule format
   privacy/            cookie, HTTPS-only, GPC and link-cleaning policy
@@ -47,6 +48,7 @@ These come from the agreed plan. The reviewer agent enforces them.
 ### Crate dependency graph (allowed edges only)
 
 ```
+pb-ffi -> pb-api
 pb-api -> pb-state, pb-shields, pb-privacy, pb-ports
 pb-state -> pb-ports
 pb-shields -> pb-ports
@@ -87,7 +89,8 @@ before touching networking, storage, filter lists, FFI or anything in
    never hard-code, log or commit keys, tokens or signing material. Data at
    rest (history, bookmarks) is encrypted.
 8. **Memory safety.** `unsafe` is forbidden in the core. FFI goes only through
-   generated UniFFI bindings in `pb-api`.
+   UniFFI-generated code in `pb-ffi`; its hand-written modules still
+   `#![forbid(unsafe_code)]` (ADR 0005).
 9. **Minimal, vetted dependencies.** Every new crate, Swift package or Gradle
    dependency is justified in the PR; anything doing networking, crypto, or
    parsing untrusted input needs an ADR. Pin versions; commit lockfiles. No
@@ -194,8 +197,10 @@ that changes what the user sees).
   across the crate.
 - Errors: each crate defines its own `Error` enum with `thiserror`. No `unwrap()`
   / `expect()` / `panic!` in library code outside tests (clippy enforces this).
-- No `unsafe` in the core (`unsafe_code = "forbid"` at workspace level). FFI
-  glue will live only in `pb-api` once UniFFI is added, behind an ADR.
+- No `unsafe` in the core (`unsafe_code = "forbid"` at workspace level). The
+  only exception is `pb-ffi`, where UniFFI generates the FFI glue; it denies
+  `unsafe` and every hand-written module forbids it (ADR 0005). Shells
+  depend only on `pb-ffi`; no other crate depends on it.
 
 ## Testing policy: every feature and bugfix ships with tests
 

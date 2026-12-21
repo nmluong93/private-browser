@@ -138,3 +138,16 @@ fn installing_new_rules_replaces_the_old_ones() {
         .unwrap();
     assert_eq!(core.check_request(&ad()), Decision::Allow);
 }
+
+#[test]
+fn filter_list_limits_are_exported_for_shells() {
+    let at_limit = "!".repeat(pb_api::MAX_LIST_BYTES);
+    assert!(pb_api::FilterList::new(at_limit).is_ok());
+    let over = "!".repeat(pb_api::MAX_LIST_BYTES + 1);
+    assert!(matches!(
+        pb_api::FilterList::new(over),
+        Err(pb_api::ShieldsError::ListTooLarge { .. })
+    ));
+    let too_many = vec![pb_api::FilterList::new("").unwrap(); pb_api::MAX_LISTS + 1];
+    assert!(pb_api::compile(pb_api::BlockingStrategy::PerRequest, too_many).is_err());
+}

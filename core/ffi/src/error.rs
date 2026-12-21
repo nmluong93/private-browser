@@ -1,0 +1,170 @@
+#![forbid(unsafe_code)]
+//! Errors that cross the FFI boundary. Like the core's errors they carry
+//! codes, ids and limits, never URLs or page data.
+
+use pb_api as api;
+
+/// Why a core call failed. Shells map each variant to a plain-language
+/// message from their own string resources.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum BrowserError {
+    /// The tab does not exist.
+    #[error("unknown tab {id}")]
+    UnknownTab {
+        /// Tab id.
+        id: u64,
+    },
+    /// The tab cannot go back.
+    #[error("cannot go back")]
+    CannotGoBack,
+    /// The tab cannot go forward.
+    #[error("cannot go forward")]
+    CannotGoForward,
+    /// No closed tab to reopen.
+    #[error("nothing to reopen")]
+    NothingToReopen,
+    /// The visible tab cannot be discarded.
+    #[error("cannot discard the active tab")]
+    CannotDiscardActiveTab,
+    /// The tab limit is reached.
+    #[error("tab limit of {limit} reached")]
+    TooManyTabs {
+        /// The limit.
+        limit: u64,
+    },
+    /// The text is not a valid web address.
+    #[error("invalid URL")]
+    InvalidUrl,
+    /// The address uses a scheme the browser never loads.
+    #[error("URL scheme not allowed")]
+    DisallowedScheme,
+    /// The address bar was empty.
+    #[error("empty input")]
+    EmptyInput,
+    /// The address bar input is too long.
+    #[error("input too long")]
+    InputTooLong,
+    /// Not available in private tabs.
+    #[error("not available in private tabs")]
+    PrivateTab,
+    /// The tab shows no web page.
+    #[error("not a web page")]
+    NotAWebPage,
+    /// Saved data is malformed, too new or too large.
+    #[error("saved data could not be read: {reason}")]
+    InvalidData {
+        /// Short code-like reason.
+        reason: String,
+    },
+    /// Content blocking failed; `reason` holds counts and codes only.
+    #[error("shields: {reason}")]
+    Shields {
+        /// Short reason.
+        reason: String,
+    },
+    /// The engine or shields adapter failed.
+    #[error("engine: {reason}")]
+    Engine {
+        /// Short reason.
+        reason: String,
+    },
+    /// Compiled rules were already installed; compile again for an update.
+    #[error("compiled rules were already installed")]
+    RulesAlreadyUsed,
+}
+
+impl From<api::Error> for BrowserError {
+    fn from(e: api::Error) -> Self {
+        use api::{PrivacyError as P, StateError as S};
+        match e {
+            api::Error::State(s) => match s {
+                S::UnknownTab(id) => Self::UnknownTab { id },
+                S::CannotGoBack(_) => Self::CannotGoBack,
+                S::CannotGoForward(_) => Self::CannotGoForward,
+                S::NothingToReopen => Self::NothingToReopen,
+                S::CannotDiscardActiveTab(_) => Self::CannotDiscardActiveTab,
+                S::TooManyTabs { limit } => Self::TooManyTabs {
+                    limit: u64::try_from(limit).unwrap_or(u64::MAX),
+                },
+            },
+            api::Error::Privacy(p) => match p {
+                P::InvalidUrl => Self::InvalidUrl,
+                P::DisallowedScheme => Self::DisallowedScheme,
+                P::EmptyInput => Self::EmptyInput,
+                P::InputTooLong => Self::InputTooLong,
+            },
+            api::Error::Shields(s) => Self::Shields {
+                reason: s.to_string(),
+            },
+            api::Error::Port(p) => Self::Engine {
+                reason: p.to_string(),
+            },
+            api::Error::Data(d) => Self::InvalidData {
+                reason: d.to_string(),
+            },
+            api::Error::NotAWebPage => Self::NotAWebPage,
+            api::Error::PrivateTab => Self::PrivateTab,
+        }
+    }
+}
+
+/// Error an adapter implemented in Swift or Kotlin returns.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum AdapterError {
+    /// The engine has no such tab.
+    #[error("unknown tab {id}")]
+    UnknownTab {
+        /// Tab id.
+        id: u64,
+    },
+    /// The adapter does not support the operation.
+    #[error("unsupported")]
+    Unsupported,
+    /// The platform failed; `reason` must not contain URLs or user data.
+    #[error("platform failure: {reason}")]
+    Platform {
+        /// Short, non-identifying reason.
+        reason: String,
+    },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for AdapterError {
+    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        // The foreign error text may hold anything; keep only the fact.
+        Self::Platform {
+            reason: "unexpected adapter error".into(),
+        }
+    }
+}
+
+/// Longest adapter failure reason kept, in characters. Reasons come from
+/// foreign code and may hold anything; a short code is all the core needs.
+pub(crate) const MAX_REASON_CHARS: usize = 64;
+
+impl From<AdapterError> for api::PortError {
+    fn from(e: AdapterError) -> Self {
+        match e {
+            AdapterError::UnknownTab { id } => Self::UnknownTab(id),
+            AdapterError::Unsupported => Self::Unsupported,
+            AdapterError::Platform { reason } => {
+                Self::Platform(reason.chars().take(MAX_REASON_CHARS).collect())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_reasons_are_cut_short() {
+        let long = AdapterError::Platform {
+            reason: "x".repeat(10_000),
+        };
+        let api::PortError::Platform(reason) = api::PortError::from(long) else {
+            panic!("expected a platform error");
+        };
+        assert_eq!(reason.chars().count(), MAX_REASON_CHARS);
+    }
+}
