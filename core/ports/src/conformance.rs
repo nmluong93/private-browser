@@ -1,0 +1,85 @@
+//! Conformance suites that every port adapter must pass.
+//!
+//! Each function panics with a descriptive message on the first contract
+//! violation, so it can be called from any test harness (Rust tests here,
+//! XCTest / JUnit through the FFI later). Enabled with the `fakes` feature.
+
+#![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+
+use crate::{EnginePort, PortError, RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId};
+
+/// Check the [`SecureStore`] contract. `store` must start empty.
+pub fn secure_store(store: &dyn SecureStore) {
+    assert_eq!(store.get("k").unwrap(), None, "missing key must be None");
+    store.put("k", b"one").unwrap();
+    assert_eq!(store.get("k").unwrap().as_deref(), Some(&b"one"[..]));
+    store.put("k", b"two").unwrap();
+    assert_eq!(
+        store.get("k").unwrap().as_deref(),
+        Some(&b"two"[..]),
+        "put must overwrite"
+    );
+    store.delete("k").unwrap();
+    assert_eq!(store.get("k").unwrap(), None, "delete must remove");
+    store
+        .delete("k")
+        .expect("deleting a missing key must succeed");
+}
+
+/// Check the [`EnginePort`] contract. `engine` must have no open tabs.
+pub fn engine(engine: &dyn EnginePort) {
+    let caps = engine.capabilities();
+    assert_eq!(caps, engine.capabilities(), "capabilities must be constant");
+
+    let id = TabId(1);
+    engine.open_tab(id, false).unwrap();
+    engine
+        .open_tab(id, false)
+        .expect("re-opening an open tab must be a no-op");
+    engine.load_url(id, "https://example.org/").unwrap();
+    engine.close_tab(id).unwrap();
+
+    assert_eq!(
+        engine.close_tab(id),
+        Err(PortError::UnknownTab(1)),
+        "closing an unknown tab must fail with UnknownTab"
+    );
+    assert_eq!(
+        engine.load_url(id, "https://example.org/"),
+        Err(PortError::UnknownTab(1)),
+        "loading in an unknown tab must fail with UnknownTab"
+    );
+
+    let private = engine.open_tab(TabId(2), true);
+    if caps.private_sessions {
+        private.expect("private tab must open when private_sessions is reported");
+        engine.close_tab(TabId(2)).unwrap();
+    } else {
+        assert_eq!(private, Err(PortError::Unsupported));
+    }
+}
+
+/// Check the [`ShieldsTarget`] contract.
+pub fn shields_target(target: &dyn ShieldsTarget) {
+    let formats = target.accepted_formats();
+    assert!(!formats.is_empty(), "accepted_formats must be non-empty");
+
+    let ok = RulePayload {
+        format: formats[0],
+        bytes: b"rules".to_vec(),
+    };
+    target.apply(&ok).unwrap();
+
+    let all = [
+        RuleFormat::WebKitContentRules,
+        RuleFormat::GeckoExtension,
+        RuleFormat::PerRequestMatcher,
+    ];
+    if let Some(unsupported) = all.into_iter().find(|f| !formats.contains(f)) {
+        let bad = RulePayload {
+            format: unsupported,
+            bytes: Vec::new(),
+        };
+        assert_eq!(target.apply(&bad), Err(PortError::Unsupported));
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "pb-ports"
+description = "Private Browser core: ports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+
+[lints]
+workspace = true
+
+[features]
+# Test doubles and the port conformance suite. Enabled in dev-dependencies
+# of other crates and by shells' test harnesses; never in release builds.
+fakes = []
+
+[[test]]
+name = "fakes_conform"
+required-features = ["fakes"]

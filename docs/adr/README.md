@@ -1,0 +1,15 @@
+# Architecture decision records
+
+One file per decision: `NNNN-short-title.md`, numbered in order, never
+renumbered. Copy `0000-template.md`. Superseded ADRs stay, with a link to the
+one that replaces them.
+
+An ADR is required for: a new crate, a new port or port method contract
+change, a new dependency edge between our crates, a new external crate that
+does networking, crypto or parsing of untrusted input, or a change to a
+privacy default.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-architecture.md) | Shared Rust core with native shells (ports and adapters) | Accepted |
+| [0002](0002-engineering-conventions.md) | Engineering conventions: modularity, tests, review | Accepted |
