@@ -1,0 +1,146 @@
+use pb_ports::TabId;
+
+/// Longest title kept, in characters. Longer titles are cut.
+pub const MAX_TITLE_CHARS: usize = 256;
+
+/// One tab as seen by the UI.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Tab {
+    /// Stable id.
+    pub id: TabId,
+    /// Current page URL, if known and displayable.
+    pub url: Option<String>,
+    /// Page title, cleaned and bounded by [`sanitize_title`].
+    pub title: Option<String>,
+    /// Whether the tab uses a non-persistent data store.
+    pub private: bool,
+    /// A page load is in progress.
+    pub loading: bool,
+    /// Load progress, 0 to 100.
+    pub progress: u8,
+    /// A back navigation is possible.
+    pub can_go_back: bool,
+    /// A forward navigation is possible.
+    pub can_go_forward: bool,
+    /// Requests blocked by shields since the current page started loading.
+    pub blocked_count: u32,
+    /// The tab has no engine view (restored or discarded under memory
+    /// pressure); it is reloaded from `url` when activated.
+    pub discarded: bool,
+}
+
+impl Tab {
+    pub(crate) fn new(id: TabId, url: Option<String>, private: bool) -> Self {
+        Self {
+            id,
+            url,
+            title: None,
+            private,
+            loading: false,
+            progress: 0,
+            can_go_back: false,
+            can_go_forward: false,
+            blocked_count: 0,
+            discarded: false,
+        }
+    }
+
+    /// Forget everything that only the engine view knew.
+    pub(crate) fn discard(&mut self) {
+        self.discarded = true;
+        self.loading = false;
+        self.progress = 0;
+        self.can_go_back = false;
+        self.can_go_forward = false;
+    }
+}
+
+// URLs and titles are user data: never print them.
+impl std::fmt::Debug for Tab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tab")
+            .field("id", &self.id.0)
+            .field("has_url", &self.url.is_some())
+            .field("private", &self.private)
+            .field("loading", &self.loading)
+            .field("discarded", &self.discarded)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Make a page-supplied title safe to show: drop control and
+/// text-direction override characters (which can disguise text), collapse
+/// whitespace, trim, and cut to [`MAX_TITLE_CHARS`]. Returns `None` when
+/// nothing is left.
+pub fn sanitize_title(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len().min(MAX_TITLE_CHARS * 4));
+    let mut chars = 0;
+    let mut pending_space = false;
+    for c in raw.chars() {
+        if c.is_whitespace() {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        if c.is_control() || is_bidi_control(c) {
+            continue;
+        }
+        let needed = if pending_space { 2 } else { 1 };
+        if chars + needed > MAX_TITLE_CHARS {
+            break;
+        }
+        if pending_space {
+            out.push(' ');
+            chars += 1;
+            pending_space = false;
+        }
+        out.push(c);
+        chars += 1;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_are_trimmed_and_whitespace_collapsed() {
+        assert_eq!(
+            sanitize_title("  Hello \n\t  world  ").as_deref(),
+            Some("Hello world")
+        );
+    }
+
+    #[test]
+    fn control_and_direction_override_characters_are_removed() {
+        assert_eq!(
+            sanitize_title("pay\u{202E}lppa\u{0007}.com").as_deref(),
+            Some("paylppa.com")
+        );
+    }
+
+    #[test]
+    fn blank_titles_become_none() {
+        assert_eq!(sanitize_title(""), None);
+        assert_eq!(sanitize_title(" \u{202E}\n "), None);
+    }
+
+    #[test]
+    fn long_titles_are_cut_to_the_limit() {
+        let long = "é".repeat(MAX_TITLE_CHARS * 3);
+        let title = sanitize_title(&long).unwrap();
+        assert_eq!(title.chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn debug_output_hides_url_and_title() {
+        let mut tab = Tab::new(TabId(1), Some("https://secret.example/".into()), false);
+        tab.title = Some("Secret".into());
+        let shown = format!("{tab:?}");
+        assert!(!shown.contains("ecret"), "{shown}");
+    }
+}

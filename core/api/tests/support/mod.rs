@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use pb_api::{
-    Compiled, Core, Decision, EngineCapabilities, FilterList, PrivacyPolicy, RequestInfo,
-    ResourceType, compile,
+    Compiled, Core, Decision, EngineCapabilities, EngineEvent, FilterList, PrivacyPolicy,
+    RequestInfo, ResourceType, compile,
 };
 use pb_ports::RuleFormat;
 use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget, SimulatedWebKitTarget};
@@ -165,6 +165,50 @@ impl Browser {
         b
     }
 
+    /// Report back what the engine did, as a real adapter would after each
+    /// action: for every engine tab, its load, URL and history. Blocked
+    /// requests are counted with [`decide`](Self::decide) on the page's
+    /// subresources.
+    pub fn echo_engine_events(&mut self) {
+        for id in self.engine.open_tabs() {
+            let Some(tab) = self.engine.tab(id) else {
+                continue;
+            };
+            let Some(url) = tab.url().map(str::to_owned) else {
+                continue;
+            };
+            let core = &mut self.core;
+            core.handle_engine_event(EngineEvent::LoadStarted(id));
+            core.handle_engine_event(EngineEvent::UrlChanged {
+                tab: id,
+                url: url.clone(),
+            });
+            core.handle_engine_event(EngineEvent::HistoryChanged {
+                tab: id,
+                can_go_back: tab.can_go_back(),
+                can_go_forward: tab.can_go_forward(),
+            });
+            let blocked = page(&url)
+                .map(|p| {
+                    p.subs
+                        .iter()
+                        .filter(|s| self.decide(&url, s) == Decision::Block)
+                        .count()
+                })
+                .unwrap_or(0);
+            let core = &mut self.core;
+            core.handle_engine_event(EngineEvent::RequestsBlocked {
+                tab: id,
+                count: u32::try_from(blocked).unwrap(),
+            });
+            core.handle_engine_event(EngineEvent::TitleChanged {
+                tab: id,
+                title: format!("Page {}", id.0),
+            });
+            core.handle_engine_event(EngineEvent::LoadFinished(id));
+        }
+    }
+
     /// What the engine would do with `sub`, requested by the page at `page_url`.
     pub fn decide(&self, page_url: &str, sub: &Sub) -> Decision {
         match self.kind {
@@ -183,6 +227,12 @@ impl Browser {
             }
         }
     }
+}
+
+/// The simulated page at `url` (query ignored, as link cleaning changes it).
+pub fn page(url: &str) -> Option<&'static Page> {
+    let path = |u: &str| u.split('?').next().unwrap_or(u).to_owned();
+    WEB.iter().find(|p| path(p.url) == path(url))
 }
 
 /// Capabilities each engine kind reports.

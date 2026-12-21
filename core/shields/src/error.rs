@@ -42,4 +42,13 @@ pub enum Error {
     /// No compiler exists yet for this declarative format.
     #[error("no compiler for rule format {0:?}")]
     FormatNotImplemented(RuleFormat),
+    /// A site exception names something that is not a lowercase host.
+    #[error("invalid host for a site exception")]
+    InvalidHost,
+    /// Adding a site exception would pass the limit.
+    #[error("site exception limit of {limit} reached")]
+    TooManyExceptions {
+        /// The limit.
+        limit: usize,
+    },
 }

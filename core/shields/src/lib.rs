@@ -12,14 +12,16 @@
 
 mod compile;
 mod error;
+mod exceptions;
 mod list;
 mod matcher;
 mod request;
 mod shared;
 mod strategy;
 
-pub use compile::{Compiled, MAX_WEBKIT_RULES, compile};
+pub use compile::{Compiled, MAX_WEBKIT_RULES, compile, with_site_exceptions};
 pub use error::Error;
+pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
 pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};
 pub use matcher::Matcher;
 pub use request::{Decision, MAX_URL_BYTES, RequestInfo, ResourceType};

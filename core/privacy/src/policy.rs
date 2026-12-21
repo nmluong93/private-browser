@@ -1,3 +1,5 @@
+use crate::SearchEngine;
+
 /// Privacy settings. [`Default`] is the shipped configuration, and every
 /// field defaults to the most private choice (privacy is the default state).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +12,8 @@ pub struct PrivacyPolicy {
     pub send_gpc: bool,
     /// Remove known tracking parameters from URLs before loading them.
     pub strip_tracking_params: bool,
+    /// Engine for address-bar searches; only non-profiling engines exist.
+    pub search_engine: SearchEngine,
 }
 
 impl Default for PrivacyPolicy {
@@ -19,6 +23,7 @@ impl Default for PrivacyPolicy {
             block_third_party_cookies: true,
             send_gpc: true,
             strip_tracking_params: true,
+            search_engine: SearchEngine::DuckDuckGo,
         }
     }
 }
@@ -34,5 +39,6 @@ mod tests {
         assert!(p.block_third_party_cookies);
         assert!(p.send_gpc);
         assert!(p.strip_tracking_params);
+        assert_eq!(p.search_engine, SearchEngine::DuckDuckGo);
     }
 }
