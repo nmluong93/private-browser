@@ -1,8 +1,9 @@
 //! Public facade of the Private Browser core, used by every platform shell.
 //!
-//! This is the only crate shells depend on. It wires the domain crates
-//! together and executes state effects through the engine port. UniFFI
-//! bindings will be generated from this crate (see ADR 0001).
+//! It wires the domain crates together and executes state effects through
+//! the engine port. Shells reach it only through `pb-ffi`, the thin UniFFI
+//! layer over this crate that generates the Swift and Kotlin bindings
+//! (ADR 0005).
 //!
 //! The public API follows semver; record every change in `CHANGELOG.md`.
 
@@ -15,7 +16,8 @@ mod shields;
 pub use crate::core::Core;
 pub use error::{DataError, Error};
 pub use pb_ports::{
-    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, ShieldsTarget, TabId,
+    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PortError, RuleFormat, RulePayload,
+    ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{AddressInput, PrivacyPolicy, SearchEngine};

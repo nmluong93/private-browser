@@ -118,7 +118,8 @@ mod tests {
     #[test]
     fn a_load_reports_progress_then_finishes() {
         let (mut s, t) = with_tab();
-        assert!(s.apply_event(EngineEvent::LoadStarted(t), accept));
+        // Opening with a URL already shows loading, so this changes nothing.
+        assert!(!s.apply_event(EngineEvent::LoadStarted(t), accept));
         assert!(s.tab(t).unwrap().loading);
         assert!(s.apply_event(
             EngineEvent::Progress {

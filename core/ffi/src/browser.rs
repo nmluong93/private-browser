@@ -1,0 +1,208 @@
+#![forbid(unsafe_code)]
+//! The objects shells hold: the browser core, compiled rules and the
+//! per-request matcher.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use pb_api::{self as api, BlockingStrategy, Core, FilterList, RequestInfo, TabId};
+
+use crate::adapters::{EngineBridge, ShieldsBridge};
+use crate::{
+    AddressKind, BlockingKind, BrowserCommand, BrowserError, BrowserSnapshot, EngineAdapter,
+    EngineEventInfo, PolicyInfo, ResourceKind, ShieldsAdapter, ShieldsStatusInfo,
+};
+
+/// The browser core. Every method is quick (no I/O, no compiling) and
+/// safe to call from the UI thread, except [`compile_rules`](Self::compile_rules).
+#[derive(uniffi::Object)]
+pub struct BrowserCore {
+    core: Mutex<Core>,
+}
+
+#[uniffi::export]
+impl BrowserCore {
+    /// Start the core for an engine. Fails if the engine can apply no
+    /// content blocking or rejects the privacy settings.
+    #[uniffi::constructor]
+    pub fn new(
+        engine: Arc<dyn EngineAdapter>,
+        shields: Arc<dyn ShieldsAdapter>,
+        policy: PolicyInfo,
+    ) -> Result<Arc<Self>, BrowserError> {
+        let core = Core::new(
+            Arc::new(EngineBridge(engine)),
+            Arc::new(ShieldsBridge(shields)),
+            policy.into(),
+        )?;
+        Ok(Arc::new(Self {
+            core: Mutex::new(core),
+        }))
+    }
+
+    /// The state to render.
+    pub fn snapshot(&self) -> BrowserSnapshot {
+        BrowserSnapshot::from(&self.lock().snapshot())
+    }
+
+    /// Apply a user action; returns the new state.
+    pub fn dispatch(&self, command: BrowserCommand) -> Result<BrowserSnapshot, BrowserError> {
+        Ok(BrowserSnapshot::from(
+            &self.lock().dispatch(command.into())?,
+        ))
+    }
+
+    /// Load what the user typed, in `tab` or in a new tab.
+    pub fn submit_address_bar(
+        &self,
+        input: String,
+        tab: Option<u64>,
+        private: bool,
+    ) -> Result<BrowserSnapshot, BrowserError> {
+        let snap = self
+            .lock()
+            .submit_address_bar(&input, tab.map(TabId), private)?;
+        Ok(BrowserSnapshot::from(&snap))
+    }
+
+    /// What the address bar would do with `input`, for "Go"/"Search" hints.
+    pub fn classify_address_bar(&self, input: String) -> Result<AddressKind, BrowserError> {
+        Ok(self.lock().classify_address_bar(&input)?.into())
+    }
+
+    /// Report an engine event. Returns whether the UI should redraw.
+    pub fn handle_engine_event(&self, event: EngineEventInfo) -> bool {
+        self.lock().handle_engine_event(event.into())
+    }
+
+    /// Free memory on the platform's memory-pressure signal. Returns how
+    /// many tabs were discarded.
+    pub fn on_memory_pressure(&self) -> Result<u32, BrowserError> {
+        let n = self.lock().on_memory_pressure()?;
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    /// The privacy settings in force.
+    pub fn policy(&self) -> PolicyInfo {
+        (*self.lock().policy()).into()
+    }
+
+    /// Change the privacy settings.
+    pub fn set_policy(&self, policy: PolicyInfo) -> Result<(), BrowserError> {
+        Ok(self.lock().set_policy(policy.into())?)
+    }
+
+    /// Turn shields on or off for the site in a normal tab.
+    pub fn set_site_shields(&self, tab: u64, enabled: bool) -> Result<(), BrowserError> {
+        Ok(self.lock().set_site_shields(TabId(tab), enabled)?)
+    }
+
+    /// What the shields badge shows for a tab.
+    pub fn shields_status(&self, tab: u64) -> Option<ShieldsStatusInfo> {
+        self.lock().shields_status(TabId(tab)).map(Into::into)
+    }
+
+    /// How blocking reaches this engine.
+    pub fn blocking_kind(&self) -> BlockingKind {
+        self.lock().blocking_strategy().into()
+    }
+
+    /// Compile filter lists for this engine. Slow (up to seconds): call it
+    /// on a background thread. The core stays usable meanwhile; pass the
+    /// result to [`install_rules`](Self::install_rules).
+    pub fn compile_rules(&self, lists: Vec<String>) -> Result<Arc<CompiledRules>, BrowserError> {
+        let strategy = self.lock().blocking_strategy();
+        compile_rules_for(strategy, lists)
+    }
+
+    /// Make compiled rules active. Cheap for per-request engines; for
+    /// declarative engines it hands the rules to the shields adapter.
+    pub fn install_rules(&self, rules: Arc<CompiledRules>) -> Result<(), BrowserError> {
+        let compiled = rules
+            .compiled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or(BrowserError::RulesAlreadyUsed)?;
+        Ok(self.lock().install_rules(compiled)?)
+    }
+
+    /// For per-request engines: a matcher the network thread uses without
+    /// going through the core. It follows rule and site-shields updates.
+    pub fn request_matcher(&self) -> Option<Arc<RequestMatcher>> {
+        self.lock()
+            .request_matcher()
+            .map(|shared| Arc::new(RequestMatcher { shared }))
+    }
+
+    /// Settings as bytes for backup or sync.
+    pub fn export_settings(&self) -> Vec<u8> {
+        self.lock().export_settings()
+    }
+
+    /// Whether importing these settings would turn a protection off, so
+    /// the shell asks the user first.
+    pub fn settings_weaken_privacy(&self, bytes: Vec<u8>) -> Result<bool, BrowserError> {
+        let settings = api::Settings::from_bytes(&bytes)?;
+        Ok(settings.policy.is_weaker_than(self.lock().policy()))
+    }
+
+    /// Apply exported settings; nothing changes if they are invalid.
+    pub fn import_settings(&self, bytes: Vec<u8>) -> Result<PolicyInfo, BrowserError> {
+        Ok(self.lock().import_settings(&bytes)?.policy.into())
+    }
+
+    /// The normal tabs as bytes to save; private tabs are never included.
+    pub fn export_session(&self) -> Vec<u8> {
+        self.lock().export_session()
+    }
+
+    /// Restore saved tabs; only the focused one loads.
+    pub fn restore_session(&self, bytes: Vec<u8>) -> Result<BrowserSnapshot, BrowserError> {
+        Ok(BrowserSnapshot::from(&self.lock().restore_session(&bytes)?))
+    }
+}
+
+impl BrowserCore {
+    fn lock(&self) -> MutexGuard<'_, Core> {
+        // A panic cannot leave `Core` half-updated: commands build the next
+        // state aside and swap it in at the end.
+        self.core.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn compile_rules_for(
+    strategy: BlockingStrategy,
+    lists: Vec<String>,
+) -> Result<Arc<CompiledRules>, BrowserError> {
+    let lists = lists
+        .into_iter()
+        .map(FilterList::new)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(api::Error::from)?;
+    let compiled = api::compile(strategy, lists).map_err(api::Error::from)?;
+    Ok(Arc::new(CompiledRules {
+        compiled: Mutex::new(Some(compiled)),
+    }))
+}
+
+/// Filter lists compiled for one engine, installed once with
+/// [`BrowserCore::install_rules`].
+#[derive(uniffi::Object)]
+pub struct CompiledRules {
+    compiled: Mutex<Option<api::Compiled>>,
+}
+
+/// Decides network requests for per-request engines, on any thread.
+#[derive(uniffi::Object)]
+pub struct RequestMatcher {
+    shared: api::SharedMatcher,
+}
+
+#[uniffi::export]
+impl RequestMatcher {
+    /// Whether to block a request for `url` made by the page at `page_url`.
+    pub fn should_block(&self, url: String, page_url: String, kind: ResourceKind) -> bool {
+        let request = RequestInfo::new(url, page_url, kind.into());
+        self.shared.decide(&request) == api::Decision::Block
+    }
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["api", "state", "shields", "privacy", "ports"]
+members = ["api", "state", "shields", "privacy", "ports", "ffi"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,7 @@ pb-state = { path = "state" }
 pb-shields = { path = "shields" }
 pb-privacy = { path = "privacy" }
 pb-ports = { path = "ports" }
+pb-ffi = { path = "ffi" }
 thiserror = "2"
 url = "2"
 # Ad/tracker filter parsing and matching (Brave's adblock-rust, MPL-2.0). See ADR 0003.
@@ -25,6 +26,8 @@ adblock = { version = "=0.13.11", default-features = false, features = [
     "content-blocking",
 ] }
 serde_json = "1"
+# Swift and Kotlin bindings for the core (MPL-2.0). See ADR 0005.
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 # Test and benchmark only
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }

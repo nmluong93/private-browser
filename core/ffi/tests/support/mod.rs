@@ -1,0 +1,104 @@
+//! The shared port fakes, exposed through the foreign adapter traits the
+//! way a Swift or Kotlin shell implements them.
+
+#![allow(dead_code)]
+
+use std::sync::Arc;
+
+use pb_api::{EngineCapabilities, EnginePort, PortError, RulePayload, ShieldsTarget, TabId};
+use pb_ffi::{
+    AdapterError, EngineAdapter, EngineCapabilitiesInfo, EnginePrivacyInfo, RuleFormatKind,
+    ShieldsAdapter,
+};
+use pb_ports::fakes::{FakeEngine, SimulatedWebKitTarget};
+
+fn to_adapter(e: PortError) -> AdapterError {
+    match e {
+        PortError::UnknownTab(id) => AdapterError::UnknownTab { id },
+        PortError::Unsupported => AdapterError::Unsupported,
+        PortError::Platform(reason) => AdapterError::Platform { reason },
+    }
+}
+
+/// [`FakeEngine`] as an [`EngineAdapter`].
+pub struct EngineFake(pub Arc<FakeEngine>);
+
+impl EngineAdapter for EngineFake {
+    fn capabilities(&self) -> EngineCapabilitiesInfo {
+        let c: EngineCapabilities = self.0.capabilities();
+        EngineCapabilitiesInfo {
+            per_request_blocking: c.per_request_blocking,
+            declarative_rules: c.declarative_rules,
+            custom_dns: c.custom_dns,
+            private_sessions: c.private_sessions,
+        }
+    }
+    fn open_tab(&self, id: u64, private: bool) -> Result<(), AdapterError> {
+        self.0.open_tab(TabId(id), private).map_err(to_adapter)
+    }
+    fn close_tab(&self, id: u64) -> Result<(), AdapterError> {
+        self.0.close_tab(TabId(id)).map_err(to_adapter)
+    }
+    fn load_url(&self, id: u64, url: String) -> Result<(), AdapterError> {
+        self.0.load_url(TabId(id), &url).map_err(to_adapter)
+    }
+    fn go_back(&self, id: u64) -> Result<(), AdapterError> {
+        self.0.go_back(TabId(id)).map_err(to_adapter)
+    }
+    fn go_forward(&self, id: u64) -> Result<(), AdapterError> {
+        self.0.go_forward(TabId(id)).map_err(to_adapter)
+    }
+    fn reload(&self, id: u64) -> Result<(), AdapterError> {
+        self.0.reload(TabId(id)).map_err(to_adapter)
+    }
+    fn stop(&self, id: u64) -> Result<(), AdapterError> {
+        self.0.stop(TabId(id)).map_err(to_adapter)
+    }
+    fn apply_privacy(&self, s: EnginePrivacyInfo) -> Result<(), AdapterError> {
+        self.0
+            .apply_privacy(pb_api::EnginePrivacy {
+                block_third_party_cookies: s.block_third_party_cookies,
+                send_gpc: s.send_gpc,
+                https_only: s.https_only,
+            })
+            .map_err(to_adapter)
+    }
+}
+
+/// [`SimulatedWebKitTarget`] as a [`ShieldsAdapter`].
+pub struct WebKitFake(pub Arc<SimulatedWebKitTarget>);
+
+impl ShieldsAdapter for WebKitFake {
+    fn accepted_formats(&self) -> Vec<RuleFormatKind> {
+        vec![RuleFormatKind::WebKitContentRules]
+    }
+    fn apply(&self, format: RuleFormatKind, rules: Vec<u8>) -> Result<(), AdapterError> {
+        self.0
+            .apply(&RulePayload {
+                format: format.into(),
+                bytes: rules,
+            })
+            .map_err(to_adapter)
+    }
+}
+
+/// A per-request engine's shields adapter.
+pub struct PerRequestFake;
+
+impl ShieldsAdapter for PerRequestFake {
+    fn accepted_formats(&self) -> Vec<RuleFormatKind> {
+        vec![RuleFormatKind::PerRequestMatcher]
+    }
+    fn apply(&self, _: RuleFormatKind, _: Vec<u8>) -> Result<(), AdapterError> {
+        Err(AdapterError::Unsupported)
+    }
+}
+
+pub fn caps(per_request: bool) -> EngineCapabilities {
+    EngineCapabilities {
+        per_request_blocking: per_request,
+        declarative_rules: !per_request,
+        private_sessions: true,
+        ..EngineCapabilities::default()
+    }
+}

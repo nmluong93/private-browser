@@ -116,6 +116,39 @@ jobs:
       - name: Doc tests
         run: cargo test --workspace --all-features --doc
 
+  # Generates the Swift and Kotlin bindings from the core (ADR 0005) so a
+  # change that breaks them fails here, and keeps them as an artifact for
+  # the shells. The generator reads metadata from the built library.
+  bindings:
+    name: Swift and Kotlin bindings
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: bindings
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the core library
+        run: cargo build -p pb-ffi
+      - name: Generate bindings
+        run: >-
+          cargo run -p pb-ffi --features bindgen --bin uniffi-bindgen --
+          generate --no-format --library target/debug/libpb_ffi.so
+          --language swift --language kotlin --out-dir target/bindings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bindings
+          path: core/target/bindings
+          retention-days: 14
+
   tests-touched:
     name: Changes include tests
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'no-tests-needed')
@@ -139,7 +172,7 @@ jobs:
   # (or run `/install-github-app` in Claude Code).
   claude-review:
     name: Claude code review
-    needs: [lint, clippy, test]
+    needs: [lint, clippy, test, bindings]
     # Rust jobs are skipped for shell-only or docs-only PRs; review still
     # runs then, but never after a failed or cancelled build.
     if: >-

@@ -40,3 +40,6 @@ version bump and a migration note here.
 - Errors: `Error::Data(DataError)`, `Error::NotAWebPage`; re-exports
   `PrivacyError` and `StateError`.
 
+- Re-exports `PortError`, `RuleFormat` and `RulePayload` for the bindings
+  crate `pb-ffi` (ADR 0005), which shells now use instead of `pb-api`.
+- A tab opened with a URL starts with `loading = true`.

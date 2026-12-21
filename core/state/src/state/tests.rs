@@ -43,6 +43,7 @@ fn opening_a_tab_focuses_it_and_asks_engine_to_open_and_load() {
         ]
     );
     assert!(s.tabs()[0].private);
+    assert!(s.tabs()[0].loading);
 }
 
 #[test]

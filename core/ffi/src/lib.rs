@@ -1,0 +1,23 @@
+//! Swift and Kotlin bindings for the Private Browser core, generated with
+//! UniFFI (ADR 0005).
+//!
+//! This crate only converts types and forwards calls to `pb-api`; all
+//! logic stays in the core. It is the one crate allowed to contain
+//! `unsafe`, and only in code UniFFI generates: every hand-written module
+//! starts with `#![forbid(unsafe_code)]`.
+
+uniffi::setup_scaffolding!();
+
+mod adapters;
+mod browser;
+mod error;
+mod types;
+
+pub use adapters::{EngineAdapter, ShieldsAdapter};
+pub use browser::{BrowserCore, CompiledRules, RequestMatcher};
+pub use error::{AdapterError, BrowserError};
+pub use types::{
+    AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,
+    EngineEventInfo, EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
+    ShieldsStatusInfo, TabInfo, default_policy,
+};
