@@ -1,0 +1,31 @@
+# Rust
+/core/target/
+**/*.rs.bk
+
+# Apple
+xcuserdata/
+DerivedData/
+*.xcuserstate
+.build/
+
+# Android
+.gradle/
+local.properties
+/shells/android/**/build/
+*.apk
+*.aab
+
+# Secrets and signing material: never commit
+.env
+.env.*
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+
+# Claude Code personal settings
+.claude/settings.local.json
+CLAUDE.local.md
+
+# OS
+.DS_Store
