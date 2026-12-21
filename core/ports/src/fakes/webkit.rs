@@ -83,6 +83,9 @@ impl Rule {
             .pointer("/trigger/url-filter")
             .and_then(Value::as_str)
             .ok_or_else(invalid)?;
+        if !webkit_accepts(filter) {
+            return Err(invalid());
+        }
         let case_sensitive = v
             .pointer("/trigger/url-filter-is-case-sensitive")
             .and_then(Value::as_bool)
@@ -166,6 +169,29 @@ impl ShieldsTarget for SimulatedWebKitTarget {
         *lock(&self.rules) = parsed;
         Ok(())
     }
+}
+
+/// WebKit's `url-filter` regex is a small subset: ASCII only, no
+/// alternation (`|`), no counted repetition (`{n}`), no groups with `(?`,
+/// and no character-class escapes such as `\d`, `\w`, `\s` or `\b`.
+fn webkit_accepts(filter: &str) -> bool {
+    if !filter.is_ascii() {
+        return false;
+    }
+    let mut chars = filter.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(e) if e.is_ascii_alphanumeric() => return false,
+                Some(_) => {}
+                None => return false,
+            },
+            '|' | '{' => return false,
+            '(' if chars.peek() == Some(&'?') => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// `*example.com` matches the domain and its subdomains; `example.com` only itself.
@@ -255,6 +281,32 @@ mod tests {
             });
             assert!(r.is_err(), "{bad}");
             assert_eq!(t.rule_count(), 1, "{bad}");
+        }
+    }
+
+    #[test]
+    fn regex_features_webkit_lacks_are_rejected() {
+        for bad in [
+            "a|b",
+            "a{2}",
+            "\\d+",
+            "\\w",
+            "\\bx",
+            "(?:a)",
+            "caf\u{e9}",
+            "x\\",
+        ] {
+            assert!(!webkit_accepts(bad), "{bad}");
+        }
+        for ok in [
+            "^https?://",
+            "ads\\.example",
+            "[^a-z0-9]",
+            "a*b+c?",
+            "\\|",
+            "(a)",
+        ] {
+            assert!(webkit_accepts(ok), "{ok}");
         }
     }
 

@@ -38,19 +38,16 @@ impl Matcher {
     /// Decide one request.
     ///
     /// Fails open (`Allow`) for requests that are not `http(s)` or `ws(s)`
-    /// (e.g. `data:`, `blob:`), for URLs over [`MAX_URL_BYTES`], and for URLs
-    /// the matcher cannot parse: blocking those would break pages without
-    /// stopping any tracker that loads over the network.
+    /// (e.g. `data:`, `blob:`) and for URLs the matcher cannot parse:
+    /// blocking those would break pages without stopping any tracker that
+    /// loads over the network. URLs over [`MAX_URL_BYTES`] are matched on
+    /// their first `MAX_URL_BYTES` bytes, so padding a URL cannot evade rules.
     pub fn decide(&self, request: &RequestInfo) -> Decision {
-        let url = request.url();
-        if url.len() > MAX_URL_BYTES || !is_network_scheme(url) {
+        let url = truncate(request.url());
+        if !is_network_scheme(url) {
             return Decision::Allow;
         }
-        let source = if request.source_url().len() > MAX_URL_BYTES {
-            ""
-        } else {
-            request.source_url()
-        };
+        let source = truncate(request.source_url());
         let Ok(req) = Request::new(url, source, request.resource_type().as_adblock_str(), "GET")
         else {
             return Decision::Allow;
@@ -68,6 +65,18 @@ impl std::fmt::Debug for Matcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Matcher").finish_non_exhaustive()
     }
+}
+
+/// The longest prefix of `s` within [`MAX_URL_BYTES`], cut on a char boundary.
+fn truncate(s: &str) -> &str {
+    if s.len() <= MAX_URL_BYTES {
+        return s;
+    }
+    let mut end = MAX_URL_BYTES;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 fn is_network_scheme(url: &str) -> bool {
@@ -238,10 +247,25 @@ mod tests {
     }
 
     #[test]
-    fn overlong_urls_are_allowed_without_matching() {
+    fn regression_padding_a_url_past_the_limit_does_not_evade_blocking() {
         let m = matcher("||ads.example^");
-        let url = format!("https://ads.example/{}", "a".repeat(MAX_URL_BYTES));
+        let url = format!("https://ads.example/p?{}", "a".repeat(MAX_URL_BYTES));
+        assert_eq!(decide(&m, &url, ResourceType::Script), Decision::Block);
+    }
+
+    #[test]
+    fn overlong_content_urls_are_still_allowed() {
+        let m = matcher("||ads.example^");
+        let url = format!("https://news.example/p?{}", "a".repeat(MAX_URL_BYTES));
         assert_eq!(decide(&m, &url, ResourceType::Script), Decision::Allow);
+    }
+
+    #[test]
+    fn truncation_respects_char_boundaries() {
+        let s = format!("{}é", "a".repeat(MAX_URL_BYTES - 1));
+        let t = truncate(&s);
+        assert_eq!(t.len(), MAX_URL_BYTES - 1);
+        assert!(truncate("short") == "short");
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pb_ports::{EnginePort, ShieldsTarget};
 use pb_privacy::{PrivacyPolicy, prepare_navigation};
-use pb_shields::{BlockingStrategy, Compiled, Decision, Matcher, RequestInfo};
+use pb_shields::{BlockingStrategy, Compiled, Decision, RequestInfo, SharedMatcher};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
@@ -13,9 +13,9 @@ pub struct Core {
     shields_target: Arc<dyn ShieldsTarget>,
     policy: PrivacyPolicy,
     shields: BlockingStrategy,
-    /// Set only for [`BlockingStrategy::PerRequest`] once rules are installed.
-    /// Shared so a network thread can match without locking the core.
-    matcher: Option<Arc<Matcher>>,
+    /// Current per-request rules. Shared so a network thread can match
+    /// without locking the core, and still see rule updates.
+    matcher: SharedMatcher,
     state: BrowserState,
 }
 
@@ -36,7 +36,7 @@ impl Core {
             shields_target,
             policy,
             shields,
-            matcher: None,
+            matcher: SharedMatcher::default(),
             state: BrowserState::default(),
         })
     }
@@ -52,7 +52,7 @@ impl Core {
             return Err(pb_shields::Error::StrategyMismatch.into());
         }
         match compiled {
-            Compiled::Matcher(m) => self.matcher = Some(Arc::new(m)),
+            Compiled::Matcher(m) => self.matcher.replace(m),
             Compiled::Rules(payload) => self.shields_target.apply(&payload)?,
         }
         Ok(())
@@ -64,16 +64,15 @@ impl Core {
     /// Allows everything until rules are installed, and always allows for
     /// declarative engines, which block inside the engine instead.
     pub fn check_request(&self, request: &RequestInfo) -> Decision {
-        self.matcher
-            .as_deref()
-            .map_or(Decision::Allow, |m| m.decide(request))
+        self.matcher.decide(request)
     }
 
-    /// The installed per-request matcher, for a network thread to keep and
-    /// query directly. `None` before rules are installed or for declarative
-    /// engines.
-    pub fn request_matcher(&self) -> Option<Arc<Matcher>> {
-        self.matcher.clone()
+    /// A handle for a network thread to decide requests without going
+    /// through the core. It stays valid across rule updates: later
+    /// [`install_rules`](Self::install_rules) calls are seen by every handle.
+    /// `None` for declarative engines, which block inside the engine.
+    pub fn request_matcher(&self) -> Option<SharedMatcher> {
+        (self.shields == BlockingStrategy::PerRequest).then(|| self.matcher.clone())
     }
 
     /// The blocking strategy chosen for this engine.

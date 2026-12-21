@@ -1,7 +1,7 @@
 use std::fmt;
 
-/// Longest URL the matcher inspects, in bytes. Longer URLs are allowed
-/// without matching, which bounds regex work on hostile input.
+/// Longest URL prefix the matcher inspects, in bytes. Longer URLs are
+/// matched on this prefix, which bounds regex work on hostile input.
 pub const MAX_URL_BYTES: usize = 32 * 1024;
 
 /// What kind of resource a request loads, as reported by the engine.

@@ -15,6 +15,7 @@ pub use pb_ports::{EngineCapabilities, EnginePort, ShieldsTarget, TabId};
 pub use pb_privacy::PrivacyPolicy;
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
-    BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType, compile,
+    BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,
+    SharedMatcher, compile,
 };
 pub use pb_state::{BrowserState, Command, Tab};

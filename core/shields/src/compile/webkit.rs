@@ -1,5 +1,6 @@
 //! Compiler for WebKit content-blocker JSON (`WKContentRuleList`).
 
+use adblock::content_blocking::{CbRule, CbType};
 use adblock::lists::{FilterSet, ParseOptions};
 use pb_ports::{RuleFormat, RulePayload};
 use serde_json::Value;
@@ -18,14 +19,19 @@ pub const MAX_WEBKIT_RULES: usize = 150_000;
 /// skip recompiling (an expensive WebKit step) when nothing changed.
 pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
     check_count(&lists)?;
-    // Content-blocking conversion needs the list text, kept only in debug mode.
-    let mut set = FilterSet::new(true);
-    for list in lists {
-        set.add_filter_list(list.into_text(), ParseOptions::default());
+    let important = important_rules(&lists);
+    let mut rules = to_content_blocking(lists.into_iter().map(FilterList::into_text))?;
+    // WebKit has no `$important`, and `adblock-rust` puts every exception
+    // (`ignore-previous-rules`) last. Repeating the important block rules
+    // after them makes them win over exceptions, as on per-request engines.
+    if !important.is_empty() {
+        let again = to_content_blocking(std::iter::once(important))?;
+        rules.extend(
+            again
+                .into_iter()
+                .filter(|r| matches!(r.action.typ, CbType::Block)),
+        );
     }
-    let (rules, _used) = set
-        .into_content_blocking()
-        .map_err(|()| Error::CompileFailed)?;
     if rules.len() > MAX_WEBKIT_RULES {
         return Err(Error::TooManyRules {
             count: rules.len(),
@@ -43,6 +49,40 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
         format: RuleFormat::WebKitContentRules,
         bytes,
     })
+}
+
+fn to_content_blocking(texts: impl Iterator<Item = String>) -> Result<Vec<CbRule>, Error> {
+    // Content-blocking conversion needs the list text, kept only in debug mode.
+    let mut set = FilterSet::new(true);
+    for text in texts {
+        set.add_filter_list(text, ParseOptions::default());
+    }
+    let (rules, _used) = set
+        .into_content_blocking()
+        .map_err(|()| Error::CompileFailed)?;
+    Ok(rules)
+}
+
+/// Network block rules carrying the `important` option, one per line.
+fn important_rules(lists: &[FilterList]) -> String {
+    let mut out = String::new();
+    for line in lists.iter().flat_map(|l| l.text().lines()) {
+        if is_important_block_rule(line) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn is_important_block_rule(line: &str) -> bool {
+    let line = line.trim();
+    let is_other = line.starts_with(['!', '[']) || line.starts_with("@@") || line.contains('#');
+    if is_other {
+        return false;
+    }
+    line.rsplit_once('$')
+        .is_some_and(|(_, opts)| opts.split(',').any(|o| o.trim() == "important"))
 }
 
 /// `resource-type` comes from a `HashSet`, whose order changes between runs.
@@ -113,6 +153,29 @@ mod tests {
             block.pointer("/trigger/load-type"),
             Some(&serde_json::json!(["third-party"]))
         );
+    }
+
+    #[test]
+    fn important_block_rules_come_after_exceptions() {
+        let rules = rules_for("||ads.example^$important\n@@||ads.example^");
+        let acts = actions(&rules);
+        let last_ignore = acts
+            .iter()
+            .rposition(|a| *a == "ignore-previous-rules")
+            .unwrap();
+        let last_block = acts.iter().rposition(|a| *a == "block").unwrap();
+        assert!(last_block > last_ignore, "{acts:?}");
+    }
+
+    #[test]
+    fn only_network_block_rules_count_as_important() {
+        assert!(is_important_block_rule("||a.example^$important"));
+        assert!(is_important_block_rule("||a.example^$script,important"));
+        assert!(!is_important_block_rule("@@||a.example^$important"));
+        assert!(!is_important_block_rule("! ||a.example^$important"));
+        assert!(!is_important_block_rule("a.example##.ad"));
+        assert!(!is_important_block_rule("||a.example^$script"));
+        assert!(!is_important_block_rule("||important.example^"));
     }
 
     #[test]

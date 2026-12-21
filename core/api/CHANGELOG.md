@@ -16,4 +16,5 @@ version bump and a migration note here.
 - Content blocking: `compile` (run off the UI thread), `Core::install_rules`,
   `Core::check_request` and `Core::request_matcher`. New re-exports:
   `Compiled`, `Decision`, `FilterList`, `Matcher`, `RequestInfo`,
-  `ResourceType`, `ShieldsError`.
+  `ResourceType`, `SharedMatcher`, `ShieldsError`. `request_matcher` returns a
+  `SharedMatcher` that sees later rule updates.

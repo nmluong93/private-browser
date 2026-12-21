@@ -15,6 +15,7 @@ mod error;
 mod list;
 mod matcher;
 mod request;
+mod shared;
 mod strategy;
 
 pub use compile::{Compiled, MAX_WEBKIT_RULES, compile};
@@ -22,4 +23,5 @@ pub use error::Error;
 pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};
 pub use matcher::Matcher;
 pub use request::{Decision, MAX_URL_BYTES, RequestInfo, ResourceType};
+pub use shared::SharedMatcher;
 pub use strategy::BlockingStrategy;

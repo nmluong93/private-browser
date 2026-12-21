@@ -63,6 +63,20 @@ fn request_matcher_can_be_shared_with_another_thread() {
 }
 
 #[test]
+fn a_network_thread_handle_sees_later_rule_updates() {
+    let mut core = per_request_core();
+    let handle = core.request_matcher().unwrap();
+    assert_eq!(handle.decide(&ad()), Decision::Allow);
+    core.install_rules(compile(BlockingStrategy::PerRequest, lists()).unwrap())
+        .unwrap();
+    assert_eq!(handle.decide(&ad()), Decision::Block);
+    let other = vec![FilterList::new("||tracker.example^").unwrap()];
+    core.install_rules(compile(BlockingStrategy::PerRequest, other).unwrap())
+        .unwrap();
+    assert_eq!(handle.decide(&ad()), Decision::Allow);
+}
+
+#[test]
 fn webkit_core_hands_compiled_rules_to_the_engine() {
     let (target, mut core) = webkit_core();
     let compiled = compile(core.blocking_strategy(), lists()).unwrap();

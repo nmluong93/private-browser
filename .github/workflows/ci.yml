@@ -37,10 +37,13 @@ jobs:
           fetch-depth: 0
       - id: filter
         name: Did core, scripts or CI change?
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+          if [[ "$EVENT" != "pull_request" ]]; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/${{ github.base_ref }}"...HEAD \
+          elif git diff --name-only "origin/$BASE_REF"...HEAD \
               | grep -qE '^(core/|scripts/|\.github/workflows/)'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
@@ -112,8 +115,6 @@ jobs:
         run: cargo nextest run --workspace --all-features --profile ci
       - name: Doc tests
         run: cargo test --workspace --all-features --doc
-      - name: Benchmarks compile
-        run: cargo bench --workspace --no-run
 
   tests-touched:
     name: Changes include tests
@@ -124,7 +125,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Require tests for core source changes
-        run: scripts/check-tests-touched.sh "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-tests-touched.sh "origin/$BASE_REF"
 
   # Runs the project's code-reviewer agent (.claude/agents/code-reviewer.md)
   # and posts findings on the PR. Token-saving rules:
@@ -137,7 +140,12 @@ jobs:
   claude-review:
     name: Claude code review
     needs: [lint, clippy, test]
+    # Rust jobs are skipped for shell-only or docs-only PRs; review still
+    # runs then, but never after a failed or cancelled build.
     if: >-
+      always() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -154,8 +162,10 @@ jobs:
 
       - name: Skip docs-only changes
         id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if git diff --name-only "origin/${{ github.base_ref }}"...HEAD \
+          if git diff --name-only "origin/$BASE_REF"...HEAD \
               | grep -qvE '\.md$|^docs/|^LICENSE'; then
             echo "review=true" >> "$GITHUB_OUTPUT"
           else

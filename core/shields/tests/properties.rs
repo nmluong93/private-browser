@@ -42,6 +42,27 @@ fn list_text() -> impl Strategy<Value = String> {
     prop::collection::vec(line, 0..30).prop_map(|l| l.join("\n"))
 }
 
+/// URLs that reach the matcher (network schemes) with hostile parts:
+/// unicode and IDN hosts, `%` escapes, ports, empty and huge segments.
+fn hostile_url() -> impl Strategy<Value = String> {
+    let scheme = prop::sample::select(vec!["https://", "http://", "wss://", "HTTPS://", ""]);
+    let host = prop_oneof![
+        "[a-z0-9.-]{0,30}",
+        "\\PC{0,20}",
+        "xn--[a-z0-9-]{1,20}\\.example",
+        "[a-z]{1,10}\\.example:[0-9]{1,6}",
+        "\\[[0-9a-f:]{0,20}\\]",
+    ];
+    let rest = prop_oneof![
+        "/\\PC{0,60}",
+        "/[%0-9A-F]{0,30}",
+        "\\?[a-z=&%]{0,40}",
+        "#\\PC{0,10}",
+        ""
+    ];
+    (scheme, host, rest).prop_map(|(s, h, r)| format!("{s}{h}{r}"))
+}
+
 const HOSTS: [&str; 4] = ["a.example", "b.example", "c.example", "d.example"];
 
 /// Rules from the syntax subset both blocking paths must support.
@@ -54,6 +75,8 @@ fn rule() -> impl Strategy<Value = String> {
         "$image",
         "$script,third-party",
         "$~third-party",
+        "$important",
+        "$image,important",
     ]);
     prop_oneof![
         3 => (host.clone(), option).prop_map(|(h, o)| format!("||{h}^{o}")),
@@ -77,7 +100,7 @@ proptest! {
 
     #[test]
     fn matcher_never_panics_on_hostile_urls(
-        url in "\\PC{0,200}",
+        url in hostile_url(),
         page in "\\PC{0,100}",
         t in resource_type(),
     ) {
