@@ -326,3 +326,52 @@ fn a_closed_tab_can_be_reopened() {
     assert_ne!(t.id, a);
     assert_eq!(t.url.as_deref(), Some("https://shop.example/cart"));
 }
+
+#[test]
+fn regression_private_tabs_cannot_add_saved_site_exceptions() {
+    let mut b = browser();
+    let p = b
+        .core
+        .dispatch(Command::OpenTab {
+            url: Some("https://secret.example/".into()),
+            private: true,
+        })
+        .unwrap()
+        .active()
+        .unwrap();
+    assert!(!b.core.shields_status(p).unwrap().can_toggle);
+    assert_eq!(b.core.set_site_shields(p, false), Err(Error::PrivateTab));
+    let saved = String::from_utf8(b.core.export_settings()).unwrap();
+    assert!(!saved.contains("secret"), "{saved}");
+}
+
+#[test]
+fn regression_closing_all_private_tabs_removes_them_even_if_the_engine_fails() {
+    let kind = EngineKind::WebKit;
+    let mut b = Browser::new(kind, FakeEngine::with_failing_closes(caps(kind)));
+    let normal = open(&mut b, WEB[0].url);
+    for _ in 0..2 {
+        b.core
+            .dispatch(Command::OpenTab {
+                url: Some(WEB[1].url.into()),
+                private: true,
+            })
+            .unwrap();
+    }
+    let snap = b.core.dispatch(Command::CloseAllPrivateTabs).unwrap();
+    assert!(snap.tabs().iter().all(|t| !t.private));
+    assert_eq!(snap.active(), Some(normal));
+}
+
+#[test]
+fn importing_settings_reports_when_they_weaken_privacy() {
+    let lax = pb_api::Settings {
+        policy: PrivacyPolicy {
+            https_only: false,
+            ..PrivacyPolicy::default()
+        },
+        site_exceptions: pb_api::SiteExceptions::new(),
+    };
+    let decoded = pb_api::Settings::from_bytes(&lax.to_bytes()).unwrap();
+    assert!(decoded.policy.is_weaker_than(browser().core.policy()));
+}

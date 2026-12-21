@@ -127,13 +127,19 @@ impl Core {
     /// Apply settings from [`export_settings`](Self::export_settings).
     /// Nothing changes unless the whole file is valid and the engine
     /// accepts it.
+    ///
+    /// Imported data may turn privacy protections off. Shells decode it
+    /// with [`Settings::from_bytes`] first and, when
+    /// [`PrivacyPolicy::is_weaker_than`] the current policy, ask the user
+    /// before importing (privacy rule 3: weakening needs opt-in).
     pub fn import_settings(&mut self, bytes: &[u8]) -> Result<Settings, Error> {
         let settings = Settings::from_bytes(bytes)?;
-        let old_policy = self.policy;
-        self.set_policy(settings.policy)?;
-        if let Err(e) = self.set_site_exceptions(settings.site_exceptions.clone()) {
-            // Best effort: put the engine back on the old policy.
-            let _ = self.set_policy(old_policy);
+        let old_exceptions = self.exceptions.clone();
+        // Exceptions first: `set_site_exceptions` is atomic, and the policy
+        // change is the last step that can fail.
+        self.set_site_exceptions(settings.site_exceptions.clone())?;
+        if let Err(e) = self.set_policy(settings.policy) {
+            self.set_site_exceptions(old_exceptions)?;
             return Err(e);
         }
         Ok(settings)

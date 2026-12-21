@@ -77,11 +77,33 @@ impl Core {
     /// The command is atomic: on any error (invalid command, rejected URL or
     /// engine failure) the state is unchanged, and a tab the engine opened
     /// for this command is closed again.
+    ///
+    /// Commands that close many tabs at once ([`Command::CloseAllPrivateTabs`],
+    /// [`Command::DiscardBackgroundTabs`]) first run the effects that can
+    /// fail the command (showing the newly focused tab), then close tabs
+    /// best effort: a tab the engine fails to close is still gone from the
+    /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
         let cmd = self.sanitize(cmd)?;
+        let bulk_close = matches!(
+            cmd,
+            Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
+        );
         let mut next = self.state.clone();
         let effects = next.apply(cmd)?;
-        self.run_all(effects)?;
+        if bulk_close {
+            let (closes, rest): (Vec<Effect>, Vec<Effect>) = effects
+                .into_iter()
+                .partition(|e| matches!(e, Effect::CloseTab(_)));
+            self.run_all(rest)?;
+            for close in closes {
+                // Best effort, see above; the adapter contract makes this
+                // fail only for tabs the engine no longer has.
+                let _ = self.run(close);
+            }
+        } else {
+            self.run_all(effects)?;
+        }
         self.state = next;
         Ok(self.snapshot())
     }
@@ -129,7 +151,8 @@ impl Core {
     pub fn on_memory_pressure(&mut self) -> Result<usize, Error> {
         let before = self.state.tabs().iter().filter(|t| t.discarded).count();
         let snap = self.dispatch(Command::DiscardBackgroundTabs)?;
-        Ok(snap.tabs().iter().filter(|t| t.discarded).count() - before)
+        let after = snap.tabs().iter().filter(|t| t.discarded).count();
+        Ok(after.saturating_sub(before))
     }
 
     fn sanitize(&self, cmd: Command) -> Result<Command, Error> {

@@ -28,6 +28,18 @@ impl Default for PrivacyPolicy {
     }
 }
 
+impl PrivacyPolicy {
+    /// Whether `self` turns off a protection that `other` has on. Shells
+    /// ask the user before applying a weaker policy they did not choose
+    /// themselves (an imported file, a sync).
+    pub fn is_weaker_than(&self, other: &PrivacyPolicy) -> bool {
+        (other.https_only && !self.https_only)
+            || (other.block_third_party_cookies && !self.block_third_party_cookies)
+            || (other.send_gpc && !self.send_gpc)
+            || (other.strip_tracking_params && !self.strip_tracking_params)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +52,21 @@ mod tests {
         assert!(p.send_gpc);
         assert!(p.strip_tracking_params);
         assert_eq!(p.search_engine, SearchEngine::DuckDuckGo);
+    }
+
+    #[test]
+    fn turning_any_protection_off_is_weaker() {
+        let strict = PrivacyPolicy::default();
+        let lax = PrivacyPolicy {
+            send_gpc: false,
+            ..strict
+        };
+        assert!(lax.is_weaker_than(&strict));
+        assert!(!strict.is_weaker_than(&lax));
+        let other_engine = PrivacyPolicy {
+            search_engine: SearchEngine::Mojeek,
+            ..strict
+        };
+        assert!(!other_engine.is_weaker_than(&strict));
     }
 }

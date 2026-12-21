@@ -16,7 +16,7 @@ pub struct ShieldsStatus {
     pub enabled: bool,
     /// Requests blocked since the page started loading (0 when off).
     pub blocked: u32,
-    /// The site can have shields turned off (it is a web page).
+    /// The user can turn shields off here: a web page in a normal tab.
     pub can_toggle: bool,
 }
 
@@ -71,13 +71,20 @@ impl Core {
     }
 
     /// Turn shields on or off for the site shown in `tab`, then reload the
-    /// tab so the change is visible. Private tabs can change it too, but the
-    /// choice is a setting, saved like any other.
+    /// tab so the change is visible (best effort: the setting stands even
+    /// if the reload fails).
+    ///
+    /// Exceptions are saved settings, so private tabs cannot add one: that
+    /// would leave a trace of a private site ([`Error::PrivateTab`]).
     pub fn set_site_shields(&mut self, tab: TabId, enabled: bool) -> Result<(), Error> {
-        let host = self
+        let t = self
             .state
             .tab(tab)
-            .ok_or(pb_state::Error::UnknownTab(tab.0))?
+            .ok_or(pb_state::Error::UnknownTab(tab.0))?;
+        if t.private {
+            return Err(Error::PrivateTab);
+        }
+        let host = t
             .url
             .as_deref()
             .and_then(site_host)
@@ -92,7 +99,7 @@ impl Core {
             return Ok(());
         }
         self.set_site_exceptions(next)?;
-        self.dispatch(pb_state::Command::Reload(tab))?;
+        let _ = self.dispatch(pb_state::Command::Reload(tab));
         Ok(())
     }
 
@@ -120,7 +127,7 @@ impl Core {
         Some(ShieldsStatus {
             enabled,
             blocked: if enabled { t.blocked_count } else { 0 },
-            can_toggle: host.is_some(),
+            can_toggle: host.is_some() && !t.private,
         })
     }
 }

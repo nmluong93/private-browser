@@ -35,4 +35,7 @@ pub enum Error {
     /// The tab shows no web page, so it has no site to configure.
     #[error("tab is not showing a web page")]
     NotAWebPage,
+    /// The operation would save data about a private tab.
+    #[error("not available in private tabs")]
+    PrivateTab,
 }

@@ -75,7 +75,7 @@ impl BrowserState {
             Command::Reload(id) => self.reload(id),
             Command::Stop(id) => self.stop(id),
             Command::ReopenClosedTab => self.reopen_closed(),
-            Command::CloseAllPrivateTabs => Ok(self.close_all_private()),
+            Command::CloseAllPrivateTabs => self.close_all_private(),
             Command::DiscardTab(id) => self.discard(id),
             Command::DiscardBackgroundTabs => Ok(self.discard_background()),
             Command::RestoreTabs { tabs, active } => self.restore(tabs, active),
@@ -245,7 +245,7 @@ impl BrowserState {
         Ok(effects)
     }
 
-    fn close_all_private(&mut self) -> Vec<Effect> {
+    fn close_all_private(&mut self) -> Result<Vec<Effect>, Error> {
         let mut effects: Vec<Effect> = self
             .tabs
             .iter()
@@ -253,7 +253,7 @@ impl BrowserState {
             .map(|t| Effect::CloseTab(t.id))
             .collect();
         if !self.tabs.iter().any(|t| t.private) {
-            return effects;
+            return Ok(effects);
         }
         let active_was_private = self.active_tab().is_some_and(|t| t.private);
         // Normal tabs before the active one: the nearest of them gets focus.
@@ -266,10 +266,9 @@ impl BrowserState {
         Arc::make_mut(&mut self.tabs).retain(|t| !t.private);
         if active_was_private {
             self.active = self.tabs.get(normal_before.saturating_sub(1)).map(|t| t.id);
-            // `wake_active` cannot fail here: the active id comes from `tabs`.
-            effects.extend(self.wake_active().unwrap_or_default());
+            effects.extend(self.wake_active()?);
         }
-        effects
+        Ok(effects)
     }
 
     fn discard(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {

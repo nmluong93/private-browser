@@ -158,6 +158,8 @@ fn host_of(url: &str) -> Option<&str> {
         return Some(&authority[..=close]);
     }
     let host = authority.split_once(':').map_or(authority, |(h, _)| h);
+    // `example.com.` is the same site as `example.com`.
+    let host = host.strip_suffix('.').unwrap_or(host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     (!host.is_empty()).then_some(host)
 }
@@ -177,6 +179,7 @@ mod tests {
         assert!(s.covers_url("https://www.example.com/"));
         assert!(s.covers_url("https://news.example.com:8443/x?y#z"));
         assert!(s.covers_url("https://user:pw@EXAMPLE.com/"));
+        assert!(s.covers_url("https://example.com./"));
         assert!(!s.covers_url("https://badexample.com/"));
         assert!(!s.covers_url("https://example.com.evil.test/"));
         assert!(!s.covers_url("https://evil.test/?example.com"));

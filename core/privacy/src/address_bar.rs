@@ -229,6 +229,7 @@ pub fn site_host(url: &str) -> Option<String> {
         return None;
     }
     let host = parsed.host_str()?;
+    let host = host.strip_suffix('.').unwrap_or(host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     Some(host.to_ascii_lowercase())
 }
@@ -359,6 +360,10 @@ mod tests {
             Some("sub.example.com")
         );
         assert_eq!(site_host("file:///x"), None);
+        assert_eq!(
+            site_host("https://example.com./").as_deref(),
+            Some("example.com")
+        );
     }
 
     #[test]

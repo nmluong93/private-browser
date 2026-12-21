@@ -75,6 +75,7 @@ impl FakeTab {
 pub struct FakeEngine {
     caps: EngineCapabilities,
     fail_loads: bool,
+    fail_closes: bool,
     tabs: Mutex<BTreeMap<TabId, FakeTab>>,
     calls: Mutex<Vec<EngineCall>>,
     privacy: Mutex<Option<EnginePrivacy>>,
@@ -96,6 +97,17 @@ impl FakeEngine {
         Self {
             caps,
             fail_loads: true,
+            ..Self::default()
+        }
+    }
+
+    /// A fault-injection fake whose `close_tab` always fails with
+    /// [`PortError::Platform`] and keeps the tab. Breaks the engine
+    /// contract; use it only to test failure handling.
+    pub fn with_failing_closes(caps: EngineCapabilities) -> Self {
+        Self {
+            caps,
+            fail_closes: true,
             ..Self::default()
         }
     }
@@ -152,6 +164,9 @@ impl EnginePort for FakeEngine {
     }
 
     fn close_tab(&self, id: TabId) -> Result<(), PortError> {
+        if self.fail_closes {
+            return Err(PortError::Platform("injected close failure".into()));
+        }
         if lock(&self.tabs).remove(&id).is_none() {
             return Err(PortError::UnknownTab(id.0));
         }

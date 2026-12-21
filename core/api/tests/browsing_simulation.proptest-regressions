@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 97ddabb2956d6b7303137cc9ec72fcdd8effcfc30df162cfee72b7f0056575d5 # shrinks to actions = [Open { page: 0, private: false }, Open { page: 0, private: false }, Open { page: 0, private: true }]
+cc c087937c26611b2e8c5a1343c40fb3277bca101b3a19e4c5b4466d580e9b4001 # shrinks to kind = PerRequest, actions = [Open { page: 0, private: false }, Type { tab: 1, page: 0, search: false }, Open { page: 0, private: true }, ToggleShields { tab: 2 }]
