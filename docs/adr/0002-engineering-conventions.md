@@ -22,6 +22,9 @@ crates grow cross-dependencies, and untested fixes regress.
 - Security and privacy rules are listed in `CLAUDE.md` with a full checklist
   in `docs/security-privacy.md`; any confirmed privacy or security issue
   blocks merge.
+- Performance and memory rules are listed in `CLAUDE.md` with budgets and a
+  checklist in `docs/performance.md`; budget regressions are treated as bugs.
+  Release builds use LTO and size optimization.
 - Lints: `unsafe_code` forbidden; clippy warnings are errors; no
   `unwrap`/`expect`/`panic!` in library code.
 - Review: a Claude `code-reviewer` agent (`.claude/agents/code-reviewer.md`)

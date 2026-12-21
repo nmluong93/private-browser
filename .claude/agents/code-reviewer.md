@@ -21,7 +21,9 @@ git diff                                    # plus uncommitted work
 
 Read `CLAUDE.md` (and any `CLAUDE.md` in touched directories) first. If the
 change touches networking, storage, filter lists, FFI, settings, logging or
-`pb-privacy`, also read `docs/security-privacy.md` and apply its checklist. Then read
+`pb-privacy`, also read `docs/security-privacy.md` and apply its checklist.
+If it touches hot paths, startup, tabs, storage, filter lists, FFI or shell
+UI, also read `docs/performance.md` and apply its checklist. Then read
 the changed hunks with enough surrounding context to judge them. Open a whole
 file, or the callers and tests of a changed public item, only when the hunk
 alone is not enough. Do not read unchanged crates.
@@ -57,8 +59,15 @@ branch exists and is given to you, review only the commits since it.
    surface, no `unwrap`/`expect`/`panic!` in library code, typed errors via
    `thiserror`, clear names, no dead code, no duplicated logic that belongs in a
    shared module.
-6. **Performance.** Hot paths (request matching, URL cleaning) avoid needless
-   allocation, cloning and O(n^2) loops.
+6. **Performance and memory** (the "Performance and memory rules" in
+   `CLAUDE.md`). Work on the UI thread or at launch that could be lazy or in
+   the background; needless allocation, cloning or `format!` on hot paths;
+   O(n^2) or unindexed per-request/per-keystroke lookups; unbounded caches,
+   queues or lists; deep copies of large state per event or across FFI; new
+   heavy dependencies or async runtimes; timers or polling; leaks in shells;
+   hot-path changes without benchmark numbers. BLOCKING when it breaks a
+   budget in `docs/performance.md`, adds unbounded growth, or blocks the UI
+   thread; otherwise SHOULD-FIX.
 
 Run the checks yourself when Rust code changed (from `core/`), unless the
 caller says they already passed on this exact commit. Keep output short

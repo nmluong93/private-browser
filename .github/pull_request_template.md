@@ -31,6 +31,13 @@
 - [ ] Privacy defaults unchanged or stricter; private tabs write nothing to disk
 - [ ] External input validated; no panics on it; no secrets committed
 
+## Performance and memory (see `docs/performance.md`)
+
+- [ ] Nothing new at launch or on the UI thread; heavy work is background and cached
+- [ ] No new unbounded cache/queue/list; no needless clones or allocations on hot paths
+- [ ] Hot-path change: benchmark before/after: <!-- numbers -->
+- [ ] New dependency: size impact noted, no async runtime without ADR
+
 ## Verification
 
 - [ ] `cargo fmt`, `cargo clippy -D warnings`, `cargo test` pass locally

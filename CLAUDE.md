@@ -100,6 +100,50 @@ before touching networking, storage, filter lists, FFI or anything in
 12. **Security fixes are tested like bugs**: a regression test that reproduces
     the leak or bypass first, then the fix.
 
+## Performance and memory rules (non-negotiable)
+
+Speed and a small footprint are core product goals, not polish. Treat a
+budget regression like a bug. Budgets and the full checklist:
+`docs/performance.md` (read it before touching hot paths, startup, tabs,
+storage, filter lists or FFI).
+
+1. **Measure, don't guess.** Hot paths (request matching, URL preparation,
+   rule compilation, state snapshots) get a benchmark in the crate's
+   `benches/`; a PR that changes one reports before/after numbers. A
+   regression over 10% needs a justification in the PR.
+2. **Nothing heavy at launch.** Startup only restores what the first frame
+   needs: tabs as placeholders, only the visible tab loaded. Rule compilation,
+   list updates, storage migrations and cleanup run in the background, off
+   the main/UI thread, and their results are cached.
+3. **Never block the UI thread.** Core calls made from the UI must be
+   O(small) and non-blocking; anything that may take more than ~1 ms (I/O,
+   parsing, compiling) runs on a background task and reports back via state.
+4. **Allocate deliberately.** Avoid needless `clone`, `to_string`, `format!`
+   and `Vec` growth on hot paths; borrow (`&str`, slices, `Cow`) where possible;
+   pre-size collections; no per-request allocation in matchers. Prefer
+   compact representations (ids, interned strings, bitsets) over repeated
+   `String`s.
+5. **Bounded memory.** Every cache, queue, history list and buffer has a size
+   or count limit and an eviction policy. Background tabs are discardable
+   under memory pressure (keep a snapshot, drop the engine view). Nothing
+   grows without bound with browsing time.
+6. **Cheap snapshots.** State shared with the UI is structurally cheap to copy
+   (`Arc`, small structs); don't deep-clone large data per frame or per event.
+   Send diffs or ids across FFI, not whole collections, when data is large.
+7. **Right complexity.** No O(n^2) over tabs, rules or history; use indexed
+   lookups (hash maps, tries, sorted vectors) for anything per-request or
+   per-keystroke.
+8. **Lean dependencies and binary.** No async runtime, heavy framework or
+   large crate unless an ADR justifies it; check binary size impact of every
+   new dependency. Release builds use LTO and size optimization (see
+   `core/Cargo.toml`).
+9. **Battery and network thrift.** No timers or polling; nothing wakes the
+   device more than once a day. Background work is batched and respects
+   low-power and metered-network modes.
+10. **Shells stay thin.** No per-frame work, no heavy view hierarchies, lazy
+    lists for tabs/history, images downsampled to display size, observers
+    removed when views go away (no leaks).
+
 ## Modularity conventions
 
 - One responsibility per crate, one concept per module. If a file passes ~400

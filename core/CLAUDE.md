@@ -16,4 +16,5 @@ Read the root `CLAUDE.md` first. Rules specific to the core:
   `dep.workspace = true` in the crate. Prefer small, well-maintained crates;
   anything doing networking, crypto or parsing untrusted input needs an ADR.
 - Hot paths (URL cleaning, request matching) must not allocate per call more
-  than needed; add a benchmark under `tools/` when optimizing one.
+  than needed; benchmarks live in the crate's `benches/` (see
+  `docs/performance.md`).
