@@ -49,19 +49,15 @@ impl BrowserState {
     /// `limit` (and never more than [`MAX_CLOSED_TABS`]). Private tabs are
     /// never in it.
     pub fn recently_closed(&self, limit: usize) -> Vec<RecentlyClosed> {
-        let limit = limit.min(self.closed.len());
-        let mut out = Vec::with_capacity(limit);
-        out.extend(
-            self.closed
-                .iter()
-                .rev()
-                .take(limit)
-                .map(|c| RecentlyClosed {
-                    url: c.url.clone(),
-                    title: c.title.clone(),
-                }),
-        );
-        out
+        self.closed
+            .iter()
+            .rev()
+            .take(limit)
+            .map(|c| RecentlyClosed {
+                url: c.url.clone(),
+                title: c.title.clone(),
+            })
+            .collect()
     }
 
     /// Reopen the tab at `position` in [`Self::recently_closed`], focused
