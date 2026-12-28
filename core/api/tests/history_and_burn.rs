@@ -210,16 +210,15 @@ fn visits_flow_from_the_core_into_the_encrypted_store() {
     assert!(data.suggest("hidden", 5).unwrap().is_empty());
 
     // Burn: the core empties itself, the shell clears stored history.
-    data.add_bookmark("https://recipes.test/soup", Some("Soup"))
+    let food = data.create_folder("Food", None).unwrap();
+    data.add_bookmark_in("https://recipes.test/soup", Some("Soup"), Some(food))
         .unwrap();
     b.core.burn().unwrap();
     data.clear_history().unwrap();
     assert_eq!(data.history_len().unwrap(), 0);
-    assert_eq!(
-        data.bookmarks().unwrap().len(),
-        1,
-        "bookmarks survive a burn"
-    );
+    let kept = data.bookmarks_in(Some(food), 10, 0).unwrap();
+    assert_eq!(kept.len(), 1, "bookmarks and their folders survive a burn");
+    assert_eq!(kept[0].folder, Some(food));
 }
 
 /// An engine whose second website-data clear fails.
