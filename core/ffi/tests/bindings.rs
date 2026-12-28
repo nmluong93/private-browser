@@ -342,6 +342,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn set_zoom(&self, id: u64, percent: u16) -> Result<(), pb_ffi::AdapterError> {
         self.inner.set_zoom(id, percent)
     }
+    fn set_muted(&self, id: u64, muted: bool) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.set_muted(id, muted)
+    }
 }
 
 #[test]

@@ -35,6 +35,21 @@ pub struct Tab {
     pub load_error: Option<LoadError>,
     /// The page search in progress, if any (ADR 0025). Memory only.
     pub find: Option<FindInPage>,
+    /// The page is playing sound, as the engine reports (ADR 0027).
+    pub playing_audio: bool,
+    /// The user muted the tab; it stays muted across pages.
+    pub muted: bool,
+}
+
+/// Most tabs playing sound that discarding spares (ADR 0027), so pages
+/// that report sound cannot keep every tab alive.
+pub const MAX_AUDIBLE_SPARED: usize = 4;
+
+impl Tab {
+    /// Playing sound the user can hear: muted tabs are not spared.
+    pub fn audible(&self) -> bool {
+        self.playing_audio && !self.muted
+    }
 }
 
 /// Longest find-in-page query kept, in characters.
@@ -74,6 +89,8 @@ impl Tab {
             discarded: false,
             load_error: None,
             find: None,
+            playing_audio: false,
+            muted: false,
         }
     }
 
@@ -86,6 +103,8 @@ impl Tab {
         self.can_go_forward = false;
         self.load_error = None;
         self.find = None;
+        // No view, no sound; the choice to mute stays.
+        self.playing_audio = false;
     }
 
     /// Reset per-page load state when a new load starts.
@@ -111,6 +130,8 @@ impl std::fmt::Debug for Tab {
             .field("discarded", &self.discarded)
             .field("load_error", &self.load_error)
             .field("find", &self.find)
+            .field("playing_audio", &self.playing_audio)
+            .field("muted", &self.muted)
             .finish_non_exhaustive()
     }
 }

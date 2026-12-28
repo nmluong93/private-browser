@@ -6,6 +6,16 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Sound in tabs (ADR 0027). New `EngineEvent::AudioChanged`,
+  `Command::SetTabMuted`, `Effect::SetMuted`, `Tab::playing_audio` and
+  `Tab::muted`, `Tab::audible`, `MAX_AUDIBLE_SPARED` and the
+  `EngineCapabilities::tab_audio` capability (muting is refused without
+  it). Up to 4 audible tabs are spared by the live-tab budget and
+  `DiscardBackgroundTabs`. FFI: the same `BrowserCommand` and
+  `EngineEventInfo` variants and `TabInfo::playing_audio`/`muted`, and
+  `EngineCapabilitiesInfo::tab_audio`. **Breaking:** `EnginePort` and `EngineAdapter` gain `set_muted`, and
+  exhaustive matches on `Command`, `Effect` and `EngineEvent` need the
+  new variants.
 - Recently closed tabs. New `BrowserState::recently_closed(limit)`
   (`RecentlyClosed`, newest first, never private tabs),
   `Command::ReopenClosedTabAt(position)` and `Command::ClearClosedTabs`.

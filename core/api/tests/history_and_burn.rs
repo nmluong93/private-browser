@@ -264,6 +264,9 @@ impl pb_api::EnginePort for ClearFailsLate {
     fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), pb_api::PortError> {
         self.inner.set_zoom(id, percent)
     }
+    fn set_muted(&self, id: TabId, muted: bool) -> Result<(), pb_api::PortError> {
+        self.inner.set_muted(id, muted)
+    }
     fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
         let n = self
             .clears

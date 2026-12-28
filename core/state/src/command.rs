@@ -52,6 +52,13 @@ pub enum Command {
     ReopenClosedTabAt(usize),
     /// Forget every closed tab ("Clear recently closed").
     ClearClosedTabs,
+    /// Mute or unmute a tab (ADR 0027).
+    SetTabMuted {
+        /// Tab.
+        tab: TabId,
+        /// Muted.
+        muted: bool,
+    },
     /// Move a tab to another position. Pinned tabs stay before the others,
     /// so the position is kept within the tab's own group.
     MoveTab {
@@ -149,6 +156,8 @@ pub enum Effect {
     Stop(TabId),
     /// A find-in-page step.
     Find(TabId, pb_ports::FindRequest),
+    /// Mute or unmute the tab's view.
+    SetMuted(TabId, bool),
 }
 
 // URLs and titles are user data: Debug output shows ids only.
@@ -174,6 +183,7 @@ impl std::fmt::Debug for Command {
             Self::ReopenClosedTab => f.write_str("ReopenClosedTab"),
             Self::ReopenClosedTabAt(i) => write!(f, "ReopenClosedTabAt({i})"),
             Self::ClearClosedTabs => f.write_str("ClearClosedTabs"),
+            Self::SetTabMuted { tab, muted } => write!(f, "SetTabMuted({}, {muted})", tab.0),
             Self::MoveTab { tab, to } => write!(f, "MoveTab({}, to: {to})", tab.0),
             Self::SetTabPinned { tab, pinned } => {
                 write!(f, "SetTabPinned({}, {pinned})", tab.0)
@@ -209,6 +219,7 @@ impl std::fmt::Debug for Effect {
             Self::Reload(t) => write!(f, "Reload({})", t.0),
             Self::Stop(t) => write!(f, "Stop({})", t.0),
             Self::Find(t, r) => write!(f, "Find({}, {r:?})", t.0),
+            Self::SetMuted(t, m) => write!(f, "SetMuted({}, {m})", t.0),
         }
     }
 }

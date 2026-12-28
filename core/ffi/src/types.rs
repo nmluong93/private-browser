@@ -18,6 +18,8 @@ pub struct EngineCapabilitiesInfo {
     pub custom_dns: bool,
     /// The engine supports non-persistent (private) data stores.
     pub private_sessions: bool,
+    /// The engine reports sound per tab and can mute a tab (ADR 0027).
+    pub tab_audio: bool,
 }
 
 impl From<EngineCapabilitiesInfo> for api::EngineCapabilities {
@@ -27,6 +29,7 @@ impl From<EngineCapabilitiesInfo> for api::EngineCapabilities {
             declarative_rules: c.declarative_rules,
             custom_dns: c.custom_dns,
             private_sessions: c.private_sessions,
+            tab_audio: c.tab_audio,
         }
     }
 }
@@ -233,6 +236,10 @@ pub struct TabInfo {
     pub load_error: Option<LoadErrorKind>,
     /// The page search in progress: show the find bar.
     pub find: Option<FindInfo>,
+    /// The page is playing sound: show a speaker on the tab.
+    pub playing_audio: bool,
+    /// The user muted the tab: show a crossed-out speaker.
+    pub muted: bool,
 }
 
 /// A find-in-page search and its matches.
@@ -278,6 +285,8 @@ impl From<&api::Tab> for TabInfo {
             discarded: t.discarded,
             load_error: t.load_error.map(LoadErrorKind::from),
             find: t.find.as_ref().map(FindInfo::from),
+            playing_audio: t.playing_audio,
+            muted: t.muted,
         }
     }
 }
@@ -373,6 +382,13 @@ pub enum EngineEventInfo {
         /// How many since the last report.
         count: u32,
     },
+    /// The tab started or stopped playing sound.
+    AudioChanged {
+        /// Tab.
+        tab: u64,
+        /// Sound is playing (muted or not).
+        playing: bool,
+    },
     /// The matches for the tab's search, after a find step.
     FindResult {
         /// Tab.
@@ -414,6 +430,10 @@ impl From<EngineEventInfo> for api::EngineEvent {
             EngineEventInfo::RequestsBlocked { tab, count } => {
                 Self::RequestsBlocked { tab: T(tab), count }
             }
+            EngineEventInfo::AudioChanged { tab, playing } => Self::AudioChanged {
+                tab: T(tab),
+                playing,
+            },
             EngineEventInfo::FindResult {
                 tab,
                 current,

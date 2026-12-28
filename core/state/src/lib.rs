@@ -16,4 +16,6 @@ mod tab;
 pub use command::{Command, Effect, RestoredTab};
 pub use error::Error;
 pub use state::{BrowserState, MAX_CLOSED_TABS, MAX_TAB_QUERY_BYTES, MAX_TABS, RecentlyClosed};
-pub use tab::{FindInPage, MAX_FIND_QUERY_CHARS, MAX_TITLE_CHARS, Tab, sanitize_title};
+pub use tab::{
+    FindInPage, MAX_AUDIBLE_SPARED, MAX_FIND_QUERY_CHARS, MAX_TITLE_CHARS, Tab, sanitize_title,
+};

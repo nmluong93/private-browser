@@ -267,6 +267,8 @@ pub fn caps(kind: EngineKind) -> EngineCapabilities {
         per_request_blocking: kind == EngineKind::PerRequest,
         declarative_rules: kind != EngineKind::PerRequest,
         private_sessions: true,
+        // GeckoView can report and mute sound; WebKit has no public API.
+        tab_audio: kind == EngineKind::Gecko,
         ..EngineCapabilities::default()
     }
 }

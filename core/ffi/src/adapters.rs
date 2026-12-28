@@ -63,6 +63,13 @@ pub trait EngineAdapter: Send + Sync {
     /// 100. WebKit: `WKWebView.pageZoom`. An engine that cannot zoom pages
     /// returns `AdapterError::Unsupported`.
     fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError>;
+    /// Mute or unmute the tab (ADR 0027), when the capabilities report
+    /// `tab_audio`. It stays for later pages in the view; a new view
+    /// starts unmuted. Report sound starting and stopping with
+    /// `EngineEventInfo::AudioChanged`. GeckoView: `MediaSession.muteAudio`
+    /// and the media session delegate. Without `tab_audio` (WebKit has no
+    /// public per-view mute API), return `AdapterError::Unsupported`.
+    fn set_muted(&self, id: u64, muted: bool) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -129,6 +136,9 @@ impl EnginePort for EngineBridge {
     fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError> {
         Ok(self.0.set_zoom(id.0, percent)?)
     }
+    fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError> {
+        Ok(self.0.set_muted(id.0, muted)?)
+    }
 }
 
 /// [`ShieldsTarget`] backed by a foreign [`ShieldsAdapter`].
@@ -176,6 +186,7 @@ mod tests {
                 declarative_rules: c.declarative_rules,
                 custom_dns: c.custom_dns,
                 private_sessions: c.private_sessions,
+                tab_audio: c.tab_audio,
             }
         }
         fn open_tab(&self, id: u64, private: bool) -> Result<(), AdapterError> {
@@ -219,6 +230,9 @@ mod tests {
         }
         fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError> {
             self.0.set_zoom(TabId(id), percent).map_err(err)
+        }
+        fn set_muted(&self, id: u64, muted: bool) -> Result<(), AdapterError> {
+            self.0.set_muted(TabId(id), muted).map_err(err)
         }
     }
 

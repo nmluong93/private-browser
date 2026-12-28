@@ -109,6 +109,13 @@ pub enum EngineEvent {
         /// when the match it found is the only one it knows of).
         total: u32,
     },
+    /// The tab started or stopped playing sound (ADR 0027).
+    AudioChanged {
+        /// Tab.
+        tab: TabId,
+        /// Sound is playing (muted or not).
+        playing: bool,
+    },
 }
 
 /// A find-in-page step for [`EnginePort::find`] (ADR 0025).
@@ -163,6 +170,9 @@ impl std::fmt::Debug for EngineEvent {
                 current,
                 total,
             } => write!(f, "FindResult({}, {current}/{total})", tab.0),
+            Self::AudioChanged { tab, playing } => {
+                write!(f, "AudioChanged({}, {playing})", tab.0)
+            }
         }
     }
 }
@@ -178,7 +188,8 @@ impl EngineEvent {
             | Self::TitleChanged { tab, .. }
             | Self::HistoryChanged { tab, .. }
             | Self::RequestsBlocked { tab, .. }
-            | Self::FindResult { tab, .. } => *tab,
+            | Self::FindResult { tab, .. }
+            | Self::AudioChanged { tab, .. } => *tab,
         }
     }
 }
@@ -228,6 +239,13 @@ impl EngineEvent {
 ///   `WKWebView.pageZoom`; GeckoView: the session's page zoom where the
 ///   engine has one. An engine that cannot zoom pages returns
 ///   `Unsupported`.
+/// - With the `tab_audio` capability, `set_muted` silences or unsilences
+///   the tab's view (it stays for later pages in that view; a new view
+///   starts unmuted), and adapters report sound starting and stopping
+///   with [`EngineEvent::AudioChanged`] (GeckoView: the `MediaSession`
+///   delegate and `MediaSession.muteAudio`). Without it (WebKit has no
+///   public per-view mute or audibility API), `set_muted` returns
+///   `Unsupported` and no `AudioChanged` is sent.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
@@ -257,6 +275,8 @@ pub trait EnginePort: Send + Sync {
     fn find(&self, id: TabId, request: &FindRequest) -> Result<(), PortError>;
     /// Set the tab's page zoom in percent (ADR 0026).
     fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError>;
+    /// Mute or unmute the tab (ADR 0027).
+    fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

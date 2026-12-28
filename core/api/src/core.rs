@@ -160,6 +160,14 @@ impl Core {
                 _ => {}
             }
         }
+        // Muting needs an engine that can (ADR 0027): never show a muted
+        // tab that still plays sound.
+        if let Command::SetTabMuted { tab, muted: true } = &cmd
+            && self.state.tab(*tab).is_some()
+            && !self.engine.capabilities().tab_audio
+        {
+            return Err(pb_ports::PortError::Unsupported.into());
+        }
         let (cmd, upgraded) = self.sanitize(cmd)?;
         // Which tab's load to track: the new tab's id is known once the
         // command is applied.
@@ -217,6 +225,7 @@ impl Core {
         // Stored URLs (reopened, woken, restored tabs) are upgraded here.
         if !effects.is_empty() {
             self.upgrade_loads(&mut next, &mut effects)?;
+            remute_new_views(&next, &mut effects);
         }
         if burn {
             return self.finish_burn(next, &mut effects);
@@ -523,9 +532,34 @@ impl Core {
             Effect::Reload(id) => engine.reload(id)?,
             Effect::Stop(id) => engine.stop(id)?,
             Effect::Find(id, request) => engine.find(id, &request)?,
+            Effect::SetMuted(id, muted) => engine.set_muted(id, muted)?,
         }
         Ok(())
     }
+}
+
+/// A muted tab's new view starts unmuted: mute it right after it opens,
+/// before its page loads, so an autoplaying page makes no sound.
+fn remute_new_views(state: &BrowserState, effects: &mut Vec<Effect>) {
+    let muted = |id: TabId| state.tab(id).is_some_and(|t| t.muted);
+    if !effects
+        .iter()
+        .any(|e| matches!(e, Effect::OpenTab { id, .. } if muted(*id)))
+    {
+        return;
+    }
+    let mut out = Vec::with_capacity(effects.len() + 1);
+    for e in effects.drain(..) {
+        let remute = match &e {
+            Effect::OpenTab { id, .. } if muted(*id) => Some(*id),
+            _ => None,
+        };
+        out.push(e);
+        if let Some(id) = remute {
+            out.push(Effect::SetMuted(id, true));
+        }
+    }
+    *effects = out;
 }
 
 /// The part of the policy the engine enforces itself.

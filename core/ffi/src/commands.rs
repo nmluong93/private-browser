@@ -62,6 +62,13 @@ pub enum BrowserCommand {
     },
     /// Forget every closed tab ("Clear recently closed").
     ClearClosedTabs,
+    /// Mute or unmute a tab; it stays muted across pages.
+    SetTabMuted {
+        /// Tab.
+        tab: u64,
+        /// Muted.
+        muted: bool,
+    },
     /// Move a tab within its group (pinned or not).
     MoveTab {
         /// Tab.
@@ -153,6 +160,7 @@ impl From<BrowserCommand> for api::Command {
                 Self::ReopenClosedTabAt(usize::try_from(position).unwrap_or(usize::MAX))
             }
             BrowserCommand::ClearClosedTabs => Self::ClearClosedTabs,
+            BrowserCommand::SetTabMuted { tab, muted } => Self::SetTabMuted { tab: T(tab), muted },
             BrowserCommand::MoveTab { tab, to } => Self::MoveTab {
                 tab: T(tab),
                 // u32 always fits; clamped to the strip anyway.

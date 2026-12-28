@@ -25,7 +25,8 @@ the snapshot like everything else.
   - An empty query stops the search. A query is cut to
     `MAX_FIND_QUERY_CHARS` (256) characters, on a character boundary.
   - The same query again does nothing, so typing that changes nothing
-    does not restart the search.
+    does not restart the search. Shells send `FindNext` for Enter (and
+    `FindPrevious` for Shift-Enter), not the query again.
   - Next and previous do nothing unless a search is active. Stop always
     reaches a live tab: a load ends the search in the core, but a load
     that never replaced the page (stopped, a download) leaves its
