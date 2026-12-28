@@ -74,3 +74,6 @@ version bump and a migration note here.
   `Error::FingerprintingNotStarted` and `Error::InvalidInput`.
 - Breakage reports (ADR 0009): `Core::breakage_report`, `BreakageKind`,
   `BreakageReport`, `REPORT_VERSION` and `MAX_APP_VERSION_BYTES`.
+- Sealed files (ADR 0010): re-exports `FileSealer`, `SealedKind` and
+  `MAX_SEALED_BYTES` from `pb-data`, for encrypting the session and
+  settings files. MSRV is now Rust 1.89.

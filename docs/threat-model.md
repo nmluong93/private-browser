@@ -1,7 +1,7 @@
 # Threat model
 
 What the browser protects, from whom, and how. Last reviewed 2026-12-28,
-after ADR 0009. Review it whenever an ADR adds a request, a store, a
+after ADR 0010. Review it whenever an ADR adds a request, a store, a
 port or a new kind of untrusted input; the security checklist
 ([`security-privacy.md`](security-privacy.md)) is how each PR is held to
 it.
@@ -58,20 +58,18 @@ traffic analysis. These are noted so no feature claims to cover them.
 | T5 | Downgrade to HTTP, or a `javascript:`/`file:` URL | HTTPS-only upgrade; only `http(s)` reaches the engine | `prepare_navigation` | Done |
 | T6 | Malicious filter list (rules that break or exfiltrate) | Signed bundles, size limits, anti-rollback floor; CSS selector filtering for per-request engines (WebKit compiles selectors itself) | `pb-shields` | Done |
 | T7 | Private tab leaves a trace | No history queue, no session entry, no exceptions or reports from private tabs; separate fingerprint key | `pb-api`, `pb-state` | Core done, shells pending |
-| T8 | Data at rest read from a backup | History and bookmark URLs and titles: XChaCha20-Poly1305 per field, blind index, key in secure store, WAL scrub. Not yet encrypted: visit times and counts, the session file (open tabs' URLs and titles) and settings (sites with shields off) | `pb-data`, `pb-api` | Partial |
+| T8 | Data at rest read from a backup | History and bookmark URLs and titles: XChaCha20-Poly1305 per field, blind index, key in secure store, WAL scrub. Session and settings files: sealed with a separate derived key (ADR 0010). Not yet encrypted: visit times and counts | `pb-data` | Partial |
 | T9 | Burn leaves data behind | Clear, close, clear again; `BurnIncomplete` tells the user; the shell then clears the history store and deletes the session file | `pb-api`, shells | Core done, shells pending |
 | T10 | Sensitive data in logs or crash reports | Error types carry codes; `Debug` hides URLs, hosts, seeds, keys | All crates | Done, checked in review |
 | T11 | Malformed input crashes the core | Bounded parsing, no `unwrap` in library code, property tests | All crates | Done |
 | T12 | The browser itself phones home | Every request listed and ADR'd; breakage reports need per-report consent | `network-requests.md` | Done |
-| T13 | Supply-chain compromise of a dependency | Committed lockfile; exact pins for crypto, parsing and engine crates; ADR per crypto/network/parser crate | Workspace | Partial: some crates use caret ranges (`url`, `serde_json`, `regex`, `thiserror`, `zeroize`); `cargo-audit` and `cargo-deny` not yet in CI |
+| T13 | Supply-chain compromise of a dependency | Committed lockfile; every dependency pinned exactly; ADR per crypto/network/parser crate; `cargo deny` for advisories, licenses, sources and banned crates (ADR 0010) | Workspace | Partial: `cargo deny` not yet run in CI |
 | T14 | Memory-unsafe code in the core | `unsafe` forbidden; FFI only through UniFFI glue | Workspace lints | Done |
 
 ## Open items
 
-- Encrypt the session file, settings, and history visit times and counts
-  with the `pb-data` key, or keep them inside the encrypted store (T8).
-- Pin the remaining caret-range crates exactly, and add `cargo-audit` and
-  `cargo-deny` to CI (T13).
+- Encrypt history visit times and counts, or coarsen them (T8).
+- Run `cargo deny check` in CI (T13).
 - Shell-side mitigations for T2, T3 and T7, with UI tests, when the shells
   start.
 - External security review before the open beta (roadmap #36).

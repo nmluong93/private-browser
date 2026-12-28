@@ -7,11 +7,13 @@
 
 mod crypto;
 mod error;
+mod sealed;
 mod store;
 mod suggest;
 mod types;
 
 pub use crypto::KEY_NAME;
 pub use error::Error;
+pub use sealed::{FileSealer, MAX_SEALED_BYTES, SealedKind};
 pub use store::{DataStore, MAX_BOOKMARKS, MAX_HISTORY, MAX_TITLE_BYTES, MAX_URL_BYTES};
 pub use types::{Bookmark, HistoryEntry, HistoryUpdate, Suggestion};

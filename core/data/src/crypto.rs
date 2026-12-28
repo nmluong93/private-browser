@@ -14,6 +14,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::Error;
 
+use std::sync::{Mutex, PoisonError};
+
 /// Name of the master key in the secure store.
 pub const KEY_NAME: &str = "pb.data.master-key.v1";
 const KEY_LEN: usize = 32;
@@ -35,21 +37,7 @@ impl Keys {
         store: &dyn SecureStore,
         platform: &dyn PlatformPort,
     ) -> Result<Self, Error> {
-        let master = match store.get(KEY_NAME)? {
-            Some(bytes) => {
-                let bytes = Zeroizing::new(bytes);
-                let master: [u8; KEY_LEN] =
-                    bytes.as_slice().try_into().map_err(|_| Error::InvalidKey)?;
-                Zeroizing::new(master)
-            }
-            None => {
-                let mut fresh = Zeroizing::new([0u8; KEY_LEN]);
-                platform.fill_random(fresh.as_mut())?;
-                store.put(KEY_NAME, fresh.as_ref())?;
-                fresh
-            }
-        };
-        Self::derive(&master)
+        Self::derive(&*load_or_create_master(store, platform)?)
     }
 
     fn derive(master: &[u8; KEY_LEN]) -> Result<Self, Error> {
@@ -120,6 +108,42 @@ impl Keys {
     }
 }
 
+/// The master key from the secure store, created on first use.
+pub(crate) fn load_or_create_master(
+    store: &dyn SecureStore,
+    platform: &dyn PlatformPort,
+) -> Result<Zeroizing<[u8; KEY_LEN]>, Error> {
+    // The store and the file sealer may open at the same time on first
+    // launch. Without this lock both could find no key and both create
+    // one; the one whose key was overwritten would write data that can
+    // never be read again. A poisoned lock only means another thread
+    // panicked; the get/put sequence is still safe to run.
+    static CREATE: Mutex<()> = Mutex::new(());
+    let _guard = CREATE.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(match store.get(KEY_NAME)? {
+        Some(bytes) => {
+            let bytes = Zeroizing::new(bytes);
+            let master: [u8; KEY_LEN] =
+                bytes.as_slice().try_into().map_err(|_| Error::InvalidKey)?;
+            Zeroizing::new(master)
+        }
+        None => {
+            let mut fresh = Zeroizing::new([0u8; KEY_LEN]);
+            platform.fill_random(fresh.as_mut())?;
+            store.put(KEY_NAME, fresh.as_ref())?;
+            fresh
+        }
+    })
+}
+
+/// A key derived from the master key for one purpose (`label`).
+pub(crate) fn derive_key(
+    master: &[u8; KEY_LEN],
+    label: &[u8],
+) -> Result<Zeroizing<[u8; KEY_LEN]>, Error> {
+    Ok(Zeroizing::new(derive(master, label)?))
+}
+
 fn mac(key: &[u8]) -> Result<HmacSha256, Error> {
     // HMAC takes keys of any length; this never fails in practice.
     <HmacSha256 as Mac>::new_from_slice(key).map_err(|_| Error::InvalidKey)
@@ -136,6 +160,26 @@ mod tests {
     use pb_ports::fakes::{FakePlatform, InMemorySecureStore};
 
     use super::*;
+
+    #[test]
+    fn regression_concurrent_first_opens_agree_on_one_key() {
+        use std::sync::Arc;
+        let store = Arc::new(InMemorySecureStore::default());
+        let keys: Vec<_> = (0..8u64)
+            .map(|seed| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    let platform = FakePlatform::new(seed);
+                    *load_or_create_master(store.as_ref(), &platform).unwrap()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        let stored = store.get(KEY_NAME).unwrap().unwrap();
+        assert!(keys.iter().all(|k| k.as_slice() == stored.as_slice()));
+    }
 
     fn keys() -> (Keys, FakePlatform) {
         let p = FakePlatform::new(0);

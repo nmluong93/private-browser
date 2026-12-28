@@ -5,11 +5,13 @@ members = ["api", "state", "shields", "privacy", "ports", "ffi", "data"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 repository = "https://github.com/nmluong93/private-browser"
 publish = false
 
 [workspace.dependencies]
+# Every version is pinned exactly (CLAUDE.md, security rule 9); updates are
+# deliberate PRs that bump the pin and the lockfile together.
 ed25519-dalek = { version = "=2.2.0", default-features = false }
 memchr = { version = "=2.8.4", default-features = false, features = ["std"] }
 pb-api = { path = "api" }
@@ -19,8 +21,8 @@ pb-privacy = { path = "privacy" }
 pb-ports = { path = "ports" }
 pb-ffi = { path = "ffi" }
 pb-data = { path = "data" }
-thiserror = "2"
-url = "2"
+thiserror = "=2.0.21"
+url = "=2.5.9"
 # Ad/tracker filter parsing and matching (Brave's adblock-rust, MPL-2.0). See ADR 0003.
 # `single-thread` is off so the matcher is Send + Sync for the FFI layer.
 adblock = { version = "=0.13.11", default-features = false, features = [
@@ -28,20 +30,20 @@ adblock = { version = "=0.13.11", default-features = false, features = [
     "full-regex-handling",
     "content-blocking",
 ] }
-serde_json = "1"
+serde_json = "=1.0.157"
 # Swift and Kotlin bindings for the core (MPL-2.0). See ADR 0005.
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 # Local storage and its encryption (ADR 0006). SQLite is compiled in
 # ("bundled") so every platform runs the same, audited version.
-rusqlite = { version = "=0.37.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "cache"] }
 chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
 hmac = { version = "=0.12.1", default-features = false }
 sha2 = { version = "=0.10.9", default-features = false }
-zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 # Test and benchmark only
-criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
-proptest = { version = "1", default-features = false, features = ["std"] }
-regex = "1"
+criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
+regex = "=1.13.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

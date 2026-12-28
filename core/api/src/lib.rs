@@ -21,7 +21,8 @@ pub use error::{DataError, Error};
 pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use pb_data::Error as StoreError;
 pub use pb_data::{
-    Bookmark, DataStore, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY, Suggestion,
+    Bookmark, DataStore, FileSealer, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY,
+    MAX_SEALED_BYTES, SealedKind, Suggestion,
 };
 pub use pb_ports::{
     EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PlatformPort, PortError,

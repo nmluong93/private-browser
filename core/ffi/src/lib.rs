@@ -14,6 +14,7 @@ mod data;
 mod error;
 mod lifecycle;
 mod protection;
+mod sealed;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
@@ -25,6 +26,7 @@ pub use data::{
 pub use error::{AdapterError, BrowserError};
 pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
+pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
 pub use types::{
     AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,
     EngineEventInfo, EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,

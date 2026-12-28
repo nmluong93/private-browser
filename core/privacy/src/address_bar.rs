@@ -156,10 +156,10 @@ pub fn interpret_input(input: &str, policy: &PrivacyPolicy) -> Result<AddressInp
         }
         // Other `word:` prefixes ("note: buy milk", "host:8080") fall through.
     }
-    if looks_like_host(text) {
-        if let Ok(url) = prepare_navigation(&format!("https://{text}"), policy) {
-            return Ok(AddressInput::Url(url));
-        }
+    if looks_like_host(text)
+        && let Ok(url) = prepare_navigation(&format!("https://{text}"), policy)
+    {
+        return Ok(AddressInput::Url(url));
     }
     Ok(AddressInput::Search(policy.search_engine.search_url(text)))
 }
@@ -301,6 +301,13 @@ mod tests {
             SearchEngine::default().search_url("x"),
             "https://duckduckgo.com/?q=x"
         );
+    }
+
+    #[test]
+    fn host_like_input_the_url_parser_rejects_is_searched() {
+        // Looks like host:port, but the port is out of range.
+        assert!(is_search("example.com:99999"));
+        assert!(is_search("[not-an-ip]"));
     }
 
     #[test]

@@ -34,7 +34,7 @@ impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         // Keep only the numeric code: messages can quote SQL values.
         match e {
-            rusqlite::Error::SqliteFailure(f, _) => Self::Storage(f.extended_code),
+            rusqlite::Error::SqliteFailure(f, _) => Self::Storage(f.extended_code.get()),
             _ => Self::Storage(-1),
         }
     }

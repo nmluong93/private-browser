@@ -216,6 +216,14 @@ fn private_tabs_are_never_remembered_after_closing() {
 }
 
 #[test]
+fn closing_a_blank_tab_leaves_nothing_to_reopen() {
+    let mut s = BrowserState::default();
+    let blank = open(&mut s, None);
+    s.apply(Command::CloseTab(blank)).unwrap();
+    assert!(!s.can_reopen_closed_tab());
+}
+
+#[test]
 fn closed_tab_memory_is_bounded() {
     let mut s = BrowserState::default();
     for n in 0..MAX_CLOSED_TABS + 10 {
