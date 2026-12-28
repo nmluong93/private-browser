@@ -100,6 +100,7 @@ impl BrowserState {
         let id = self.allocate_id();
         let mut tab = Tab::new(id, url.clone(), private);
         tab.title = title;
+        tab.loading = url.is_some();
         let index = index.min(self.tabs.len());
         Arc::make_mut(&mut self.tabs).insert(index, Arc::new(tab));
         self.active = Some(id);

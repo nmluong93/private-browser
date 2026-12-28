@@ -64,7 +64,7 @@ networking, storage, filter lists, FFI, settings or `pb-privacy`.
 - [ ] New dependencies are justified in the PR, pinned, and the lockfile is
       committed. Networking/crypto/parser dependencies have an ADR.
 - [ ] OS permissions are requested only when the feature is used.
-- [ ] No `unsafe` in the core; FFI only through generated UniFFI bindings.
+- [ ] No `unsafe` in the core; FFI only through UniFFI-generated code in `pb-ffi`.
 
 ## Tests
 
