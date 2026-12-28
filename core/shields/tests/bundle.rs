@@ -252,7 +252,8 @@ fn lists_of_an_unknown_category_are_skipped_not_rejected() {
 #[test]
 fn resources_travel_in_their_own_category_and_are_never_compiled_as_rules() {
     let k = key(1);
-    let resources = r#"[{"name":"noop.js","kind":"template","content":"ZnVuY3Rpb24gbm9vcCgpIHt9"}]"#;
+    let resources =
+        r#"[{"name":"noop.js","kind":"template","content":"ZnVuY3Rpb24gbm9vcCgpIHt9"}]"#;
     let body = bundle_body(
         3,
         &[
