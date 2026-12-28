@@ -38,9 +38,23 @@ could not design its error states (UX rule 7).
   `TimedOut`, `InsecureConnection` or `Other` (failures plain HTTP might
   not share), the core reports `HttpsUnavailable` instead. `Offline` and
   `HostNotFound` stay as they are. A redirect (the URL changed), a
-  finished load, Back or Forward forget the upgrade. A page typed as
-  `https://` never offers HTTP. Engines that know better (an HTTPS-only
-  mode) may report `HttpsUnavailable` themselves.
+  successful load, Back or Forward forget the upgrade; an engine that
+  also "finishes" a failed load keeps it, so Retry still falls back. A
+  page typed as `https://` never offers HTTP. Engines that know better (an
+  HTTPS-only mode) may report `HttpsUnavailable` themselves.
+- **Every load is checked, not only navigations.** Typed `http://`
+  addresses, navigations and new tabs are upgraded when the command is
+  prepared. URLs the core stored earlier (a reopened closed tab, a woken
+  discarded tab, a restored session, a page that redirected to `http`)
+  are kept as they are until they load, and then upgraded and tracked the
+  same way. So the engine is only ever asked for plain HTTP for a site the
+  user allowed in that kind of tab, this session. A property test drives
+  random sessions (address bar, redirects, close and reopen, memory
+  pressure, private tabs, Burn) and checks every engine load.
+- **An error belongs to the page that failed.** Back, Forward, a new load,
+  or the engine showing another page (`UrlChanged` to a different valid
+  URL) clear it, so "Continue over HTTP" can only ever downgrade the page
+  that failed.
 - **Plain HTTP is the user's choice, per site, per session.**
   `Core::continue_over_http(tab)` is called only from the user's tap. It
   allows the site (`site_host`, so `www.` is included) over plain HTTP and
@@ -49,7 +63,8 @@ could not design its error states (UX rule 7).
   - is kept only in memory, never written to disk or exported;
   - is separate for private and normal tabs, and private choices are
     forgotten when the private session ends;
-  - is forgotten by Burn and when the app exits;
+  - is forgotten by Burn (also the exit burn, even when the engine
+    refuses to clear its data) and when the app exits;
   - is bounded to `MAX_HTTP_SITES` (64) sites, oldest first.
 - **Engine contract.** `load_url` loads the main page exactly as given,
   plain `http` included; the engine-wide `https_only` setting still
@@ -66,5 +81,11 @@ could not design its error states (UX rule 7).
   port method and an update to this ADR.
 - `EngineEvent` and `Tab` gain a variant and a field (breaking for
   exhaustive matches and struct literals, pre-1.0).
-- `dispatch` looks up the tab only for plain-HTTP URLs, so the navigation
-  benchmark is unchanged (2.53 µs before and after, 100 tabs).
+- `dispatch` looks up the tab only for plain-HTTP URLs and checks loads
+  with a 5-byte prefix test, so the navigation benchmark is unchanged
+  (2.53 µs before and after, 100 tabs). Switching tabs went from 123 to
+  about 140 ns (100 tabs, budget 400 ns): `Tab` is one field larger and
+  every command now does a few constant checks; none of it scales with
+  tabs.
+- The core remembers the upgraded URL of a tab only until its load
+  succeeds or the tab closes; nothing about a closed tab stays in memory.

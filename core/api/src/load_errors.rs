@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 
 use pb_ports::{EngineEvent, LoadError, TabId};
 use pb_privacy::{PrivacyPolicy, prepare_navigation, site_host};
-use pb_state::{BrowserState, Command, Tab};
+use pb_state::{BrowserState, Command, Effect, Tab};
 
 use crate::{Core, Error};
 
@@ -129,10 +129,16 @@ impl HttpsFallback {
         }
     }
 
-    /// Drop entries for tabs that are gone, so the map stays bounded by
-    /// the number of open tabs.
+    /// Whether any tab's load is being tracked.
+    pub(crate) fn tracks_any(&self) -> bool {
+        !self.upgraded.is_empty()
+    }
+
+    /// Drop entries for tabs that are gone, so no closed tab's URL stays
+    /// in memory. The map is small: only tabs whose current load was
+    /// upgraded and has not finished.
     fn prune(&mut self, state: &BrowserState) {
-        if self.upgraded.len() > state.tabs().len() {
+        if !self.upgraded.is_empty() {
             self.upgraded.retain(|id, _| state.tab(*id).is_some());
         }
     }
@@ -154,6 +160,12 @@ impl HttpsFallback {
                 .get(&tab.id)
                 .is_some_and(|url| tab.url.as_ref() == Some(url))
     }
+}
+
+/// Whether `url` starts with the `http:` scheme (any case).
+pub(crate) fn is_http(url: &str) -> bool {
+    url.get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http:"))
 }
 
 /// How the core will load a URL: the prepared URL, and whether it was
@@ -209,12 +221,8 @@ impl Core {
         url: &str,
         private: impl FnOnce() -> bool,
     ) -> Result<Prepared, Error> {
-        let is_http = self.policy.https_only
-            && url
-                .trim_start()
-                .get(..5)
-                .is_some_and(|s| s.eq_ignore_ascii_case("http:"));
-        if is_http
+        let http = self.policy.https_only && is_http(url.trim_start());
+        if http
             && let Some(host) = site_host(url.trim())
             && !self.https.allowed.is_empty()
             && self.https.is_allowed(&host, private())
@@ -230,8 +238,56 @@ impl Core {
         }
         Ok(Prepared {
             url: prepare_navigation(url, &self.policy)?,
-            upgraded: is_http,
+            upgraded: http,
         })
+    }
+
+    /// Validate a URL that was stored (saved session, restored tab)
+    /// without upgrading it: the upgrade happens when the tab loads, in
+    /// [`Core::upgrade_loads`], so it can be tracked.
+    pub(crate) fn prepare_stored(&self, url: &str) -> Result<String, Error> {
+        let keep_scheme = PrivacyPolicy {
+            https_only: false,
+            ..self.policy
+        };
+        Ok(prepare_navigation(url, &keep_scheme)?)
+    }
+
+    /// Upgrade every plain-HTTP load in `effects` that the user did not
+    /// allow, in the effects and in `next`. Commands that load a stored
+    /// URL (reopen a closed tab, wake a discarded or restored tab) do not
+    /// pass through `sanitize`; this keeps them from loading plain HTTP
+    /// without the user's choice. Each upgrade is remembered at once: if
+    /// the command then fails, the entry is harmless (it only matches
+    /// while the tab shows that URL) and is pruned with the tab.
+    pub(crate) fn upgrade_loads(
+        &mut self,
+        next: &mut BrowserState,
+        effects: &mut [Effect],
+    ) -> Result<(), Error> {
+        if !self.policy.https_only {
+            return Ok(());
+        }
+        for effect in effects.iter_mut() {
+            let Effect::LoadUrl(id, url) = effect else {
+                continue;
+            };
+            if !is_http(url) {
+                continue;
+            }
+            let id = *id;
+            let p = self.prepare_url(url, || next.tab(id).is_some_and(|t| t.private))?;
+            if p.upgraded {
+                let shown = EngineEvent::UrlChanged {
+                    tab: id,
+                    url: p.url.clone(),
+                };
+                next.apply_event(shown, |u| Some(u.to_owned()));
+                self.https.note_load(id, Some(p.url.clone()));
+                *url = p.url;
+            }
+        }
+        Ok(())
     }
 
     /// After a command succeeded: remember whether the page `tab` now
@@ -264,7 +320,12 @@ impl Core {
                     error: LoadError::HttpsUnavailable,
                 }
             }
-            EngineEvent::LoadFinished(tab) => {
+            // A finished page answered over HTTPS. Engines that also
+            // finish a failed load keep the upgrade, so Retry still falls
+            // back.
+            EngineEvent::LoadFinished(tab)
+                if self.state.tab(tab).is_some_and(|t| t.load_error.is_none()) =>
+            {
                 self.https.note_load(tab, None);
                 event
             }
@@ -285,18 +346,44 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_continue_the_engine_refuses_leaves_the_site_upgraded() {
-        let caps = EngineCapabilities {
-            per_request_blocking: true,
-            private_sessions: true,
-            ..EngineCapabilities::default()
-        };
-        let engine = Arc::new(FakeEngine::with_failing_loads(caps));
+    fn core(engine: FakeEngine) -> Core {
         let target = Arc::new(RecordingShieldsTarget::new(vec![
             RuleFormat::PerRequestMatcher,
         ]));
-        let mut core = Core::new(engine, target, PrivacyPolicy::default()).unwrap();
+        Core::new(Arc::new(engine), target, PrivacyPolicy::default()).unwrap()
+    }
+
+    fn caps() -> EngineCapabilities {
+        EngineCapabilities {
+            per_request_blocking: true,
+            private_sessions: true,
+            ..EngineCapabilities::default()
+        }
+    }
+
+    #[test]
+    fn regression_closing_a_tab_forgets_its_upgraded_url() {
+        let mut core = core(FakeEngine::with_capabilities(caps()));
+        let open = |core: &mut Core, url: &str, private| {
+            core.dispatch(Command::OpenTab {
+                url: Some(url.into()),
+                private,
+            })
+            .unwrap()
+            .active()
+            .unwrap()
+        };
+        let keep = open(&mut core, "https://a.example/", false);
+        let private = open(&mut core, "http://secret.example/", true);
+        assert_eq!(core.https.upgraded.len(), 1);
+        core.dispatch(Command::CloseTab(private)).unwrap();
+        assert!(core.https.upgraded.is_empty(), "closed tab's URL kept");
+        assert!(core.state.tab(keep).is_some());
+    }
+
+    #[test]
+    fn a_continue_the_engine_refuses_leaves_the_site_upgraded() {
+        let mut core = core(FakeEngine::with_failing_loads(caps()));
         let tab = core
             .dispatch(Command::OpenTab {
                 url: None,

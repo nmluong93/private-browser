@@ -74,7 +74,13 @@ impl BrowserState {
                 if current.url == url {
                     return false;
                 }
-                self.tab_mut(i).url = url;
+                let tab = self.tab_mut(i);
+                // An error belongs to the page that failed: a different
+                // page (cache, redirect) is not that error.
+                if url.is_some() {
+                    tab.load_error = None;
+                }
+                tab.url = url;
             }
             EngineEvent::TitleChanged { title, .. } => {
                 let title = sanitize_title(&title);
@@ -355,5 +361,56 @@ mod tests {
             s.tab(t).unwrap().load_error,
             Some(LoadError::ConnectionFailed)
         );
+    }
+
+    #[test]
+    fn showing_another_page_clears_the_error() {
+        let (mut s, t) = with_tab();
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::TimedOut,
+            },
+            accept,
+        );
+        // A rejected URL is not another page: the error stays.
+        s.apply_event(
+            EngineEvent::UrlChanged {
+                tab: t,
+                url: "about:neterror".into(),
+            },
+            reject,
+        );
+        assert_eq!(s.tab(t).unwrap().load_error, Some(LoadError::TimedOut));
+        s.apply_event(
+            EngineEvent::UrlChanged {
+                tab: t,
+                url: "https://b.test/".into(),
+            },
+            accept,
+        );
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+    }
+
+    #[test]
+    fn going_back_from_an_error_page_clears_it() {
+        let (mut s, t) = with_tab();
+        s.apply_event(
+            EngineEvent::HistoryChanged {
+                tab: t,
+                can_go_back: true,
+                can_go_forward: false,
+            },
+            accept,
+        );
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::Offline,
+            },
+            accept,
+        );
+        s.apply(Command::GoBack(t)).unwrap();
+        assert_eq!(s.tab(t).unwrap().load_error, None);
     }
 }

@@ -324,12 +324,169 @@ fn with_https_only_off_plain_http_loads_as_typed() {
     );
 }
 
+fn allow_http(b: &mut Browser, url: &str, private: bool) -> TabId {
+    let t = open(b, url, private);
+    fail(b, t, LoadError::ConnectionFailed);
+    b.core.continue_over_http(t).unwrap();
+    t
+}
+
+#[test]
+fn regression_a_typed_http_address_offers_the_fallback() {
+    let mut b = browser();
+    let snap = b
+        .core
+        .submit_address_bar("  http://old.example/a  ", None, false)
+        .unwrap();
+    let t = snap.active().unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://old.example/a"));
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    assert_eq!(
+        b.core.error_page(t).unwrap().error,
+        LoadError::HttpsUnavailable
+    );
+}
+
+#[test]
+fn regression_a_typed_http_address_of_an_allowed_site_stays_on_http() {
+    let mut b = browser();
+    let t = allow_http(&mut b, "http://old.example/", false);
+    b.core
+        .submit_address_bar("http://old.example/b", Some(t), false)
+        .unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("http://old.example/b"));
+    // Not in a private tab, whose choices are its own.
+    b.core
+        .submit_address_bar("http://old.example/b", None, true)
+        .unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://old.example/b"));
+}
+
+#[test]
+fn regression_reopening_a_tab_never_loads_plain_http_unasked() {
+    let mut b = browser();
+    let t = open(&mut b, "https://a.example/", false);
+    // The page redirected to plain HTTP (the engine reports it).
+    b.core.handle_engine_event(EngineEvent::UrlChanged {
+        tab: t,
+        url: "http://other.example/".into(),
+    });
+    b.core.dispatch(Command::CloseTab(t)).unwrap();
+    let snap = b.core.dispatch(Command::ReopenClosedTab).unwrap();
+    let t = snap.active().unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://other.example/"));
+    assert_eq!(url_of(&b, t).as_deref(), Some("https://other.example/"));
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    assert_eq!(
+        b.core.error_page(t).unwrap().error,
+        LoadError::HttpsUnavailable
+    );
+}
+
+#[test]
+fn regression_waking_a_discarded_tab_never_loads_plain_http_unasked() {
+    let mut b = browser();
+    let t = open(&mut b, "https://a.example/", false);
+    b.core.handle_engine_event(EngineEvent::UrlChanged {
+        tab: t,
+        url: "http://other.example/".into(),
+    });
+    open(&mut b, "https://b.example/", false);
+    b.core.dispatch(Command::DiscardTab(t)).unwrap();
+    b.core.dispatch(Command::ActivateTab(t)).unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://other.example/"));
+}
+
+#[test]
+fn regression_a_restored_http_tab_is_upgraded_and_can_fall_back() {
+    let mut first = browser();
+    allow_http(&mut first, "http://old.example/", false);
+    let saved = first.core.export_session();
+
+    let mut b = browser();
+    let snap = b.core.restore_session(&saved).unwrap();
+    let t = snap.active().unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://old.example/"));
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    b.core.continue_over_http(t).unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("http://old.example/"));
+}
+
+#[test]
+fn regression_continue_never_downgrades_a_page_other_than_the_failed_one() {
+    let mut b = browser();
+    let t = open(&mut b, "http://old.example/", false);
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    // The engine shows another page (from its cache) afterwards.
+    b.core.handle_engine_event(EngineEvent::UrlChanged {
+        tab: t,
+        url: "https://bank.example/".into(),
+    });
+    assert_eq!(b.core.error_page(t), None);
+    assert_eq!(b.core.continue_over_http(t), Err(Error::NoHttpFallback));
+}
+
+#[test]
+fn regression_going_back_from_an_error_page_clears_it() {
+    let mut b = browser();
+    let t = open(&mut b, "https://a.example/", false);
+    navigate(&mut b, t, "http://old.example/");
+    b.core.handle_engine_event(EngineEvent::HistoryChanged {
+        tab: t,
+        can_go_back: true,
+        can_go_forward: false,
+    });
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    b.core.dispatch(Command::GoBack(t)).unwrap();
+    assert_eq!(b.core.error_page(t), None);
+    assert_eq!(b.core.continue_over_http(t), Err(Error::NoHttpFallback));
+}
+
+#[test]
+fn regression_retry_after_an_engine_also_finishes_a_failed_load_still_falls_back() {
+    let mut b = browser();
+    let t = open(&mut b, "http://old.example/", false);
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    b.core.handle_engine_event(EngineEvent::LoadFinished(t));
+    b.core.dispatch(Command::Reload(t)).unwrap();
+    fail(&mut b, t, LoadError::ConnectionFailed);
+    assert_eq!(
+        b.core.error_page(t).unwrap().error,
+        LoadError::HttpsUnavailable
+    );
+}
+
+#[test]
+fn regression_an_exit_burn_the_engine_refuses_still_forgets_http_choices() {
+    let kind = EngineKind::PerRequest;
+    let mut b = Browser::new(kind, FakeEngine::with_failing_clears(caps(kind)));
+    b.core
+        .set_policy(PrivacyPolicy {
+            clear_on_exit: true,
+            ..PrivacyPolicy::default()
+        })
+        .unwrap();
+    allow_http(&mut b, "http://old.example/", false);
+    b.core.on_exit();
+    let t = open(&mut b, "http://old.example/", false);
+    assert_eq!(url_of(&b, t).as_deref(), Some("https://old.example/"));
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     Open {
         site: usize,
         http: bool,
         private: bool,
+    },
+    Type {
+        tab: usize,
+        site: usize,
+        http: bool,
+    },
+    Redirect {
+        tab: usize,
+        site: usize,
     },
     Fail {
         tab: usize,
@@ -342,6 +499,14 @@ enum Step {
         tab: usize,
         secondary: bool,
     },
+    Close {
+        tab: usize,
+    },
+    Activate {
+        tab: usize,
+    },
+    Reopen,
+    MemoryPressure,
     ClosePrivate,
     Burn,
 }
@@ -359,12 +524,20 @@ fn error() -> impl Strategy<Value = LoadError> {
 
 fn step() -> impl Strategy<Value = Step> {
     let tab = 0..6usize;
+    let site = 0..4usize;
     prop_oneof![
-        3 => (0..4usize, any::<bool>(), any::<bool>())
+        3 => (site.clone(), any::<bool>(), any::<bool>())
             .prop_map(|(site, http, private)| Step::Open { site, http, private }),
+        2 => (tab.clone(), site.clone(), any::<bool>())
+            .prop_map(|(tab, site, http)| Step::Type { tab, site, http }),
+        1 => (tab.clone(), site).prop_map(|(tab, site)| Step::Redirect { tab, site }),
         3 => (tab.clone(), error()).prop_map(|(tab, error)| Step::Fail { tab, error }),
         1 => tab.clone().prop_map(|tab| Step::Finish { tab }),
-        3 => (tab, any::<bool>()).prop_map(|(tab, secondary)| Step::Tap { tab, secondary }),
+        3 => (tab.clone(), any::<bool>()).prop_map(|(tab, secondary)| Step::Tap { tab, secondary }),
+        1 => tab.clone().prop_map(|tab| Step::Close { tab }),
+        1 => tab.prop_map(|tab| Step::Activate { tab }),
+        1 => Just(Step::Reopen),
+        1 => Just(Step::MemoryPressure),
         1 => Just(Step::ClosePrivate),
         1 => Just(Step::Burn),
     ]
@@ -380,26 +553,46 @@ fn tap(b: &mut Browser, tab: TabId, action: ErrorAction) -> Result<(), Error> {
     }
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+/// The site number in `scheme://siteN.example/`.
+fn site_of(url: &str, scheme: &str) -> Option<usize> {
+    let rest = url.strip_prefix(scheme)?.strip_prefix("://site")?;
+    rest.chars().next()?.to_digit(10).map(|d| d as usize)
+}
 
-    /// Plain HTTP only ever loads for a site the user chose it for, in
-    /// that kind of tab, in the current session; it is never the
-    /// highlighted button; and failed pages never reach history.
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
+
+    /// Whatever the user and the engine do, the engine is only ever asked
+    /// to load plain HTTP for a site the user chose it for, in that kind
+    /// of tab, this session; it is never the highlighted button; and
+    /// failed pages never reach history.
     #[test]
     fn plain_http_needs_the_users_choice_in_random_sessions(
-        steps in prop::collection::vec(step(), 1..40),
+        steps in prop::collection::vec(step(), 1..50),
     ) {
         let mut b = browser();
         // Model of what the user allowed: (site, private).
         let mut allowed: Vec<(usize, bool)> = Vec::new();
+        let mut seen_calls = 0;
         for s in &steps {
             let snap = b.core.snapshot();
             let pick = |i: usize| snap.tabs().get(i).cloned();
+            let scheme = |http: bool| if http { "http" } else { "https" };
             match *s {
                 Step::Open { site, http, private } => {
-                    let scheme = if http { "http" } else { "https" };
-                    open(&mut b, &format!("{scheme}://site{site}.example/"), private);
+                    open(&mut b, &format!("{}://site{site}.example/", scheme(http)), private);
+                }
+                Step::Type { tab, site, http } => {
+                    let Some(t) = pick(tab) else { continue };
+                    let typed = format!("{}://site{site}.example/", scheme(http));
+                    b.core.submit_address_bar(&typed, Some(t.id), false).unwrap();
+                }
+                Step::Redirect { tab, site } => {
+                    let Some(t) = pick(tab) else { continue };
+                    b.core.handle_engine_event(EngineEvent::UrlChanged {
+                        tab: t.id,
+                        url: format!("http://site{site}.example/"),
+                    });
                 }
                 Step::Fail { tab, error } => {
                     let Some(t) = pick(tab) else { continue };
@@ -415,17 +608,32 @@ proptest! {
                     prop_assert_ne!(page.primary, ErrorAction::ContinueOverHttp);
                     let action = if secondary { page.secondary } else { Some(page.primary) };
                     let Some(action) = action else { continue };
-                    if action == ErrorAction::GoBack && !t.can_go_back {
-                        prop_assert!(false, "GoBack offered without history");
+                    if action == ErrorAction::GoBack {
+                        prop_assert!(t.can_go_back, "GoBack offered without history");
                     }
                     if action == ErrorAction::ContinueOverHttp {
                         prop_assert_eq!(page.error, LoadError::HttpsUnavailable);
-                        let site = t.url.as_deref().and_then(|u| {
-                            u.strip_prefix("https://site")?.chars().next()?.to_digit(10)
-                        });
-                        allowed.push((site.unwrap() as usize, t.private));
+                        let site = t.url.as_deref().and_then(|u| site_of(u, "https"));
+                        prop_assert!(site.is_some(), "fallback for a page that was not upgraded");
+                        allowed.push((site.unwrap(), t.private));
                     }
                     prop_assert!(tap(&mut b, t.id, action).is_ok());
+                }
+                Step::Close { tab } => {
+                    let Some(t) = pick(tab) else { continue };
+                    b.core.dispatch(Command::CloseTab(t.id)).unwrap();
+                }
+                Step::Activate { tab } => {
+                    let Some(t) = pick(tab) else { continue };
+                    b.core.dispatch(Command::ActivateTab(t.id)).unwrap();
+                }
+                Step::Reopen => {
+                    if b.core.snapshot().can_reopen_closed_tab() {
+                        b.core.dispatch(Command::ReopenClosedTab).unwrap();
+                    }
+                }
+                Step::MemoryPressure => {
+                    b.core.on_memory_pressure().unwrap();
                 }
                 Step::ClosePrivate => {
                     b.core.dispatch(Command::CloseAllPrivateTabs).unwrap();
@@ -436,15 +644,23 @@ proptest! {
                     allowed.clear();
                 }
             }
-            for t in b.core.snapshot().tabs() {
-                prop_assert_eq!(b.core.error_page(t.id).is_some(), t.load_error.is_some());
-                if let Some(rest) = t.url.as_deref().and_then(|u| u.strip_prefix("http://site")) {
-                    let site = rest.chars().next().unwrap().to_digit(10).unwrap() as usize;
+            // Every plain-HTTP load the engine was asked for was allowed.
+            let calls = b.engine.calls();
+            for call in &calls[seen_calls..] {
+                if let EngineCall::Load(id, url) = call
+                    && let Some(site) = site_of(url, "http")
+                {
+                    let private = b.engine.tab(*id).is_some_and(|t| t.private);
                     prop_assert!(
-                        allowed.contains(&(site, t.private)),
-                        "plain HTTP without the user's choice"
+                        allowed.contains(&(site, private)),
+                        "plain HTTP loaded without the user's choice"
                     );
                 }
+            }
+            seen_calls = calls.len();
+            for t in b.core.snapshot().tabs() {
+                prop_assert_eq!(b.core.error_page(t.id).is_some(), t.load_error.is_some());
+                prop_assert!(!(t.loading && t.load_error.is_some()));
             }
             let snap = b.core.snapshot();
             for u in b.core.take_history_updates() {

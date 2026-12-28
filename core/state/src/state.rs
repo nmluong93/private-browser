@@ -201,18 +201,24 @@ impl BrowserState {
     }
 
     fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
-        let tab = &self.tabs[self.index_of(id)?];
-        if back {
+        let i = self.index_of(id)?;
+        let tab = &self.tabs[i];
+        let effect = if back {
             if !tab.can_go_back {
                 return Err(Error::CannotGoBack(id.0));
             }
-            Ok(vec![Effect::GoBack(id)])
+            Effect::GoBack(id)
         } else {
             if !tab.can_go_forward {
                 return Err(Error::CannotGoForward(id.0));
             }
-            Ok(vec![Effect::GoForward(id)])
+            Effect::GoForward(id)
+        };
+        // Leaving an error page: the error was about the page left behind.
+        if tab.load_error.is_some() {
+            self.tab_mut(i).load_error = None;
         }
+        Ok(vec![effect])
     }
 
     fn reload(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
