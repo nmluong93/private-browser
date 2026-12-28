@@ -567,3 +567,16 @@ fn imported_bookmarks_keep_their_dates_to_the_hour() {
     // The order is the file's order, whatever the dates say.
     assert_eq!(all[2].url, "https://old.test/");
 }
+
+#[test]
+fn every_imported_bookmark_is_suggested_when_the_index_is_warm() {
+    let (mut s, _) = store();
+    s.warm_up().unwrap();
+    let html: String = (0..50)
+        .map(|n| format!("<DT><A HREF=\"https://page{n}.imported.test/\">Imported {n}</A>\n"))
+        .collect();
+    assert_eq!(s.import_bookmarks_html(&html, None).unwrap().bookmarks, 50);
+    let found = s.suggest("imported", 100).unwrap();
+    assert_eq!(found.len(), 50);
+    assert!(found.iter().all(|f| f.bookmarked));
+}

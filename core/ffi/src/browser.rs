@@ -228,6 +228,17 @@ impl BrowserCore {
             .map(|shared| Arc::new(RequestMatcher { shared }))
     }
 
+    /// For engines that get element hiding from the core (per-request
+    /// engines and Gecko, whose compiled rules cannot hide elements): a
+    /// handle the content script's thread uses for `page_cosmetics` and
+    /// `generic_cosmetics`. `None` for WebKit. On Gecko its blocking
+    /// answers always allow; the engine blocks requests itself.
+    pub fn cosmetic_matcher(&self) -> Option<Arc<RequestMatcher>> {
+        self.lock()
+            .cosmetic_matcher()
+            .map(|shared| Arc::new(RequestMatcher { shared }))
+    }
+
     /// Settings as bytes for backup or sync.
     pub fn export_settings(&self) -> Vec<u8> {
         self.lock().export_settings()

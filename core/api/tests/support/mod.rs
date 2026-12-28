@@ -10,7 +10,9 @@ use pb_api::{
     RequestInfo, ResourceType, compile,
 };
 use pb_ports::RuleFormat;
-use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget, SimulatedWebKitTarget};
+use pb_ports::fakes::{
+    FakeEngine, RecordingShieldsTarget, SimulatedGeckoTarget, SimulatedWebKitTarget,
+};
 
 /// Filter list matching the simulated web.
 pub const FILTERS: &str = include_str!("../fixtures/sim-filters.txt");
@@ -122,13 +124,24 @@ pub enum EngineKind {
     PerRequest,
     /// Loads precompiled WebKit content rules (iOS, macOS).
     WebKit,
+    /// Loads precompiled `declarativeNetRequest` rules into GeckoView's
+    /// built-in extension (Android).
+    Gecko,
 }
+
+/// Every engine kind, for tests that must hold on all of them.
+pub const ALL_KINDS: [EngineKind; 3] = [
+    EngineKind::PerRequest,
+    EngineKind::WebKit,
+    EngineKind::Gecko,
+];
 
 /// A core wired to fake ports for one engine kind.
 pub struct Browser {
     pub kind: EngineKind,
     pub engine: Arc<FakeEngine>,
     pub webkit: Arc<SimulatedWebKitTarget>,
+    pub gecko: Arc<SimulatedGeckoTarget>,
     pub core: Core,
 }
 
@@ -136,17 +149,20 @@ impl Browser {
     pub fn new(kind: EngineKind, engine: FakeEngine) -> Self {
         let engine = Arc::new(engine);
         let webkit = Arc::new(SimulatedWebKitTarget::default());
+        let gecko = Arc::new(SimulatedGeckoTarget::default());
         let target: Arc<dyn pb_api::ShieldsTarget> = match kind {
             EngineKind::PerRequest => Arc::new(RecordingShieldsTarget::new(vec![
                 RuleFormat::PerRequestMatcher,
             ])),
             EngineKind::WebKit => webkit.clone(),
+            EngineKind::Gecko => gecko.clone(),
         };
         let core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
         Self {
             kind,
             engine,
             webkit,
+            gecko,
             core,
         }
     }
@@ -225,6 +241,16 @@ impl Browser {
                     Decision::Allow
                 }
             }
+            EngineKind::Gecko => {
+                if self
+                    .gecko
+                    .would_block(sub.url, page_url, gecko_type(sub.ty))
+                {
+                    Decision::Block
+                } else {
+                    Decision::Allow
+                }
+            }
         }
     }
 }
@@ -239,7 +265,7 @@ pub fn page(url: &str) -> Option<&'static Page> {
 pub fn caps(kind: EngineKind) -> EngineCapabilities {
     EngineCapabilities {
         per_request_blocking: kind == EngineKind::PerRequest,
-        declarative_rules: kind == EngineKind::WebKit,
+        declarative_rules: kind != EngineKind::PerRequest,
         private_sessions: true,
         ..EngineCapabilities::default()
     }
@@ -255,5 +281,22 @@ pub fn webkit_type(ty: ResourceType) -> &'static str {
         T::Font => "font",
         T::Media => "media",
         T::Xhr | T::WebSocket | T::Ping | T::Other => "raw",
+    }
+}
+
+/// Gecko's `declarativeNetRequest` name for a resource type.
+pub fn gecko_type(ty: ResourceType) -> &'static str {
+    match ty {
+        T::Document => "main_frame",
+        T::Subdocument => "sub_frame",
+        T::Script => "script",
+        T::Stylesheet => "stylesheet",
+        T::Image => "image",
+        T::Font => "font",
+        T::Media => "media",
+        T::Xhr => "xmlhttprequest",
+        T::WebSocket => "websocket",
+        T::Ping => "ping",
+        T::Other => "other",
     }
 }

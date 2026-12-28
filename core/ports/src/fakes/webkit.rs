@@ -202,7 +202,7 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
     }
 }
 
-fn host(url: &str) -> &str {
+pub(super) fn host(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let end = rest.find(['/', '?', '#', ':']).unwrap_or(rest.len());
     &rest[..end]
@@ -210,7 +210,7 @@ fn host(url: &str) -> &str {
 
 /// Last two labels: good enough for the single-label test TLDs the
 /// simulations use (`.example`, `.test`).
-fn registrable(host: &str) -> &str {
+pub(super) fn registrable(host: &str) -> &str {
     let mut dots = host.rmatch_indices('.');
     dots.nth(1).map_or(host, |(i, _)| &host[i + 1..])
 }

@@ -16,7 +16,7 @@ use pb_api::{
 use pb_ports::fakes::FakeEngine;
 use support::{Browser, EngineKind, caps};
 
-const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const KINDS: [EngineKind; 3] = support::ALL_KINDS;
 
 fn publisher() -> SigningKey {
     SigningKey::from_bytes(&[42; 32])
@@ -51,6 +51,7 @@ fn blocks(b: &Browser, url: &str) -> bool {
             )) == Decision::Block
         }
         EngineKind::WebKit => b.webkit.would_block(url, "https://site.test/", "script"),
+        EngineKind::Gecko => b.gecko.would_block(url, "https://site.test/", "script"),
     }
 }
 
@@ -178,7 +179,7 @@ fn cookie_banner_lists_follow_the_setting_and_rebuild_the_same_version() {
 }
 
 #[test]
-fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
+fn per_request_and_gecko_engines_get_hiding_css_and_webkit_compiles_it_in() {
     for kind in KINDS {
         let mut b = fresh(kind);
         let bundle = signed(&publisher(), 1, "news.example##.promo\n");
@@ -190,6 +191,11 @@ fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
             EngineKind::WebKit => {
                 assert!(css.is_empty());
                 assert!(b.webkit.rule_count() > 0);
+            }
+            // Gecko's compiled rules cannot hide elements: the core does.
+            EngineKind::Gecko => {
+                assert_eq!(css, ".promo{display:none!important}\n");
+                assert!(b.core.cosmetic_matcher().is_some());
             }
         }
     }

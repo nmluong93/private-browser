@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 91b81b296d2c377b973ac9da29b36cbda586b9bb4197742978c90af23134a2fc # shrinks to rules = ["@@||a.example^$redirect-rule=noop.js", "/adserver/*"], requests = [("https://a.example/adserver/y.js", "https://a.example/", Script)]
+cc 30ce2fe8892c045587ed37708b70ddaa169101e96da017a03ea79dc1e90d7ef0 # shrinks to text = "/*/"

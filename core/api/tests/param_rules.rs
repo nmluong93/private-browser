@@ -13,7 +13,7 @@ use pb_api::{
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{Browser, EngineKind, caps};
 
-const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const KINDS: [EngineKind; 3] = support::ALL_KINDS;
 const LIST: &str = "||ads.example^\n$removeparam=gad_source\n||shop.example^$removeparam=ref_src\n";
 
 fn with_rules(kind: EngineKind) -> Browser {

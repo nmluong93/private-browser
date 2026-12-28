@@ -100,7 +100,7 @@ impl DataStore {
         let mut new_marks = Vec::new();
         let mut seen = HashSet::new();
         let mut room = MAX_BOOKMARKS.saturating_sub(self.load_marks()?.len());
-        for m in &parsed.bookmarks {
+        for (i, m) in parsed.bookmarks.iter().enumerate() {
             let key = self.keys.index(&m.url)?;
             let marks = self.load_marks()?;
             if marks.get(&key).is_some() || !seen.insert(key) || room == 0 {
@@ -115,14 +115,14 @@ impl DataStore {
             };
             let (url_blob, title_blob) = self.seal_url_title(&key, &m.url, m.title.as_deref())?;
             let meta_blob = self.seal_meta(&key, meta)?;
-            new_marks.push((key, meta, url_blob, title_blob, meta_blob));
+            new_marks.push((key, meta, url_blob, title_blob, meta_blob, i));
         }
         let tx = self.conn.transaction()?;
         for (id, _, name, meta) in &new_folders {
             tx.prepare_cached("INSERT INTO bookmark_folders (id, name, meta) VALUES (?1, ?2, ?3)")?
                 .execute(params![&folder_key(*id)[..], name, meta])?;
         }
-        for (key, _, url, title, meta) in &new_marks {
+        for (key, _, url, title, meta, _) in &new_marks {
             tx.prepare_cached(
                 "INSERT INTO bookmarks (url_key, url, title, meta) VALUES (?1, ?2, ?3, ?4)",
             )?
@@ -135,16 +135,15 @@ impl DataStore {
         for (id, meta, ..) in new_folders {
             marks.set_folder(id, meta);
         }
-        let mut added = HashSet::with_capacity(new_marks.len());
-        for (key, meta, ..) in new_marks {
-            marks.insert(key, meta);
-            added.insert(key);
+        // Nothing after the commit can fail: the keys were computed before
+        // it, so the tree and the suggestions always match the file.
+        for (key, meta, ..) in &new_marks {
+            marks.insert(*key, *meta);
         }
         if let Some(index) = self.index.as_mut() {
-            for m in &parsed.bookmarks {
-                let key = self.keys.index(&m.url)?;
-                if added.remove(&key) {
-                    index.set_bookmarked(key, &m.url, m.title.as_deref(), true);
+            for (key, .., i) in &new_marks {
+                if let Some(m) = parsed.bookmarks.get(*i) {
+                    index.set_bookmarked(*key, &m.url, m.title.as_deref(), true);
                 }
             }
         }

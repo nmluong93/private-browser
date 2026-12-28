@@ -85,6 +85,13 @@ impl SharedMatcher {
         drop(old);
     }
 
+    /// Drop the current rules: every handle allows everything and hides
+    /// nothing until the next [`replace`](Self::replace).
+    pub fn clear(&self) {
+        let old = self.write().matcher.take();
+        drop(old);
+    }
+
     /// Make `exceptions` the current per-site exceptions for every handle.
     pub fn set_exceptions(&self, exceptions: SiteExceptions) {
         let new = Arc::new(exceptions);

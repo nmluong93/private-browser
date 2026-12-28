@@ -1,6 +1,7 @@
 //! One compiler per [`RuleFormat`]. Adding a format means adding a module
 //! here and one arm in [`compile`]; nothing else in the crate changes.
 
+mod gecko;
 mod redirect_rules;
 mod webkit;
 
@@ -8,6 +9,7 @@ use pb_ports::{RuleFormat, RulePayload};
 
 use crate::{BlockingStrategy, Error, FilterList, Matcher, SiteExceptions};
 
+pub use gecko::{MAX_GECKO_REGEX_RULES, MAX_GECKO_RULES};
 pub use webkit::MAX_WEBKIT_RULES;
 
 /// Filter lists turned into what the chosen strategy needs.
@@ -38,6 +40,9 @@ pub fn compile(strategy: BlockingStrategy, lists: Vec<FilterList>) -> Result<Com
         BlockingStrategy::Declarative(RuleFormat::WebKitContentRules) => {
             webkit::compile(lists).map(Compiled::Rules)
         }
+        BlockingStrategy::Declarative(RuleFormat::GeckoExtension) => {
+            gecko::compile(lists).map(Compiled::Rules)
+        }
         BlockingStrategy::Declarative(format) => Err(Error::FormatNotImplemented(format)),
     }
 }
@@ -53,6 +58,10 @@ pub fn with_site_exceptions(
         RuleFormat::WebKitContentRules => Ok(RulePayload {
             format: payload.format,
             bytes: webkit::append_site_exceptions(&payload.bytes, exceptions)?,
+        }),
+        RuleFormat::GeckoExtension => Ok(RulePayload {
+            format: payload.format,
+            bytes: gecko::append_site_exceptions(&payload.bytes, exceptions)?,
         }),
         format => Err(Error::FormatNotImplemented(format)),
     }
@@ -105,14 +114,24 @@ mod tests {
     }
 
     #[test]
-    fn format_without_a_compiler_is_reported() {
+    fn gecko_strategy_builds_dnr_rules() {
         let out = compile(
             BlockingStrategy::Declarative(RuleFormat::GeckoExtension),
+            lists(),
+        )
+        .unwrap();
+        assert!(out.fits(BlockingStrategy::Declarative(RuleFormat::GeckoExtension)));
+    }
+
+    #[test]
+    fn per_request_is_not_a_declarative_format() {
+        let out = compile(
+            BlockingStrategy::Declarative(RuleFormat::PerRequestMatcher),
             lists(),
         );
         assert_eq!(
             out.err(),
-            Some(Error::FormatNotImplemented(RuleFormat::GeckoExtension))
+            Some(Error::FormatNotImplemented(RuleFormat::PerRequestMatcher))
         );
     }
 }

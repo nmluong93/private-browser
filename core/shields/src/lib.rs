@@ -28,7 +28,10 @@ pub use bundle::{
     ListCategory, MAX_BUNDLE_BYTES, MAX_TRUSTED_KEYS, TrustedKeys, VerifiedBundle, bundle_body,
     bundle_signing_message, verify_bundle,
 };
-pub use compile::{Compiled, MAX_WEBKIT_RULES, compile, with_site_exceptions};
+pub use compile::{
+    Compiled, MAX_GECKO_REGEX_RULES, MAX_GECKO_RULES, MAX_WEBKIT_RULES, compile,
+    with_site_exceptions,
+};
 pub use cosmetic::{MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, PageCosmetics};
 pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};

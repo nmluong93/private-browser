@@ -1,9 +1,10 @@
 //! Property tests: shields must never panic on hostile input, and the
-//! per-request matcher and the WebKit rules must agree on what they block.
+//! per-request matcher, the WebKit rules and the Gecko rules must agree on
+//! what they block.
 
 #![allow(clippy::unwrap_used)]
 
-use pb_ports::fakes::SimulatedWebKitTarget;
+use pb_ports::fakes::{SimulatedGeckoTarget, SimulatedWebKitTarget};
 use pb_ports::{RuleFormat, ShieldsTarget};
 use pb_shields::{
     BlockingStrategy, Compiled, FilterList, Matcher, RequestInfo, ResourceType, compile,
@@ -25,6 +26,17 @@ fn webkit_name(t: ResourceType) -> &'static str {
         ResourceType::Stylesheet => "style-sheet",
         ResourceType::Font => "font",
         _ => "raw",
+    }
+}
+
+fn gecko_name(t: ResourceType) -> &'static str {
+    match t {
+        ResourceType::Script => "script",
+        ResourceType::Image => "image",
+        ResourceType::Stylesheet => "stylesheet",
+        ResourceType::Font => "font",
+        ResourceType::Xhr => "xmlhttprequest",
+        _ => "other",
     }
 }
 
@@ -139,6 +151,45 @@ proptest! {
         };
         let target = SimulatedWebKitTarget::default();
         prop_assert!(target.apply(&payload).is_ok(), "WebKit would reject the compiled rules");
+    }
+
+    #[test]
+    fn hostile_lists_compile_to_rules_gecko_accepts(text in list_text()) {
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        let Compiled::Rules(payload) = compile(gecko, vec![FilterList::new(text).unwrap()]).unwrap() else {
+            panic!("expected Gecko rules");
+        };
+        let target = SimulatedGeckoTarget::default();
+        prop_assert!(target.apply(&payload).is_ok(), "Gecko would reject the compiled rules");
+    }
+
+    #[test]
+    fn matcher_and_gecko_rules_block_the_same_requests(
+        rules in prop::collection::vec(rule(), 1..8),
+        split in 0..8usize,
+        requests in prop::collection::vec(request(), 1..20),
+    ) {
+        let (first, second) = rules.split_at(split.min(rules.len()));
+        let lists = || {
+            vec![
+                FilterList::new(first.join("\n")).unwrap(),
+                FilterList::new(second.join("\n")).unwrap(),
+            ]
+        };
+        let matcher = Matcher::new(lists()).unwrap();
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        let Compiled::Rules(payload) = compile(gecko, lists()).unwrap() else {
+            panic!("expected Gecko rules");
+        };
+        let target = SimulatedGeckoTarget::default();
+        target.apply(&payload).unwrap();
+        for (url, page, t) in requests {
+            let per_request = matcher
+                .decide(&RequestInfo::new(url.as_str(), page.as_str(), t))
+                .blocks();
+            let declarative = target.would_block(&url, &page, gecko_name(t));
+            prop_assert_eq!(per_request, declarative, "{} from {} ({:?}) rules {:?}", url, page, t, rules);
+        }
     }
 
     #[test]

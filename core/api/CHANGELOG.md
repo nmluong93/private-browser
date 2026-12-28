@@ -6,6 +6,13 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- GeckoView rules (ADR 0019): `compile` and `compile_bundle` now build
+  `declarativeNetRequest` rules for `RuleFormat::GeckoExtension`, and per-site
+  shields work through them. New `Core::cosmetic_matcher` (also on
+  `BrowserCore`): Gecko gets element hiding from the core, so
+  `page_cosmetics` answers for Gecko as well as per-request engines. New
+  re-exports in `pb-shields`: `MAX_GECKO_RULES`, `MAX_GECKO_REGEX_RULES`,
+  `Matcher::cosmetics_only` and `SharedMatcher::clear`.
 - Bookmark folders and bookmark files (ADR 0018). New re-exports
   `BookmarkFolder`, `FolderId`, `ImportSummary`, `MAX_FOLDERS`,
   `MAX_FOLDER_DEPTH` and `MAX_IMPORT_BYTES`. New `DataStore` methods:
