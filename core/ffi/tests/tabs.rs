@@ -227,11 +227,11 @@ fn a_shell_can_close_duplicate_tabs() {
     open(&core, "https://a.example/", false);
     open(&core, "https://b.example/", false);
     open(&core, "https://a.example/", false);
-    let dups = core.duplicate_tabs();
+    let dups = core.duplicate_tabs(false);
     assert_eq!(dups.len(), 1);
     let snap = core
         .dispatch(BrowserCommand::CloseTabs { tabs: dups })
         .unwrap();
     assert_eq!(snap.tabs.len(), 2);
-    assert!(core.duplicate_tabs().is_empty());
+    assert!(core.duplicate_tabs(false).is_empty());
 }

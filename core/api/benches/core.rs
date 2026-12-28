@@ -132,7 +132,7 @@ fn bench(c: &mut Criterion) {
     c.bench_function("duplicate_tabs_100_tabs", |b| {
         // "Close duplicate tabs" scans every tab once.
         let snap = core.snapshot();
-        b.iter(|| black_box(snap.duplicate_tabs()));
+        b.iter(|| black_box(snap.duplicate_tabs(false)));
     });
     c.bench_function("url_changed_zoomed_site_100_tabs", |b| {
         // A tab moving between a zoomed site and an unzoomed one: the core
