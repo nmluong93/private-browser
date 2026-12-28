@@ -248,3 +248,24 @@ fn lists_of_an_unknown_category_are_skipped_not_rejected() {
     let v = verify_bundle(&sign(&k, &body), &trusted(&[&k]), None).unwrap();
     assert_eq!(v.lists.len(), 1);
 }
+
+#[test]
+fn resources_travel_in_their_own_category_and_are_never_compiled_as_rules() {
+    let k = key(1);
+    let resources = r#"[{"name":"noop.js","kind":"template","content":"ZnVuY3Rpb24gbm9vcCgpIHt9"}]"#;
+    let body = bundle_body(
+        3,
+        &[
+            (ListCategory::AdsAndTrackers, "||ads.example^\n"),
+            (ListCategory::Resources, resources),
+        ],
+    )
+    .unwrap();
+    let mut bytes = body.clone();
+    bytes.extend_from_slice(&k.sign(&bundle_signing_message(&body)).to_bytes());
+    let verified = verify_bundle(&bytes, &trusted(&[&k]), None).unwrap();
+    assert_eq!(verified.resources().unwrap().len(), 1);
+    let lists = verified.select(true);
+    assert_eq!(lists.len(), 1);
+    assert!(lists[0].text().contains("ads.example"));
+}

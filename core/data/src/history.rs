@@ -37,6 +37,14 @@ impl HistoryRange {
     }
 }
 
+/// Which pages a time-based delete removes.
+enum Cutoff {
+    /// Last visited in or after this stored hour (clear recent history).
+    Since(u64),
+    /// Last visited in or before this stored hour (expiry).
+    UpTo(u64),
+}
+
 impl DataStore {
     /// Forget pages last visited within `range`; bookmarks stay. Visit
     /// times are kept to the hour, so this may also remove pages from up
@@ -50,7 +58,7 @@ impl DataStore {
             return Ok(n);
         };
         let since = coarse(self.platform.now_unix_ms().saturating_sub(span));
-        self.delete_where("last_visit >= ?1", since)
+        self.delete(Cutoff::Since(since))
     }
 
     /// Forget pages whose last visit is more than `max_age_ms` ago
@@ -62,22 +70,31 @@ impl DataStore {
         // A stored hour `h` covers visits up to `h + precision`: remove it
         // only when that whole hour is past the cutoff.
         match cutoff.checked_sub(VISIT_TIME_PRECISION_MS) {
-            Some(latest) => self.delete_where("last_visit <= ?1", latest),
+            Some(latest) => self.delete(Cutoff::UpTo(latest)),
             None => Ok(0),
         }
     }
 
-    fn delete_where(&mut self, condition: &str, ms: u64) -> Result<usize, Error> {
+    fn delete(&mut self, cutoff: Cutoff) -> Result<usize, Error> {
+        let (sql, ms) = match cutoff {
+            Cutoff::Since(ms) => (
+                "DELETE FROM history WHERE last_visit >= ?1 RETURNING url_key",
+                ms,
+            ),
+            Cutoff::UpTo(ms) => (
+                "DELETE FROM history WHERE last_visit <= ?1 RETURNING url_key",
+                ms,
+            ),
+        };
         let removed: Vec<Vec<u8>> = {
-            let mut stmt = self.conn.prepare_cached(&format!(
-                "DELETE FROM history WHERE {condition} RETURNING url_key"
-            ))?;
+            let mut stmt = self.conn.prepare_cached(sql)?;
             let rows = stmt.query_map(params![now_i64(ms)], |r| r.get(0))?;
             rows.collect::<Result<_, _>>()?
         };
         self.unindex_history(&removed);
-        // Even when nothing matched: a retry after a failed scrub must
-        // still scrub what the first attempt deleted.
+        // Even when nothing matched: a retry after a failed scrub must still
+        // scrub what the first attempt deleted. With an empty log this is
+        // a cheap no-op.
         self.scrub_wal()?;
         Ok(removed.len())
     }

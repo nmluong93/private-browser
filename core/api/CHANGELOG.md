@@ -86,3 +86,7 @@ version bump and a migration note here.
   `HistoryRange` for `DataStore::clear_history_range`; `DataStore` also
   gains `expire_history`. Stored visit and bookmark times are rounded to
   the hour (database schema 2, upgraded in place).
+- Scriptlets (ADR 0012): `Core::page_script(top_url, frame_url)`; bundles may carry
+  `ListCategory::Resources` (new variant: breaking for exhaustive
+  matches, pre-1.0). `ShieldsError::ResourcesMalformed`. `pb-shields` adds
+  `PageScripts`, `Resources` and their limits.

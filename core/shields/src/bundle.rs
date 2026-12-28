@@ -19,7 +19,7 @@ use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 
-use crate::{Error, FilterList, MAX_LIST_BYTES, MAX_LISTS};
+use crate::{Error, FilterList, MAX_LIST_BYTES, MAX_LISTS, Resources};
 
 /// Largest bundle accepted, in bytes. Checked before anything else, so a
 /// hostile server cannot make the browser hash or hold more.
@@ -73,6 +73,10 @@ pub enum ListCategory {
     AdsAndTrackers,
     /// Cookie-consent pop-ups; used while `hide_cookie_banners` is on.
     CookieBanners,
+    /// Not rules: the scriptlet resources (JSON) that `+js(...)` rules in
+    /// the other lists run ([`Resources`], ADR 0012). Apps from before this
+    /// category skip it.
+    Resources,
 }
 
 impl ListCategory {
@@ -80,6 +84,7 @@ impl ListCategory {
         match b {
             0 => Some(Self::AdsAndTrackers),
             1 => Some(Self::CookieBanners),
+            2 => Some(Self::Resources),
             _ => None,
         }
     }
@@ -88,6 +93,7 @@ impl ListCategory {
         match self {
             Self::AdsAndTrackers => 0,
             Self::CookieBanners => 1,
+            Self::Resources => 2,
         }
     }
 }
@@ -103,13 +109,33 @@ pub struct VerifiedBundle {
 
 impl VerifiedBundle {
     /// The lists to compile: every ads-and-trackers list, plus cookie-banner
-    /// lists when `cookie_banners` is on.
+    /// lists when `cookie_banners` is on. Resources are not rules and are
+    /// never included; take them first with
+    /// [`resources`](Self::resources).
     pub fn select(self, cookie_banners: bool) -> Vec<FilterList> {
         self.lists
             .into_iter()
-            .filter(|(c, _)| cookie_banners || *c != ListCategory::CookieBanners)
+            .filter(|(c, _)| match c {
+                ListCategory::AdsAndTrackers => true,
+                ListCategory::CookieBanners => cookie_banners,
+                ListCategory::Resources => false,
+            })
             .map(|(_, l)| l)
             .collect()
+    }
+
+    /// The scriptlet resources in the bundle, checked. Empty when it has
+    /// none, so `+js(...)` rules inject nothing.
+    pub fn resources(&self) -> Result<Resources, Error> {
+        let mut all = Resources::default();
+        for (_, list) in self
+            .lists
+            .iter()
+            .filter(|(c, _)| *c == ListCategory::Resources)
+        {
+            all.append(Resources::parse(list.text())?)?;
+        }
+        Ok(all)
     }
 }
 

@@ -111,3 +111,33 @@ fn a_shell_gets_hiding_css_for_a_page_and_its_elements() {
     let css = matcher.generic_cosmetics(page, vec!["ad-banner".into()], vec![]);
     assert_eq!(css, ".ad-banner{display:none!important}\n");
 }
+
+#[test]
+fn a_shell_gets_the_scriptlet_script_for_a_page() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let resources = r#"[{"name":"set-constant.js","kind":"template","content":"ZnVuY3Rpb24gc2V0Q29uc3RhbnQobmFtZSwgdmFsdWUpIHsgd2luZG93W25hbWVdID0gdmFsdWU7IH0="}]"#;
+    let mut bundle = bundle_body(
+        1,
+        &[
+            (
+                ListCategory::AdsAndTrackers,
+                "news.example##+js(set-constant, adsOn, no)\n",
+            ),
+            (ListCategory::Resources, resources),
+        ],
+    )
+    .unwrap();
+    bundle.extend_from_slice(&key.sign(&bundle_signing_message(&bundle)).to_bytes());
+    let core = core();
+    let news = || "https://news.example/".to_owned();
+    assert!(core.page_script(news(), news()).is_empty());
+    core.install_rules(core.compile_bundle(bundle, trusted).unwrap())
+        .unwrap();
+    assert!(
+        core.page_script(news(), news())
+            .contains(r#"setConstant("adsOn", "no")"#)
+    );
+    let other = || "https://other.example/".to_owned();
+    assert!(core.page_script(other(), other()).is_empty());
+}
