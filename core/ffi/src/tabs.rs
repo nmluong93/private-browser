@@ -73,6 +73,16 @@ impl BrowserCore {
         ids(self.lock().recent_tabs(private, limit))
     }
 
+    /// Close normal tabs left unused longer than the policy's
+    /// `close_inactive_tabs` allows, as one undoable batch; never pinned,
+    /// private or active tabs. Call after `on_launch` and after
+    /// `set_stats_day` when returning to the foreground. Returns how many
+    /// closed; redraw from `snapshot` when it is not zero.
+    pub fn close_inactive_tabs(&self) -> Result<u32, crate::BrowserError> {
+        let (_, n) = self.lock().close_inactive_tabs()?;
+        Ok(to_u32(n))
+    }
+
     /// Open tabs whose title or address contains `query`, ignoring case,
     /// in display order, at most `limit`. For the tab switcher's search
     /// and "switch to tab" rows in the address bar. Pass `private` as the

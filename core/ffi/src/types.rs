@@ -4,8 +4,8 @@
 
 use pb_api as api;
 
-use crate::{HistoryRetentionKind, TabRetentionKind};
 use crate::load_errors::LoadErrorKind;
+use crate::{HistoryRetentionKind, TabRetentionKind};
 
 /// What the engine can do, reported once by the engine adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]

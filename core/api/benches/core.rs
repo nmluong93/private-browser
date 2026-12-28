@@ -26,6 +26,8 @@ fn core_with_tabs() -> Core {
         RuleFormat::WebKitContentRules,
     ]));
     let mut core = Core::new(engine, target, PrivacyPolicy::default()).unwrap();
+    // A known day, so tab-use tracking (ADR 0024) runs as in the app.
+    core.set_stats_day(20_000);
     for i in 0..TABS {
         core.dispatch(Command::OpenTab {
             url: Some(format!(

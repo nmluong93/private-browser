@@ -34,3 +34,4 @@ privacy default.
 | [0021](0021-live-tab-budget.md) | Live-tab budget, recent tabs and tab search | Accepted |
 | [0022](0022-address-bar-rows.md) | Address bar rows and inline completion | Accepted |
 | [0023](0023-protection-summary.md) | Protection summary counts | Accepted |
+| [0024](0024-close-inactive-tabs.md) | Closing inactive tabs | Accepted |

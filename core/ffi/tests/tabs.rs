@@ -103,3 +103,28 @@ fn a_shell_gets_merged_address_bar_rows_and_a_completion() {
     assert_eq!(info.completion.as_deref(), Some("github.com/"));
     assert_eq!(format!("{info:?}"), "AddressBarInfo");
 }
+
+#[test]
+fn a_shell_can_close_selected_tabs_and_inactive_tabs() {
+    let (_, core) = new_core();
+    core.set_stats_day(100);
+    let a = open(&core, "https://a.example/", false);
+    let b = open(&core, "https://b.example/", false);
+    let c = open(&core, "https://c.example/", false);
+    let snap = core
+        .dispatch(BrowserCommand::CloseTabs { tabs: vec![a, b] })
+        .unwrap();
+    assert_eq!(snap.tabs.len(), 1);
+    open(&core, "https://d.example/", false);
+    open(&core, "https://e.example/", false);
+    let mut policy = default_policy();
+    assert_eq!(policy.close_inactive_tabs, pb_ffi::TabRetentionKind::Never);
+    policy.close_inactive_tabs = pb_ffi::TabRetentionKind::OneDay;
+    core.set_policy(policy).unwrap();
+    core.set_stats_day(100);
+    core.dispatch(BrowserCommand::ActivateTab { tab: c })
+        .unwrap();
+    core.set_stats_day(102);
+    assert_eq!(core.close_inactive_tabs().unwrap(), 2);
+    assert_eq!(core.snapshot().tabs.len(), 1);
+}

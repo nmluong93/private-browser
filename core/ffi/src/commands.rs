@@ -83,6 +83,12 @@ pub enum BrowserCommand {
         /// Tab.
         tab: u64,
     },
+    /// Close these tabs (a multi-selection), undone in one step by
+    /// `ReopenClosedTab`. At most `MAX_TABS` ids are read.
+    CloseTabs {
+        /// Tabs.
+        tabs: Vec<u64>,
+    },
     /// Close every private tab.
     CloseAllPrivateTabs,
     /// Erase everything: website data, every tab, closed tabs. The shell
@@ -122,6 +128,9 @@ impl From<BrowserCommand> for api::Command {
             BrowserCommand::DuplicateTab { tab } => Self::DuplicateTab(T(tab)),
             BrowserCommand::CloseOtherTabs { tab } => Self::CloseOtherTabs(T(tab)),
             BrowserCommand::CloseTabsToRight { tab } => Self::CloseTabsToRight(T(tab)),
+            BrowserCommand::CloseTabs { tabs } => {
+                Self::CloseTabs(tabs.into_iter().take(api::MAX_TABS).map(T).collect())
+            }
             BrowserCommand::CloseAllPrivateTabs => Self::CloseAllPrivateTabs,
             BrowserCommand::Burn => Self::Burn,
             BrowserCommand::DiscardTab { tab } => Self::DiscardTab(T(tab)),
