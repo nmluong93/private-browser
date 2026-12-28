@@ -49,6 +49,10 @@ context = "every navigation from the UI thread"
 budget_ns = 100                    # measured 24 ns
 context = "every UI redraw"
 
+[benchmarks.engine_event_blocked_100_tabs]
+budget_ns = 200                    # measured 64 ns, including the protection-summary count
+context = "every blocked request a page makes (ADR 0023)"
+
 [benchmarks.engine_event_progress_100_tabs]
 budget_ns = 150                    # measured 42 ns
 context = "many times per page load"

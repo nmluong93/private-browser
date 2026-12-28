@@ -21,6 +21,7 @@ mod report;
 mod session;
 mod settings;
 mod shields;
+mod stats;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
@@ -60,3 +61,4 @@ pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VER
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
+pub use stats::{MAX_STATS_BYTES, ProtectionStats, STATS_DAYS};

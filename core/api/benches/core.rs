@@ -96,6 +96,12 @@ fn bench(c: &mut Criterion) {
         let snap = core.snapshot();
         b.iter(|| black_box(snap.find_tabs(black_box("ÉTUDE"), None, 8)));
     });
+    c.bench_function("engine_event_blocked_100_tabs", |b| {
+        // Each blocked request also counts towards the protection summary.
+        b.iter(|| {
+            black_box(core.handle_engine_event(EngineEvent::RequestsBlocked { tab, count: 1 }))
+        });
+    });
     c.bench_function("engine_event_progress_100_tabs", |b| {
         let mut percent = 0u8;
         b.iter(|| {

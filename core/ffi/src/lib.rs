@@ -22,6 +22,7 @@ mod permissions;
 mod protection;
 mod requests;
 mod sealed;
+mod stats;
 mod tabs;
 mod types;
 
@@ -44,6 +45,7 @@ pub use permissions::{
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use requests::RequestDecision;
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
+pub use stats::ProtectionStatsInfo;
 pub use types::{
     AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
     EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
