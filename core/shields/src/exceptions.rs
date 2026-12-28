@@ -34,8 +34,11 @@ impl SiteExceptions {
         Ok(set)
     }
 
-    /// Add a site. Returns whether it was new.
+    /// Add a site. Returns whether it was new. A leading `www.` is dropped:
+    /// `www.example.com` and `example.com` are the same site, as in
+    /// [`covers_host`](Self::covers_host).
     pub fn insert(&mut self, host: &str) -> Result<bool, Error> {
+        let host = site_of(host);
         if !is_valid_host(host) {
             return Err(Error::InvalidHost);
         }
@@ -53,6 +56,7 @@ impl SiteExceptions {
 
     /// Remove a site. Returns whether it was present.
     pub fn remove(&mut self, host: &str) -> bool {
+        let host = site_of(host);
         match self.hosts.binary_search_by(|h| h.as_str().cmp(host)) {
             Ok(i) => {
                 self.hosts.remove(i);
@@ -64,6 +68,7 @@ impl SiteExceptions {
 
     /// Whether exactly this site has an exception.
     pub fn contains(&self, host: &str) -> bool {
+        let host = site_of(host);
         self.hosts
             .binary_search_by(|h| h.as_str().cmp(host))
             .is_ok()
@@ -91,7 +96,7 @@ impl SiteExceptions {
     }
 
     fn covers_lowercase_host(&self, host: &str) -> bool {
-        let mut host = host.strip_prefix("www.").unwrap_or(host);
+        let mut host = site_of(host);
         loop {
             if self.contains(host) {
                 return true;
@@ -160,8 +165,13 @@ fn host_of(url: &str) -> Option<&str> {
     let host = authority.split_once(':').map_or(authority, |(h, _)| h);
     // `example.com.` is the same site as `example.com`.
     let host = host.strip_suffix('.').unwrap_or(host);
-    let host = host.strip_prefix("www.").unwrap_or(host);
+    let host = site_of(host);
     (!host.is_empty()).then_some(host)
+}
+
+/// The site a host belongs to for exceptions: without a leading `www.`.
+fn site_of(host: &str) -> &str {
+    host.strip_prefix("www.").unwrap_or(host)
 }
 
 #[cfg(test)]
@@ -232,6 +242,19 @@ mod tests {
                 limit: MAX_SITE_EXCEPTIONS
             })
         );
+    }
+
+    #[test]
+    fn regression_exception_for_www_host_applies_to_that_host() {
+        let mut s = set(&["www.example.com"]);
+        assert!(s.covers_url("https://www.example.com/"));
+        assert!(s.covers_url("https://example.com/"));
+        assert!(s.contains("www.example.com"));
+        assert_eq!(s.hosts(), ["example.com"]);
+        // Same site: adding the bare domain is not new, and either removes it.
+        assert!(!s.insert("example.com").unwrap());
+        assert!(s.remove("www.example.com"));
+        assert!(!s.covers_url("https://www.example.com/"));
     }
 
     #[test]
