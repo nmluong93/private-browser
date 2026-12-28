@@ -4,6 +4,7 @@ use pb_ports::TabId;
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
 use closed::ClosedTab;
+pub use search::MAX_TAB_QUERY_BYTES;
 
 /// Most tabs open at once. Opening or restoring past this fails.
 pub const MAX_TABS: usize = 500;
@@ -346,5 +347,6 @@ impl BrowserState {
 
 mod arrange;
 mod closed;
+mod search;
 #[cfg(test)]
 mod tests;

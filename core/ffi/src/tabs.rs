@@ -1,0 +1,49 @@
+#![forbid(unsafe_code)]
+//! Tab memory budget, recent-first order and tab search (ADR 0021).
+
+use pb_api::TabId;
+
+use crate::BrowserCore;
+
+fn to_u32(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn ids(tabs: Vec<TabId>) -> Vec<u64> {
+    tabs.into_iter().map(|t| t.0).collect()
+}
+
+#[uniffi::export]
+impl BrowserCore {
+    /// Keep at most `limit` normal tabs with a live page, the active one
+    /// included; `0` turns the budget off. Older background tabs sleep
+    /// (`discarded`) and reload when used. Private tabs are not counted.
+    /// Lower it on devices with little memory. Returns how many tabs went
+    /// to sleep now.
+    pub fn set_live_tab_limit(&self, limit: u32) -> u32 {
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        to_u32(self.lock().set_live_tab_limit(limit))
+    }
+
+    /// The live-tab budget; `0` means none.
+    pub fn live_tab_limit(&self) -> u32 {
+        to_u32(self.lock().live_tab_limit())
+    }
+
+    /// Open tabs, most recently used first, at most `limit`: for "switch
+    /// to the previous tab" and a recent-first tab switcher.
+    pub fn recent_tabs(&self, limit: u32) -> Vec<u64> {
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        ids(self.lock().recent_tabs(limit))
+    }
+
+    /// Open tabs whose title or address contains `query`, ignoring case,
+    /// in display order, at most `limit`. For the tab switcher's search
+    /// and "switch to tab" rows in the address bar. Pass `private` as the
+    /// current window's mode so private and normal tabs never mix; `None`
+    /// searches both. Safe per keystroke.
+    pub fn find_tabs(&self, query: String, private: Option<bool>, limit: u32) -> Vec<u64> {
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        ids(self.lock().snapshot().find_tabs(&query, private, limit))
+    }
+}

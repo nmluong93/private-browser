@@ -212,6 +212,8 @@ fn perform(b: &mut Browser, a: &Action) -> Option<Result<(), Error>> {
     Some(b.core.dispatch(cmd).map(drop))
 }
 
+const LIVE_TABS: usize = 3;
+
 /// State and engine must agree after every action.
 fn check_invariants(b: &Browser) -> Result<(), TestCaseError> {
     let snap = b.core.snapshot();
@@ -277,12 +279,17 @@ proptest! {
         actions in prop::collection::vec(action(), 1..40),
     ) {
         let mut b = Browser::with_filters(kind);
+        // Small, so random sessions hit the live-tab budget (ADR 0021).
+        b.core.set_live_tab_limit(LIVE_TABS);
         for a in &actions {
             if let Some(result) = perform(&mut b, a) {
                 prop_assert!(result.is_ok(), "{:?} failed: {:?}", a, result);
             }
             b.echo_engine_events();
             check_invariants(&b)?;
+            let snap = b.core.snapshot();
+            let live = snap.tabs().iter().filter(|t| !t.discarded && !t.private).count();
+            prop_assert!(live <= LIVE_TABS, "{} live tabs over the budget", live);
             if matches!(a, Action::Burn) {
                 let snap = b.core.snapshot();
                 prop_assert!(snap.tabs().is_empty() && !snap.can_reopen_closed_tab());

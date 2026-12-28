@@ -111,6 +111,7 @@ impl Core {
                     }
                 }
                 self.state = next;
+                self.recency.clear();
                 self.history.clear();
                 self.https.clear();
                 self.permissions.clear();

@@ -22,6 +22,7 @@ mod permissions;
 mod protection;
 mod requests;
 mod sealed;
+mod tabs;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};

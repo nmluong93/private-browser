@@ -13,6 +13,7 @@ use pb_state::{BrowserState, Command, Effect};
 use crate::Error;
 use crate::https_fallback::{HttpsFallback, is_http};
 use crate::permissions::Permissions;
+use crate::recency::{DEFAULT_LIVE_TABS, Recency};
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
@@ -53,6 +54,10 @@ pub struct Core {
     pub(crate) https: HttpsFallback,
     /// Site permissions and recent "not now"s (ADR 0015).
     pub(crate) permissions: Permissions,
+    /// Tabs most recently active first (ADR 0021). Memory only.
+    pub(crate) recency: Recency,
+    /// Most live normal tabs; `0` means no budget (ADR 0021).
+    pub(crate) live_tab_limit: usize,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -91,6 +96,8 @@ impl Core {
             fingerprint: None,
             https: HttpsFallback::default(),
             permissions: Permissions::default(),
+            recency: Recency::default(),
+            live_tab_limit: DEFAULT_LIVE_TABS,
         })
     }
 
@@ -170,6 +177,8 @@ impl Core {
         let had_private = closes && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
+        // A tab became live: the budget may discard an older one after.
+        let wakes = effects.iter().any(|e| matches!(e, Effect::OpenTab { .. }));
         // Stored URLs (reopened, woken, restored tabs) are upgraded here.
         if !effects.is_empty() {
             self.upgrade_loads(&mut next, &mut effects)?;
@@ -191,11 +200,16 @@ impl Core {
             self.run_all(effects)?;
         }
         self.state = next;
+        self.recency.touch(self.state.active());
+        if wakes {
+            self.enforce_live_tab_limit();
+        }
         self.after_private_tabs_closed(had_private);
         if let Some(tab) = loads.map(|t| t.or(self.state.active())) {
             self.track_upgrade(tab, upgraded);
         }
         if closes {
+            self.recency.prune(&self.state);
             self.https.prune(&self.state);
             if !self.cleaned_links.is_empty() {
                 let state = &self.state;
@@ -228,6 +242,7 @@ impl Core {
             let _ = self.run(effect);
         }
         self.state = next;
+        self.recency.clear();
         self.history = VecDeque::new();
         self.https.clear();
         self.permissions.clear();
@@ -255,9 +270,9 @@ impl Core {
     /// the next [`on_launch`](Self::on_launch) burns again. Store calls
     /// (`record`, `clear_history`, `forget_site`) all run on one serial
     /// queue, so a batch of visits taken before the burn cannot be written
-    /// after it. Bookmarks and
-    /// settings are kept, except remembered site permissions, which name
-    /// visited sites (hence saving the settings again).
+    /// after it. Bookmarks and settings are kept, except remembered site
+    /// permissions, which name visited sites (hence saving the settings
+    /// again).
     pub fn burn(&mut self) -> Result<BrowserState, Error> {
         self.dispatch(Command::Burn)
     }
@@ -423,7 +438,7 @@ impl Core {
         Ok(())
     }
 
-    fn run(&self, effect: Effect) -> Result<(), Error> {
+    pub(crate) fn run(&self, effect: Effect) -> Result<(), Error> {
         let engine = &self.engine;
         match effect {
             Effect::ClearWebsiteData => engine.clear_website_data()?,

@@ -15,5 +15,5 @@ mod tab;
 
 pub use command::{Command, Effect, RestoredTab};
 pub use error::Error;
-pub use state::{BrowserState, MAX_CLOSED_TABS, MAX_TABS};
+pub use state::{BrowserState, MAX_CLOSED_TABS, MAX_TAB_QUERY_BYTES, MAX_TABS};
 pub use tab::{MAX_TITLE_CHARS, Tab, sanitize_title};
