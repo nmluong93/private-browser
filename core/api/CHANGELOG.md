@@ -6,6 +6,11 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Protection summary (ADR 0023). New `Core::set_stats_day`,
+  `protection_stats`, `ProtectionStats` and `STATS_DAYS`. The counts are
+  saved in the session file (new optional `"stats"` field; older
+  sessions still restore). Burn resets them. FFI: the same
+  `BrowserCore` methods and `ProtectionStatsInfo`. Additive.
 - Address bar rows and inline completion (ADR 0022). New
   `Core::address_bar_rows`, `AddressRow`, `AddressRows` and
   `MAX_TAB_ROWS`. FFI: `BrowserCore::address_bar_rows`, `AddressRowInfo`

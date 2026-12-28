@@ -35,7 +35,8 @@ impl Core {
             }
             tabs.push(entry);
         }
-        json!({ "version": 1, "active": active, "tabs": tabs })
+        // Protection counts travel with the session (ADR 0023).
+        json!({ "version": 1, "active": active, "tabs": tabs, "stats": self.stats.to_json() })
             .to_string()
             .into_bytes()
     }
@@ -44,7 +45,9 @@ impl Core {
     /// the open ones and focus the tab that was focused. Entries with an
     /// unusable URL are skipped; at most [`MAX_TABS`] tabs are kept open.
     pub fn restore_session(&mut self, bytes: &[u8]) -> Result<BrowserState, Error> {
-        let (tabs, active) = decode(bytes)?;
+        let (tabs, active, stats) = decode(bytes)?;
+        // Damaged counts are dropped, never the tabs with them.
+        let stats = stats.and_then(|v| self.stats.restored(&v));
         let room = MAX_TABS.saturating_sub(self.state.tabs().len());
         let mut kept = Vec::with_capacity(tabs.len().min(room));
         let mut focus = None;
@@ -64,14 +67,18 @@ impl Core {
             }
             kept.push(tab);
         }
-        self.dispatch(Command::RestoreTabs {
+        let snap = self.dispatch(Command::RestoreTabs {
             tabs: kept,
             active: focus,
-        })
+        })?;
+        if let Some(stats) = stats {
+            self.stats = stats;
+        }
+        Ok(snap)
     }
 }
 
-type Decoded = (Vec<Option<RestoredTab>>, Option<usize>);
+type Decoded = (Vec<Option<RestoredTab>>, Option<usize>, Option<Value>);
 
 fn decode(bytes: &[u8]) -> Result<Decoded, Error> {
     if bytes.len() > MAX_SESSION_BYTES {
@@ -111,7 +118,7 @@ fn decode(bytes: &[u8]) -> Result<Decoded, Error> {
             Ok(validate_page_url(url).map(|url| RestoredTab { url, title, pinned }))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    Ok((tabs, active))
+    Ok((tabs, active, root.get("stats").cloned()))
 }
 
 #[cfg(test)]
@@ -125,7 +132,7 @@ mod tests {
             {"url":"https://a.test/","title":" A\u202e "},
             {"url":"https://b.test/"}
         ]}"#;
-        let (tabs, active) = decode(bytes).unwrap();
+        let (tabs, active, _) = decode(bytes).unwrap();
         assert_eq!(active, Some(1));
         assert!(tabs[0].is_none());
         let a = tabs[1].as_ref().unwrap();

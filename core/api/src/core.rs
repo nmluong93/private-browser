@@ -14,6 +14,7 @@ use crate::Error;
 use crate::https_fallback::{HttpsFallback, is_http};
 use crate::permissions::Permissions;
 use crate::recency::{DEFAULT_LIVE_TABS, Recency};
+use crate::stats::Stats;
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
@@ -58,6 +59,8 @@ pub struct Core {
     pub(crate) recency: Recency,
     /// Most live normal tabs; `0` means no budget (ADR 0021).
     pub(crate) live_tab_limit: usize,
+    /// Blocked-request counts for the protection summary (ADR 0023).
+    pub(crate) stats: Stats,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -98,6 +101,7 @@ impl Core {
             permissions: Permissions::default(),
             recency: Recency::default(),
             live_tab_limit: DEFAULT_LIVE_TABS,
+            stats: Stats::default(),
         })
     }
 
@@ -257,6 +261,7 @@ impl Core {
         }
         self.state = next;
         self.recency.clear();
+        self.stats.reset();
         self.history = VecDeque::new();
         self.https.clear();
         self.permissions.clear();
@@ -349,6 +354,12 @@ impl Core {
             _ => None,
         };
         let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
+        // Blocks in normal tabs count towards the protection summary;
+        // nothing about private tabs is kept, not even a count.
+        let blocked = match &event {
+            EngineEvent::RequestsBlocked { count, .. } => Some(*count),
+            _ => None,
+        };
         let load_ended = matches!(
             event,
             EngineEvent::LoadFinished(_) | EngineEvent::LoadFailed { .. }
@@ -359,6 +370,12 @@ impl Core {
         let changed = self.state.apply_event(event, validate_page_url);
         if changed && url_changed {
             self.permissions.prune(&self.state);
+        }
+        if changed
+            && let Some(n) = blocked
+            && self.state.tab(tab).is_some_and(|t| !t.private)
+        {
+            self.stats.record(n);
         }
         if let (true, Some(new_visit)) = (changed, kind) {
             self.queue_history(tab, new_visit);

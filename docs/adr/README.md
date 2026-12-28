@@ -33,3 +33,4 @@ privacy default.
 | [0020](0020-crash-safe-burn-and-forget-site.md) | Crash-safe Burn and "Forget this site" | Accepted |
 | [0021](0021-live-tab-budget.md) | Live-tab budget, recent tabs and tab search | Accepted |
 | [0022](0022-address-bar-rows.md) | Address bar rows and inline completion | Accepted |
+| [0023](0023-protection-summary.md) | Protection summary counts | Accepted |
