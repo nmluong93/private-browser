@@ -21,3 +21,4 @@ privacy default.
 | [0008](0008-cosmetics-cookie-banners-clear-on-exit.md) | Cosmetic filtering, cookie-banner lists and clear on exit | Accepted |
 | [0009](0009-fingerprinting-and-breakage-reports.md) | Fingerprinting protection and opt-in breakage reports | Accepted |
 | [0010](0010-sealed-files-and-supply-chain.md) | Encrypted session and settings files; supply-chain checks | Accepted |
+| [0011](0011-history-retention-and-coarse-visit-times.md) | History retention, clearing recent history and coarse visit times | Accepted |

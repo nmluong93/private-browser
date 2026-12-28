@@ -58,7 +58,7 @@ traffic analysis. These are noted so no feature claims to cover them.
 | T5 | Downgrade to HTTP, or a `javascript:`/`file:` URL | HTTPS-only upgrade; only `http(s)` reaches the engine | `prepare_navigation` | Done |
 | T6 | Malicious filter list (rules that break or exfiltrate) | Signed bundles, size limits, anti-rollback floor; CSS selector filtering for per-request engines (WebKit compiles selectors itself) | `pb-shields` | Done |
 | T7 | Private tab leaves a trace | No history queue, no session entry, no exceptions or reports from private tabs; separate fingerprint key | `pb-api`, `pb-state` | Core done, shells pending |
-| T8 | Data at rest read from a backup | History and bookmark URLs and titles: XChaCha20-Poly1305 per field, blind index, key in secure store, WAL scrub. Session and settings files: sealed with a separate derived key (ADR 0010). Not yet encrypted: visit times and counts | `pb-data` | Partial |
+| T8 | Data at rest read from a backup | History and bookmark URLs and titles: XChaCha20-Poly1305 per field, blind index, key in secure store, WAL scrub. Session and settings files: sealed with a separate derived key (ADR 0010). Visit and bookmark times kept only to the hour, history expires after 90 days by default (ADR 0011). Still in clear: visit counts and the visit order. An old sealed session or settings file can be put back and will open (no rollback protection); this restores the user's own earlier data only | `pb-data` | Partial |
 | T9 | Burn leaves data behind | Clear, close, clear again; `BurnIncomplete` tells the user; the shell then clears the history store and deletes the session file | `pb-api`, shells | Core done, shells pending |
 | T10 | Sensitive data in logs or crash reports | Error types carry codes; `Debug` hides URLs, hosts, seeds, keys | All crates | Done, checked in review |
 | T11 | Malformed input crashes the core | Bounded parsing, no `unwrap` in library code, property tests | All crates | Done |
@@ -68,7 +68,7 @@ traffic analysis. These are noted so no feature claims to cover them.
 
 ## Open items
 
-- Encrypt history visit times and counts, or coarsen them (T8).
+- Encrypt history visit counts, or bucket them (T8).
 - Shell-side mitigations for T2, T3 and T7, with UI tests, when the shells
   start.
 - External security review before the open beta (roadmap #36).

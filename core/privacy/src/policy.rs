@@ -1,4 +1,4 @@
-use crate::SearchEngine;
+use crate::{HistoryRetention, SearchEngine};
 
 /// Privacy settings. [`Default`] is the shipped configuration, and every
 /// field defaults to the most private choice (privacy is the default state).
@@ -25,6 +25,10 @@ pub struct PrivacyPolicy {
     /// Off by default (ADR 0008): it trades away history and session
     /// restore, which private tabs already offer per tab.
     pub clear_on_exit: bool,
+    /// How long history keeps a page before removing it. 90 days by
+    /// default (ADR 0011): long enough for address-bar suggestions to
+    /// learn, short enough that old browsing does not pile up.
+    pub history_retention: HistoryRetention,
 }
 
 impl Default for PrivacyPolicy {
@@ -38,6 +42,7 @@ impl Default for PrivacyPolicy {
             hide_cookie_banners: true,
             block_fingerprinting: true,
             clear_on_exit: false,
+            history_retention: HistoryRetention::ThreeMonths,
         }
     }
 }
@@ -54,6 +59,15 @@ impl PrivacyPolicy {
             || (other.hide_cookie_banners && !self.hide_cookie_banners)
             || (other.block_fingerprinting && !self.block_fingerprinting)
             || (other.clear_on_exit && !self.clear_on_exit)
+            || self.history_retention > other.history_retention
+    }
+
+    /// Whether moving from `current` to `self` keeps history for less
+    /// time, so the next expiry deletes pages for good. Shells confirm
+    /// that with the user first (UX rule 6), whether the user picked it or
+    /// it came from an imported file.
+    pub fn shortens_history_retention(&self, current: &PrivacyPolicy) -> bool {
+        self.history_retention < current.history_retention
     }
 }
 
@@ -70,8 +84,28 @@ mod tests {
         assert!(p.strip_tracking_params);
         assert_eq!(p.search_engine, SearchEngine::DuckDuckGo);
         assert!(p.hide_cookie_banners);
-        // The one exception, decided in ADR 0008.
+        // The exceptions, decided in ADR 0008 and ADR 0011.
         assert!(!p.clear_on_exit);
+        assert_eq!(p.history_retention, HistoryRetention::ThreeMonths);
+    }
+
+    #[test]
+    fn keeping_history_longer_is_weaker_and_shorter_is_not() {
+        let base = PrivacyPolicy::default();
+        let longer = PrivacyPolicy {
+            history_retention: HistoryRetention::Forever,
+            ..base
+        };
+        let shorter = PrivacyPolicy {
+            history_retention: HistoryRetention::OneWeek,
+            ..base
+        };
+        assert!(longer.is_weaker_than(&base));
+        assert!(!shorter.is_weaker_than(&base));
+        assert!(base.is_weaker_than(&shorter));
+        assert!(shorter.shortens_history_retention(&base));
+        assert!(!longer.shortens_history_retention(&base));
+        assert!(!base.shortens_history_retention(&base));
     }
 
     #[test]

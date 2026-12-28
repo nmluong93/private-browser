@@ -4,7 +4,7 @@
 //! user picked, or a sync blob): size is bounded, every field is type
 //! checked, and a missing field takes its most private default.
 
-use pb_privacy::{PrivacyPolicy, SearchEngine};
+use pb_privacy::{HistoryRetention, PrivacyPolicy, SearchEngine};
 use pb_shields::SiteExceptions;
 use serde_json::{Map, Value, json};
 
@@ -38,6 +38,7 @@ impl Settings {
                 "hide_cookie_banners": p.hide_cookie_banners,
                 "block_fingerprinting": p.block_fingerprinting,
                 "clear_on_exit": p.clear_on_exit,
+                "history_retention": p.history_retention.id(),
             },
             "shields_off_sites": self.site_exceptions.hosts(),
         });
@@ -86,6 +87,13 @@ impl Settings {
                         Some(v) => v
                             .as_str()
                             .and_then(SearchEngine::from_id)
+                            .ok_or(DataError::Malformed)?,
+                    },
+                    history_retention: match p.get("history_retention") {
+                        None => defaults.history_retention,
+                        Some(v) => v
+                            .as_str()
+                            .and_then(HistoryRetention::from_id)
                             .ok_or(DataError::Malformed)?,
                     },
                 }
@@ -145,7 +153,9 @@ impl Core {
     /// Imported data may turn privacy protections off. Shells decode it
     /// with [`Settings::from_bytes`] first and, when
     /// [`PrivacyPolicy::is_weaker_than`] the current policy, ask the user
-    /// before importing (privacy rule 3: weakening needs opt-in).
+    /// before importing (privacy rule 3: weakening needs opt-in). When
+    /// [`PrivacyPolicy::shortens_history_retention`] is true, they confirm
+    /// too: the next expiry deletes history for good.
     pub fn import_settings(&mut self, bytes: &[u8]) -> Result<Settings, Error> {
         let settings = Settings::from_bytes(bytes)?;
         let old_exceptions = self.exceptions.clone();
@@ -192,6 +202,29 @@ mod tests {
         let old = br#"{"version":1,"privacy":{"https_only":true}}"#;
         let p = Settings::from_bytes(old).unwrap().policy;
         assert!(p.hide_cookie_banners && p.block_fingerprinting && !p.clear_on_exit);
+    }
+
+    #[test]
+    fn history_retention_round_trips_and_defaults_for_older_files() {
+        for r in HistoryRetention::ALL {
+            let mut s = sample();
+            s.policy.history_retention = r;
+            assert_eq!(Settings::from_bytes(&s.to_bytes()).unwrap(), s);
+        }
+        let old = br#"{"version":1,"privacy":{}}"#;
+        assert_eq!(
+            Settings::from_bytes(old).unwrap().policy.history_retention,
+            HistoryRetention::ThreeMonths
+        );
+        for bad in [
+            &br#"{"version":1,"privacy":{"history_retention":"10y"}}"#[..],
+            br#"{"version":1,"privacy":{"history_retention":30}}"#,
+        ] {
+            assert_eq!(
+                Settings::from_bytes(bad),
+                Err(Error::Data(DataError::Malformed))
+            );
+        }
     }
 
     #[test]

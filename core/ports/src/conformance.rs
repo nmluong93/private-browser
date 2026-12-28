@@ -40,6 +40,16 @@ pub fn platform(platform: &dyn PlatformPort) {
         .expect("fill_random must succeed");
     assert_ne!(a, [0u8; 32], "random bytes must not be all zero");
     assert_ne!(a, b, "two random draws must differ");
+    // Nonces are drawn 24 bytes at a time; a generator that cycles or
+    // repeats would reuse them (XChaCha20-Poly1305 then leaks plaintext).
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..64 {
+        let mut nonce = [0u8; 24];
+        platform
+            .fill_random(&mut nonce)
+            .expect("fill_random must succeed");
+        assert!(seen.insert(nonce), "random draws must never repeat");
+    }
     let mut odd = [0u8; 13];
     platform
         .fill_random(&mut odd)

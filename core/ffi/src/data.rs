@@ -305,7 +305,7 @@ impl BrowserData {
 }
 
 impl BrowserData {
-    fn call<T>(
+    pub(crate) fn call<T>(
         &self,
         f: impl FnOnce(&mut DataStore) -> Result<T, api::StoreError>,
     ) -> Result<T, BrowserError> {

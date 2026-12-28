@@ -12,6 +12,7 @@ mod adapters;
 mod browser;
 mod data;
 mod error;
+mod history;
 mod lifecycle;
 mod protection;
 mod sealed;
@@ -24,6 +25,7 @@ pub use data::{
     SecureStoreAdapter, SuggestionInfo,
 };
 pub use error::{AdapterError, BrowserError};
+pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
