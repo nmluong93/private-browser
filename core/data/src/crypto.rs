@@ -35,21 +35,7 @@ impl Keys {
         store: &dyn SecureStore,
         platform: &dyn PlatformPort,
     ) -> Result<Self, Error> {
-        let master = match store.get(KEY_NAME)? {
-            Some(bytes) => {
-                let bytes = Zeroizing::new(bytes);
-                let master: [u8; KEY_LEN] =
-                    bytes.as_slice().try_into().map_err(|_| Error::InvalidKey)?;
-                Zeroizing::new(master)
-            }
-            None => {
-                let mut fresh = Zeroizing::new([0u8; KEY_LEN]);
-                platform.fill_random(fresh.as_mut())?;
-                store.put(KEY_NAME, fresh.as_ref())?;
-                fresh
-            }
-        };
-        Self::derive(&master)
+        Self::derive(&*load_or_create_master(store, platform)?)
     }
 
     fn derive(master: &[u8; KEY_LEN]) -> Result<Self, Error> {
@@ -118,6 +104,35 @@ impl Keys {
     pub(crate) fn open_string(&self, blob: &[u8], context: &[u8]) -> Result<String, Error> {
         String::from_utf8(self.open(blob, context)?).map_err(|_| Error::Corrupt)
     }
+}
+
+/// The master key from the secure store, created on first use.
+pub(crate) fn load_or_create_master(
+    store: &dyn SecureStore,
+    platform: &dyn PlatformPort,
+) -> Result<Zeroizing<[u8; KEY_LEN]>, Error> {
+    Ok(match store.get(KEY_NAME)? {
+        Some(bytes) => {
+            let bytes = Zeroizing::new(bytes);
+            let master: [u8; KEY_LEN] =
+                bytes.as_slice().try_into().map_err(|_| Error::InvalidKey)?;
+            Zeroizing::new(master)
+        }
+        None => {
+            let mut fresh = Zeroizing::new([0u8; KEY_LEN]);
+            platform.fill_random(fresh.as_mut())?;
+            store.put(KEY_NAME, fresh.as_ref())?;
+            fresh
+        }
+    })
+}
+
+/// A key derived from the master key for one purpose (`label`).
+pub(crate) fn derive_key(
+    master: &[u8; KEY_LEN],
+    label: &[u8],
+) -> Result<Zeroizing<[u8; KEY_LEN]>, Error> {
+    Ok(Zeroizing::new(derive(master, label)?))
 }
 
 fn mac(key: &[u8]) -> Result<HmacSha256, Error> {

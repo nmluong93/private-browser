@@ -166,13 +166,13 @@ fn parse_body(body: &[u8], installed: Option<u64>) -> Result<VerifiedBundle, Err
         return Err(Error::BundleMalformed);
     }
     let version = u64::from_be_bytes(r.array()?);
-    if let Some(installed) = installed {
-        if version <= installed {
-            return Err(Error::StaleBundle {
-                offered: version,
-                installed,
-            });
-        }
+    if let Some(installed) = installed
+        && version <= installed
+    {
+        return Err(Error::StaleBundle {
+            offered: version,
+            installed,
+        });
     }
     let count = usize::from(u16::from_be_bytes(r.array()?));
     if count > MAX_LISTS {

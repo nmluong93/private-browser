@@ -38,7 +38,7 @@ pub trait PlatformAdapter: Send + Sync {
     fn random_bytes(&self, len: u32) -> Result<Vec<u8>, AdapterError>;
 }
 
-struct SecureStoreBridge(Arc<dyn SecureStoreAdapter>);
+pub(crate) struct SecureStoreBridge(pub(crate) Arc<dyn SecureStoreAdapter>);
 
 impl SecureStore for SecureStoreBridge {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, PortError> {

@@ -231,6 +231,7 @@ cargo test -p pb-privacy                                 # one crate
 cargo nextest run --workspace --all-features             # all tests in parallel (what CI runs)
 cargo bench -p pb-shields                                # hot-path benchmarks
 python3 ../scripts/check_architecture.py               # crate dependency graph
+cargo deny check                                         # advisories, licenses, sources
 ```
 
 Test kinds: unit tests next to the code; integration tests in `tests/`;

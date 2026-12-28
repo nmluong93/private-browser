@@ -156,10 +156,10 @@ pub fn interpret_input(input: &str, policy: &PrivacyPolicy) -> Result<AddressInp
         }
         // Other `word:` prefixes ("note: buy milk", "host:8080") fall through.
     }
-    if looks_like_host(text) {
-        if let Ok(url) = prepare_navigation(&format!("https://{text}"), policy) {
-            return Ok(AddressInput::Url(url));
-        }
+    if looks_like_host(text)
+        && let Ok(url) = prepare_navigation(&format!("https://{text}"), policy)
+    {
+        return Ok(AddressInput::Url(url));
     }
     Ok(AddressInput::Search(policy.search_engine.search_url(text)))
 }

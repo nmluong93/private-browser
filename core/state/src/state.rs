@@ -119,14 +119,14 @@ impl BrowserState {
     fn close_tab(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
         let tab = Arc::make_mut(&mut self.tabs).remove(i);
-        if !tab.private {
-            if let Some(url) = tab.url.clone() {
-                self.remember_closed(ClosedTab {
-                    url,
-                    title: tab.title.clone(),
-                    index: i,
-                });
-            }
+        if !tab.private
+            && let Some(url) = tab.url.clone()
+        {
+            self.remember_closed(ClosedTab {
+                url,
+                title: tab.title.clone(),
+                index: i,
+            });
         }
         if self.active == Some(id) {
             // Focus the tab that slid into this position, else the new last tab.

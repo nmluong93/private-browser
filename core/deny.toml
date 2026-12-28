@@ -1,0 +1,61 @@
+# Supply-chain checks for the core (CLAUDE.md, security rule 9;
+# docs/threat-model.md, T13). Run: `cargo deny check` from core/.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory, unmaintained or yanked crate fails unless listed
+# here with a reason.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # AVX-512 backend bug. We build on stable without
+    # `curve25519_dalek_backend="unstable_avx512"`, so 4.1.4 uses the
+    # serial/AVX2 backends, which are not affected. Drop when ed25519-dalek
+    # moves to curve25519-dalek 5.0.1+.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not compiled in (stable toolchain, no cfg)" },
+    # basic-toml is unmaintained. It is only used by UniFFI's binding
+    # generator at build time (askama templates), never shipped in the app.
+    { id = "RUSTSEC-2026-0374", reason = "build-time only, via uniffi_bindgen; not in shipped code" },
+]
+
+[licenses]
+# Permissive licenses and MPL-2.0 (adblock-rust, UniFFI); no copyleft that
+# would bind the shells.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# Our own crates are not published and carry the repository license.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Path dependencies between our own unpublished crates are not wildcards.
+allow-wildcard-paths = true
+# No async runtime, HTTP client or telemetry in the core (CLAUDE.md,
+# performance rule 8 and security rule 1).
+deny = [
+    { crate = "tokio", reason = "no async runtime in the core" },
+    { crate = "async-std", reason = "no async runtime in the core" },
+    { crate = "reqwest", reason = "the core makes no network requests" },
+    { crate = "hyper", reason = "the core makes no network requests" },
+    { crate = "ureq", reason = "the core makes no network requests" },
+    { crate = "sentry", reason = "no crash reporting or telemetry" },
+    { crate = "openssl", reason = "vetted Rust crypto only (ADR 0006)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
