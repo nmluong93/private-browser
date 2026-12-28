@@ -15,6 +15,30 @@ pub struct EnginePrivacy {
     pub https_only: bool,
 }
 
+/// Why a page load failed: a code only, never the URL or the engine's own
+/// message (which can contain the host). Adapters map their engine's
+/// errors to the closest code and use [`LoadError::Other`] for the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LoadError {
+    /// The device has no network connection.
+    Offline,
+    /// The host name does not resolve.
+    HostNotFound,
+    /// The server refused or dropped the connection.
+    ConnectionFailed,
+    /// The server did not answer in time.
+    TimedOut,
+    /// The secure connection failed (bad or untrusted certificate, failed
+    /// TLS handshake). The browser never offers to ignore this.
+    InsecureConnection,
+    /// The site has no working HTTPS. Engines that know it (an HTTPS-only
+    /// mode) may report it directly; otherwise the core concludes it when
+    /// a page it upgraded from `http` fails to connect securely (ADR 0013).
+    HttpsUnavailable,
+    /// Any other failure.
+    Other,
+}
+
 /// Something that happened inside the engine, reported by the shell to the
 /// core (`Core::handle_engine_event`).
 ///
@@ -31,8 +55,16 @@ pub enum EngineEvent {
         /// Percent loaded; values over 100 are clamped.
         percent: u8,
     },
-    /// The page finished loading (or failed and stopped).
+    /// The page finished loading. A failed load reports
+    /// [`EngineEvent::LoadFailed`] instead; a stopped load reports this.
     LoadFinished(TabId),
+    /// The main page failed to load; the tab stops loading.
+    LoadFailed {
+        /// Tab.
+        tab: TabId,
+        /// Why, as a code.
+        error: LoadError,
+    },
     /// The tab's URL changed (redirect, history navigation, in-page link).
     UrlChanged {
         /// Tab.
@@ -73,6 +105,7 @@ impl std::fmt::Debug for EngineEvent {
             Self::LoadStarted(t) => write!(f, "LoadStarted({})", t.0),
             Self::Progress { tab, percent } => write!(f, "Progress({}, {percent})", tab.0),
             Self::LoadFinished(t) => write!(f, "LoadFinished({})", t.0),
+            Self::LoadFailed { tab, error } => write!(f, "LoadFailed({}, {error:?})", tab.0),
             Self::UrlChanged { tab, .. } => write!(f, "UrlChanged({})", tab.0),
             Self::TitleChanged { tab, .. } => write!(f, "TitleChanged({})", tab.0),
             Self::HistoryChanged {
@@ -97,6 +130,7 @@ impl EngineEvent {
         match self {
             Self::LoadStarted(t) | Self::LoadFinished(t) => *t,
             Self::Progress { tab, .. }
+            | Self::LoadFailed { tab, .. }
             | Self::UrlChanged { tab, .. }
             | Self::TitleChanged { tab, .. }
             | Self::HistoryChanged { tab, .. }
@@ -122,6 +156,11 @@ impl EngineEvent {
 ///   persistent data store, for all sites; open tabs stay open. It returns
 ///   `Ok(())` when there is nothing to delete.
 /// - URLs passed in have already been cleaned by the core; adapters must not log them.
+/// - `load_url` loads the main page exactly as given, plain `http` included:
+///   the core upgrades to HTTPS itself and only passes `http` once the user
+///   chose it for that site (ADR 0013).
+/// - A main-page load that fails is reported as [`EngineEvent::LoadFailed`]
+///   with a [`LoadError`] code, never with the engine's message.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
@@ -171,12 +210,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_load_prints_only_its_code() {
+        let e = EngineEvent::LoadFailed {
+            tab: TabId(4),
+            error: LoadError::HostNotFound,
+        };
+        assert_eq!(format!("{e:?}"), "LoadFailed(4, HostNotFound)");
+    }
+
+    #[test]
     fn every_event_names_its_tab() {
         let tab = TabId(9);
         let events = [
             EngineEvent::LoadStarted(tab),
             EngineEvent::Progress { tab, percent: 5 },
             EngineEvent::LoadFinished(tab),
+            EngineEvent::LoadFailed {
+                tab,
+                error: LoadError::Offline,
+            },
             EngineEvent::UrlChanged {
                 tab,
                 url: String::new(),

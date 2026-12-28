@@ -90,3 +90,10 @@ version bump and a migration note here.
   `ListCategory::Resources` (new variant: breaking for exhaustive
   matches, pre-1.0). `ShieldsError::ResourcesMalformed`. `pb-shields` adds
   `PageScripts`, `Resources` and their limits.
+- Load errors and the HTTPS-only fallback (ADR 0013):
+  `EngineEvent::LoadFailed` with `LoadError` codes (re-exported), and
+  `Tab::load_error` (new variant and field: breaking for exhaustive matches
+  and struct literals, pre-1.0). `Core::error_page` returns an `ErrorPage`
+  with `ErrorAction`s; `Core::continue_over_http` and
+  `Error::NoHttpFallback`; `MAX_HTTP_SITES`. Failed pages no longer queue
+  history visits.

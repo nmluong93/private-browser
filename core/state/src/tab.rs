@@ -1,4 +1,4 @@
-use pb_ports::TabId;
+use pb_ports::{LoadError, TabId};
 
 /// Longest title kept, in characters. Longer titles are cut.
 pub const MAX_TITLE_CHARS: usize = 256;
@@ -27,6 +27,9 @@ pub struct Tab {
     /// The tab has no engine view (restored or discarded under memory
     /// pressure); it is reloaded from `url` when activated.
     pub discarded: bool,
+    /// Why the last page load failed, until the next load starts. The UI
+    /// shows an error page for it (see `pb_api::ErrorPage`).
+    pub load_error: Option<LoadError>,
 }
 
 impl Tab {
@@ -42,6 +45,7 @@ impl Tab {
             can_go_forward: false,
             blocked_count: 0,
             discarded: false,
+            load_error: None,
         }
     }
 
@@ -52,6 +56,15 @@ impl Tab {
         self.progress = 0;
         self.can_go_back = false;
         self.can_go_forward = false;
+        self.load_error = None;
+    }
+
+    /// Reset per-page load state when a new load starts.
+    pub(crate) fn start_loading(&mut self) {
+        self.loading = true;
+        self.progress = 0;
+        self.blocked_count = 0;
+        self.load_error = None;
     }
 }
 
@@ -64,6 +77,7 @@ impl std::fmt::Debug for Tab {
             .field("private", &self.private)
             .field("loading", &self.loading)
             .field("discarded", &self.discarded)
+            .field("load_error", &self.load_error)
             .finish_non_exhaustive()
     }
 }

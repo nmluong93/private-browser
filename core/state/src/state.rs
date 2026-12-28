@@ -174,9 +174,9 @@ impl BrowserState {
             id: tab.id,
             private: tab.private,
         }];
-        if let Some(url) = &tab.url {
-            tab.loading = true;
-            effects.push(Effect::LoadUrl(tab.id, url.clone()));
+        if let Some(url) = tab.url.clone() {
+            tab.start_loading();
+            effects.push(Effect::LoadUrl(tab.id, url));
         }
         effects
     }
@@ -195,9 +195,7 @@ impl BrowserState {
         let tab = self.tab_mut(i);
         tab.url = Some(url.clone());
         tab.title = None;
-        tab.loading = true;
-        tab.progress = 0;
-        tab.blocked_count = 0;
+        tab.start_loading();
         effects.push(Effect::LoadUrl(id, url));
         Ok(effects)
     }
@@ -222,10 +220,7 @@ impl BrowserState {
         if self.tabs[i].discarded {
             return Ok(self.reopen_in_engine(i));
         }
-        let tab = self.tab_mut(i);
-        tab.loading = true;
-        tab.progress = 0;
-        tab.blocked_count = 0;
+        self.tab_mut(i).start_loading();
         Ok(vec![Effect::Reload(id)])
     }
 

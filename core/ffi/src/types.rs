@@ -2,8 +2,10 @@
 //! Plain records and enums that cross the FFI boundary, with conversions to
 //! and from the core's types. No logic lives here.
 
-use crate::HistoryRetentionKind;
 use pb_api as api;
+
+use crate::HistoryRetentionKind;
+use crate::load_errors::LoadErrorKind;
 
 /// What the engine can do, reported once by the engine adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -221,6 +223,8 @@ pub struct TabInfo {
     pub blocked_count: u32,
     /// The tab is a placeholder without an engine view.
     pub discarded: bool,
+    /// Why the last load failed; show `BrowserCore::error_page`.
+    pub load_error: Option<LoadErrorKind>,
 }
 
 impl From<&api::Tab> for TabInfo {
@@ -236,6 +240,7 @@ impl From<&api::Tab> for TabInfo {
             can_go_forward: t.can_go_forward,
             blocked_count: t.blocked_count,
             discarded: t.discarded,
+            load_error: t.load_error.map(LoadErrorKind::from),
         }
     }
 }
@@ -371,10 +376,17 @@ pub enum EngineEventInfo {
         /// Percent, clamped to 100.
         percent: u8,
     },
-    /// The load finished or failed.
+    /// The load finished (or was stopped).
     LoadFinished {
         /// Tab.
         tab: u64,
+    },
+    /// The main page failed to load.
+    LoadFailed {
+        /// Tab.
+        tab: u64,
+        /// Why, as a code; never the engine's message.
+        error: LoadErrorKind,
     },
     /// The URL changed.
     UrlChanged {
@@ -418,6 +430,10 @@ impl From<EngineEventInfo> for api::EngineEvent {
                 percent,
             },
             EngineEventInfo::LoadFinished { tab } => Self::LoadFinished(T(tab)),
+            EngineEventInfo::LoadFailed { tab, error } => Self::LoadFailed {
+                tab: T(tab),
+                error: error.into(),
+            },
             EngineEventInfo::UrlChanged { tab, url } => Self::UrlChanged { tab: T(tab), url },
             EngineEventInfo::TitleChanged { tab, title } => {
                 Self::TitleChanged { tab: T(tab), title }

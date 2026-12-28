@@ -49,6 +49,10 @@ pub enum Error {
     /// `Core::start_fingerprinting` at launch.
     #[error("fingerprinting protection not started")]
     FingerprintingNotStarted,
+    /// The tab's last load did not fail for lack of HTTPS, so there is no
+    /// plain-HTTP fallback to offer.
+    #[error("no HTTP fallback for this page")]
+    NoHttpFallback,
     /// A value the shell supplied is malformed (e.g. an app version).
     #[error("invalid input")]
     InvalidInput,
