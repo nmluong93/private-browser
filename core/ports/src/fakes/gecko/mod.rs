@@ -5,11 +5,16 @@
 //!   `allow` beats `allowAllRequests`, which beats `block`;
 //! - an `allowAllRequests` rule matching the page lets every request the
 //!   page makes load, unless a request rule has a higher priority;
-//! - rules without resource types never match `main_frame`.
+//! - an `allowAllRequests` rule matching a frame (the page, or an
+//!   iframe in it) lets every request made inside that frame load;
+//! - rules without `resourceTypes` or `excludedResourceTypes` never match
+//!   `main_frame`; a rule with only `excludedResourceTypes` does.
 //!
 //! It refuses what Gecko refuses: bad JSON, duplicate or zero ids, empty
-//! lists, a `urlFilter` starting with `||*` or not ASCII, a bad regex,
-//! more than 1,000 regex rules, and `allowAllRequests` on other types.
+//! lists, a `urlFilter` starting with `||*` or not ASCII, a domain that
+//! is not a canonical lowercase host, a regex outside the syntax both
+//! JavaScript and the `regex` crate share, more than 1,000 regex rules,
+//! and `allowAllRequests` on other types.
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
@@ -80,14 +85,32 @@ impl SimulatedGeckoTarget {
     /// (`script`, `image`, `sub_frame`, `main_frame`, ...) made by the
     /// page at `page_url`?
     pub fn would_block(&self, url: &str, page_url: &str, resource_type: &str) -> bool {
+        self.would_block_in_frame(url, page_url, None, resource_type)
+    }
+
+    /// [`Self::would_block`] for a request made inside an iframe at
+    /// `frame_url` (embedded in the page at `page_url`), or by the page
+    /// itself when `frame_url` is `None`.
+    pub fn would_block_in_frame(
+        &self,
+        url: &str,
+        page_url: &str,
+        frame_url: Option<&str>,
+        resource_type: &str,
+    ) -> bool {
         let rules = lock(&self.rules);
-        // `allowAllRequests` for the page the request comes from.
+        // `allowAllRequests` for the page, or for the frame the request
+        // comes from.
         let page_allowed = rules
             .iter()
             .filter(|r| r.action == Action::AllowAll)
-            .filter(|r| r.matches(page_url, None, "main_frame"))
+            .filter(|r| {
+                r.matches(page_url, None, "main_frame")
+                    || frame_url.is_some_and(|f| r.matches(f, Some(host(page_url)), "sub_frame"))
+            })
             .map(|r| r.priority)
             .max();
+        let page_url = frame_url.unwrap_or(page_url);
         let initiator = (resource_type != "main_frame").then(|| host(page_url));
         let best = rules
             .iter()
@@ -119,7 +142,7 @@ impl Rule {
         }
         match &self.types {
             Some(t) if !t.iter().any(|x| x == ty) => return false,
-            None if ty == "main_frame" => return false,
+            None if ty == "main_frame" && self.not_types.is_empty() => return false,
             _ => {}
         }
         if self.not_types.iter().any(|x| x == ty) {
@@ -178,7 +201,9 @@ impl Rule {
                     .iter()
                     .map(|x| {
                         x.as_str()
-                            .filter(|s| s.is_ascii())
+                            .filter(|s| {
+                                s.is_ascii() && (key.ends_with("Types") || canonical_host(s))
+                            })
                             .map(str::to_owned)
                             .ok_or_else(|| invalid(key))
                     })
@@ -205,7 +230,7 @@ impl Rule {
                 }
                 let r = r
                     .as_str()
-                    .filter(|r| r.is_ascii())
+                    .filter(|r| r.is_ascii() && shared_regex_syntax(r))
                     .ok_or_else(|| invalid("regex"))?;
                 Some(
                     RegexBuilder::new(r)
@@ -249,6 +274,50 @@ impl Rule {
             not_types,
         })
     }
+}
+
+/// A host as Gecko takes it in a domain condition: lowercase ASCII
+/// letters, digits, `-`, `_` and `.`, with no empty label, or a
+/// bracketed IPv6 literal.
+fn canonical_host(d: &str) -> bool {
+    if let Some(v6) = d.strip_prefix('[').and_then(|d| d.strip_suffix(']')) {
+        return !v6.is_empty()
+            && v6
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.');
+    }
+    !d.is_empty()
+        && d.split('.').all(|l| !l.is_empty())
+        && d.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+        })
+}
+
+/// Whether a regex uses only syntax JavaScript's `RegExp` and the `regex`
+/// crate read the same way: no inline flags or named groups (`(?` must be
+/// `(?:`), no POSIX classes, and only common escapes.
+fn shared_regex_syntax(re: &str) -> bool {
+    let b = re.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => {
+                let Some(&next) = b.get(i + 1) else {
+                    return false;
+                };
+                if !(next.is_ascii_punctuation() || b"dDwWsSbBnrtfv".contains(&next)) {
+                    return false;
+                }
+                i += 2;
+                continue;
+            }
+            b'(' if b.get(i + 1) == Some(&b'?') && b.get(i + 2) != Some(&b':') => return false,
+            b'[' if b.get(i + 1) == Some(&b'[') => return false,
+            _ => {}
+        }
+        i += 1;
+    }
+    true
 }
 
 /// A DNR `urlFilter` as a regex: `*` any text, `^` a separator or the
@@ -315,124 +384,4 @@ impl ShieldsTarget for SimulatedGeckoTarget {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn target(json: &str) -> Result<SimulatedGeckoTarget, PortError> {
-        let t = SimulatedGeckoTarget::default();
-        t.apply(&RulePayload {
-            format: RuleFormat::GeckoExtension,
-            bytes: json.as_bytes().to_vec(),
-        })?;
-        Ok(t)
-    }
-
-    const PAGE: &str = "https://news.example/story";
-
-    #[test]
-    fn the_highest_priority_rule_decides() {
-        let t = target(
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"||ads.example^"}},
-                {"id":2,"priority":2,"action":{"type":"allow"},"condition":{"urlFilter":"||ads.example/ok"}},
-                {"id":3,"priority":3,"action":{"type":"block"},"condition":{"urlFilter":"||ads.example/ok/bad"}}]"#,
-        )
-        .unwrap();
-        assert!(t.would_block("https://ads.example/x.js", PAGE, "script"));
-        assert!(t.would_block("https://sub.ads.example/x.js", PAGE, "script"));
-        assert!(!t.would_block("https://notads.example/x.js", PAGE, "script"));
-        assert!(!t.would_block("https://ads.example/ok/x.js", PAGE, "script"));
-        assert!(t.would_block("https://ads.example/ok/bad.js", PAGE, "script"));
-        assert!(
-            !t.would_block("https://ads.example/", "", "main_frame"),
-            "rules without types skip main_frame"
-        );
-    }
-
-    #[test]
-    fn allow_all_requests_covers_the_page_below_its_priority() {
-        let t = target(
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"||ads.example^"}},
-                {"id":2,"priority":3,"action":{"type":"block"},"condition":{"urlFilter":"||evil.example^"}},
-                {"id":9,"priority":2,"action":{"type":"allowAllRequests"},
-                 "condition":{"requestDomains":["news.example"],"resourceTypes":["main_frame","sub_frame"]}}]"#,
-        )
-        .unwrap();
-        assert!(!t.would_block("https://ads.example/x.js", PAGE, "script"));
-        assert!(t.would_block("https://evil.example/x.js", PAGE, "script"));
-        assert!(t.would_block(
-            "https://ads.example/x.js",
-            "https://other.example/",
-            "script"
-        ));
-    }
-
-    #[test]
-    fn conditions_follow_dnr() {
-        let t = target(
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"||w.example^",
-                 "domainType":"thirdParty","resourceTypes":["script"],
-                 "initiatorDomains":["news.example"],"excludedInitiatorDomains":["a.news.example"]}},
-                {"id":2,"action":{"type":"block"},"condition":{"urlFilter":"/ads/*.gif|",
-                 "excludedResourceTypes":["image"],"excludedRequestDomains":["ok.example"]}}]"#,
-        )
-        .unwrap();
-        assert!(t.would_block("https://w.example/a.js", PAGE, "script"));
-        assert!(!t.would_block("https://w.example/a.js", PAGE, "image"));
-        assert!(!t.would_block("https://w.example/a.js", "https://w.example/", "script"));
-        assert!(!t.would_block(
-            "https://w.example/a.js",
-            "https://a.news.example/",
-            "script"
-        ));
-        assert!(!t.would_block("https://w.example/a.js", "https://other.example/", "script"));
-        assert!(t.would_block("https://x.example/ads/1.gif", PAGE, "xmlhttprequest"));
-        assert!(!t.would_block("https://x.example/ads/1.gif?x", PAGE, "xmlhttprequest"));
-        assert!(!t.would_block("https://x.example/ads/1.gif", PAGE, "image"));
-        assert!(!t.would_block("https://ok.example/ads/1.gif", PAGE, "other"));
-    }
-
-    #[test]
-    fn what_gecko_refuses_is_refused_and_keeps_old_rules() {
-        for bad in [
-            "nope",
-            "{}",
-            r#"[{"id":0,"action":{"type":"block"},"condition":{"urlFilter":"a"}}]"#,
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"a"}},{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"b"}}]"#,
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"||*a"}}]"#,
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":""}}]"#,
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"resourceTypes":[]}}]"#,
-            r#"[{"id":1,"action":{"type":"block"},"condition":{"regexFilter":"("}}]"#,
-            r#"[{"id":1,"action":{"type":"allowAllRequests"},"condition":{"resourceTypes":["script"]}}]"#,
-            r#"[{"id":1,"action":{"type":"teleport"},"condition":{}}]"#,
-        ] {
-            assert!(target(bad).is_err(), "{bad}");
-        }
-        let t = target(r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"a"}}]"#)
-            .unwrap();
-        let bad = RulePayload {
-            format: RuleFormat::GeckoExtension,
-            bytes: b"[1]".to_vec(),
-        };
-        assert!(t.apply(&bad).is_err());
-        assert_eq!(t.rule_count(), 1);
-        let webkit = RulePayload {
-            format: RuleFormat::WebKitContentRules,
-            bytes: b"[]".to_vec(),
-        };
-        assert_eq!(t.apply(&webkit), Err(PortError::Unsupported));
-    }
-
-    #[test]
-    fn separators_and_anchors_follow_the_pattern_syntax() {
-        let re = url_filter_regex("||a.example^", false).unwrap();
-        assert!(re.is_match("https://a.example/"));
-        assert!(re.is_match("https://a.example"));
-        assert!(re.is_match("http://x.A.EXAMPLE:8080/"));
-        assert!(!re.is_match("https://a.example.evil/"));
-        assert!(!re.is_match("https://ba.example/"));
-        let start = url_filter_regex("|https://x", true).unwrap();
-        assert!(start.is_match("https://x.example/"));
-        assert!(!start.is_match("http://y/?https://x"));
-        assert!(!start.is_match("HTTPS://X.example/"));
-    }
-}
+mod tests;

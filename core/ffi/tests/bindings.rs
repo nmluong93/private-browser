@@ -186,6 +186,9 @@ fn gecko_rules_compile_install_and_follow_site_shields() {
     core.set_site_shields(tab, false).unwrap();
     assert!(!target.would_block(ad, page, "script"), "shields off here");
     assert!(target.would_block(ad, "https://other.example/", "script"));
+    // News framed by another site keeps its shields on there.
+    let other = "https://other.example/";
+    assert!(target.would_block_in_frame(ad, other, Some(page), "script"));
     assert!(core.request_matcher().is_none());
     let cosmetics = core
         .cosmetic_matcher()

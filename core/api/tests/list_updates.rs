@@ -361,3 +361,16 @@ fn regression_a_failed_install_keeps_the_old_scriptlets_with_the_old_rules() {
     assert!(!core.page_script(news, news).is_empty());
     assert_eq!(core.rules_version(), Some(1));
 }
+
+#[test]
+fn rules_installed_without_a_bundle_drop_geckos_old_hiding_rules() {
+    let mut b = fresh(EngineKind::Gecko);
+    let bundle = signed(&publisher(), 1, "news.example##.promo\n");
+    b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+    let news = "https://news.example/";
+    assert!(!b.core.page_cosmetics(news).hide_css.is_empty());
+    let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+    let compiled = pb_api::compile(b.core.blocking_strategy(), lists).unwrap();
+    b.core.install_rules(compiled).unwrap();
+    assert!(b.core.page_cosmetics(news).hide_css.is_empty());
+}
