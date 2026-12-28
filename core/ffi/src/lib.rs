@@ -9,6 +9,7 @@
 uniffi::setup_scaffolding!();
 
 mod adapters;
+mod address_bar;
 mod bookmarks;
 mod browser;
 mod commands;
@@ -26,6 +27,7 @@ mod tabs;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
+pub use address_bar::{AddressBarInfo, AddressRowInfo};
 pub use bookmarks::{BookmarkFolderInfo, ImportSummaryInfo};
 pub use browser::{BrowserCore, CompiledRules, PageCosmetics, RequestMatcher};
 pub use commands::BrowserCommand;

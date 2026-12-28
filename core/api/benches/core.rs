@@ -96,6 +96,18 @@ fn bench(c: &mut Criterion) {
         let snap = core.snapshot();
         b.iter(|| black_box(snap.find_tabs(black_box("ÉTUDE"), None, 8)));
     });
+    c.bench_function("address_bar_rows_100_tabs", |b| {
+        let saved: Vec<pb_api::Suggestion> = (0..8)
+            .map(|i| pb_api::Suggestion {
+                url: format!("https://site{i}.example/saved/page"),
+                title: Some(format!("Saved page {i}")),
+                bookmarked: i % 2 == 0,
+            })
+            .collect();
+        b.iter(|| {
+            black_box(core.address_bar_rows(black_box("site9"), false, Some(tab), &saved, 8))
+        });
+    });
     c.bench_function("engine_event_progress_100_tabs", |b| {
         let mut percent = 0u8;
         b.iter(|| {

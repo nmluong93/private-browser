@@ -70,3 +70,36 @@ fn recent_tabs_can_be_filtered_by_window_mode() {
     assert_eq!(core.recent_tabs(Some(false), 10), [n]);
     assert_eq!(core.recent_tabs(Some(true), 10), [p]);
 }
+
+#[test]
+fn a_shell_gets_merged_address_bar_rows_and_a_completion() {
+    let (_, core) = new_core();
+    let open_tab = open(&core, "https://github.com/nm", false);
+    let current = open(&core, "https://news.example/", false);
+    let info = core.address_bar_rows(
+        "git".into(),
+        false,
+        Some(current),
+        vec![pb_ffi::SuggestionInfo {
+            url: "https://gitlab.com/".into(),
+            title: None,
+            bookmarked: true,
+        }],
+        8,
+    );
+    assert!(
+        matches!(&info.rows[0], pb_ffi::AddressRowInfo::Go { url } if url == "https://github.com/")
+    );
+    assert!(
+        matches!(&info.rows[1], pb_ffi::AddressRowInfo::SwitchToTab { tab, .. } if *tab == open_tab)
+    );
+    assert!(matches!(
+        info.rows[2],
+        pb_ffi::AddressRowInfo::Page {
+            bookmarked: true,
+            ..
+        }
+    ));
+    assert_eq!(info.completion.as_deref(), Some("github.com/"));
+    assert_eq!(format!("{info:?}"), "AddressBarInfo");
+}
