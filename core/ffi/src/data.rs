@@ -54,7 +54,7 @@ impl SecureStore for SecureStoreBridge {
     }
 }
 
-struct PlatformBridge(Arc<dyn PlatformAdapter>);
+pub(crate) struct PlatformBridge(pub(crate) Arc<dyn PlatformAdapter>);
 
 impl PlatformPort for PlatformBridge {
     fn data_dir(&self) -> PathBuf {

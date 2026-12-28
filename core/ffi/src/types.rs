@@ -151,6 +151,8 @@ pub struct PolicyInfo {
     pub search_engine: SearchEngineKind,
     /// Use the cookie-banner filter lists.
     pub hide_cookie_banners: bool,
+    /// Add per-site noise to fingerprintable values.
+    pub block_fingerprinting: bool,
     /// Burn every time the app exits.
     pub clear_on_exit: bool,
 }
@@ -164,6 +166,7 @@ impl From<PolicyInfo> for api::PrivacyPolicy {
             strip_tracking_params: p.strip_tracking_params,
             search_engine: p.search_engine.into(),
             hide_cookie_banners: p.hide_cookie_banners,
+            block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
         }
     }
@@ -178,6 +181,7 @@ impl From<api::PrivacyPolicy> for PolicyInfo {
             strip_tracking_params: p.strip_tracking_params,
             search_engine: p.search_engine.into(),
             hide_cookie_banners: p.hide_cookie_banners,
+            block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
         }
     }

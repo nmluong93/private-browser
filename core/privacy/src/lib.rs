@@ -6,6 +6,7 @@
 
 mod address_bar;
 mod error;
+mod fingerprint;
 mod link_cleaning;
 mod navigation;
 mod policy;
@@ -15,6 +16,7 @@ pub use address_bar::{
     validate_page_url,
 };
 pub use error::Error;
+pub use fingerprint::{FINGERPRINT_KEY_BYTES, FingerprintKeys, FingerprintPlan};
 pub use link_cleaning::{CleanedUrl, clean_url, is_tracking_param};
 pub use navigation::prepare_navigation;
 pub use policy::PrivacyPolicy;

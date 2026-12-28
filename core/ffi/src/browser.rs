@@ -387,6 +387,8 @@ pub struct PageCosmetics {
 #[uniffi::export]
 impl PageCosmetics {
     /// CSS to inject at document start; empty when nothing is hidden.
+    /// Each call copies the stylesheet across the boundary: call it once
+    /// per page load and keep the result.
     pub fn hide_css(&self) -> String {
         self.inner.hide_css.clone()
     }

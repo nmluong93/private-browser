@@ -87,6 +87,12 @@ pub enum BrowserError {
     /// Compiled rules were already installed; compile again for an update.
     #[error("compiled rules were already installed")]
     RulesAlreadyUsed,
+    /// Call `start_fingerprinting` at launch before loading pages.
+    #[error("fingerprinting protection not started")]
+    FingerprintingNotStarted,
+    /// A value passed in is malformed.
+    #[error("invalid input")]
+    InvalidInput,
 }
 
 impl From<api::Error> for BrowserError {
@@ -128,6 +134,8 @@ impl From<api::Error> for BrowserError {
             api::Error::BurnIncomplete => Self::BurnIncomplete,
             api::Error::NotAWebPage => Self::NotAWebPage,
             api::Error::PrivateTab => Self::PrivateTab,
+            api::Error::FingerprintingNotStarted => Self::FingerprintingNotStarted,
+            api::Error::InvalidInput => Self::InvalidInput,
         }
     }
 }

@@ -45,4 +45,11 @@ pub enum Error {
     /// The operation would save data about a private tab.
     #[error("not available in private tabs")]
     PrivateTab,
+    /// Fingerprinting protection is on but has no session keys yet: call
+    /// `Core::start_fingerprinting` at launch.
+    #[error("fingerprinting protection not started")]
+    FingerprintingNotStarted,
+    /// A value the shell supplied is malformed (e.g. an app version).
+    #[error("invalid input")]
+    InvalidInput,
 }

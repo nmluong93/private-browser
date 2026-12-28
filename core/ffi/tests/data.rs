@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use pb_ffi::{
-    AdapterError, BrowserCommand, BrowserCore, BrowserData, BrowserError, EngineEventInfo,
-    PlatformAdapter, SecureStoreAdapter, default_policy,
+    AdapterError, BreakageKindInfo, BrowserCommand, BrowserCore, BrowserData, BrowserError,
+    EngineEventInfo, PlatformAdapter, SecureStoreAdapter, default_policy,
 };
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{EngineFake, PerRequestFake, caps};
@@ -307,4 +307,50 @@ fn clear_on_exit_through_the_bindings() {
     let launch = core.on_launch(Some(b"{}".to_vec())).unwrap();
     assert!(launch.clear_history);
     assert!(launch.snapshot.tabs.is_empty());
+}
+
+#[test]
+fn fingerprinting_through_the_bindings() {
+    let (_, core) = core();
+    let t = open(&core, "https://a.example/", false);
+    assert_eq!(
+        core.fingerprint_plan(t, "https://a.example/".into()),
+        Err(BrowserError::FingerprintingNotStarted)
+    );
+    // Too few random bytes from the platform: refused, still not started.
+    assert!(
+        core.start_fingerprinting(Arc::new(Device::new(true)))
+            .is_err()
+    );
+    core.start_fingerprinting(Arc::new(Device::new(false)))
+        .unwrap();
+    let plan = core
+        .fingerprint_plan(t, "https://a.example/x".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(plan.seed.len(), 32);
+    assert!(!format!("{plan:?}").contains("seed"));
+    assert!(
+        core.fingerprint_plan(t, "about:blank".into())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn breakage_reports_through_the_bindings() {
+    let (_, core) = core();
+    let t = open(&core, "https://www.a.example/path?q=secret", false);
+    let r = core
+        .breakage_report(t, BreakageKindInfo::Media, "2.1.0".into())
+        .unwrap();
+    assert_eq!(r.site, "a.example");
+    let body = String::from_utf8(r.body).unwrap();
+    assert!(body.contains("\"kind\":\"media\""));
+    assert!(!body.contains("secret"));
+    let p = open(&core, "https://a.example/", true);
+    assert_eq!(
+        core.breakage_report(p, BreakageKindInfo::Other, "2.1.0".into()),
+        Err(BrowserError::PrivateTab)
+    );
 }
