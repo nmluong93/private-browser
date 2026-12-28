@@ -31,10 +31,12 @@ impl BrowserState {
         Ok(vec![Effect::Find(id, FindRequest::Start(query))])
     }
 
-    /// Next, previous or stop: only while a search is in progress.
+    /// Next and previous only while a search is in progress. Stop always
+    /// reaches a live tab: a new load ends the search in the core, but if
+    /// that load never replaced the page, its highlights are still there.
     pub(super) fn find_step(&mut self, id: TabId, step: FindRequest) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
-        if self.tabs[i].find.is_none() {
+        if self.tabs[i].discarded || (self.tabs[i].find.is_none() && step != FindRequest::Stop) {
             return Ok(Vec::new());
         }
         if step == FindRequest::Stop {

@@ -80,7 +80,6 @@ fn next_and_previous_step_only_while_searching() {
     let (mut s, tab) = with_tab();
     assert!(s.apply(Command::FindNext(tab)).unwrap().is_empty());
     assert!(s.apply(Command::FindPrevious(tab)).unwrap().is_empty());
-    assert!(s.apply(Command::StopFinding(tab)).unwrap().is_empty());
     find(&mut s, tab, "a");
     assert_eq!(
         s.apply(Command::FindNext(tab)).unwrap(),
@@ -155,6 +154,25 @@ fn a_discarded_tab_has_no_page_to_search() {
     assert_eq!(tab_find(&s, tab), None, "discarding ends the search");
     assert!(find(&mut s, tab, "a").is_empty());
     assert!(s.apply(Command::FindNext(tab)).unwrap().is_empty());
+    assert!(s.apply(Command::StopFinding(tab)).unwrap().is_empty());
+}
+
+#[test]
+fn regression_stop_finding_clears_highlights_after_an_abandoned_load() {
+    let (mut s, tab) = with_tab();
+    find(&mut s, tab, "a");
+    s.apply(Command::Navigate {
+        tab,
+        url: "https://b.example/".into(),
+    })
+    .unwrap();
+    s.apply(Command::Stop(tab)).unwrap();
+    assert_eq!(tab_find(&s, tab), None);
+    // The old page may still show highlights: Stop must reach the engine.
+    assert_eq!(
+        s.apply(Command::StopFinding(tab)).unwrap(),
+        [Effect::Find(tab, FindRequest::Stop)]
+    );
 }
 
 #[test]

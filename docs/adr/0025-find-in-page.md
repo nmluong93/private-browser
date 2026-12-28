@@ -26,10 +26,13 @@ the snapshot like everything else.
     `MAX_FIND_QUERY_CHARS` (256) characters, on a character boundary.
   - The same query again does nothing, so typing that changes nothing
     does not restart the search.
-  - Next, previous and stop do nothing unless a search is active.
+  - Next and previous do nothing unless a search is active. Stop always
+    reaches a live tab: a load ends the search in the core, but a load
+    that never replaced the page (stopped, a download) leaves its
+    highlights, and only the engine can clear them.
 - The engine's numbers are untrusted: a `FindResult` is applied only
   while a search is active, and `current` is clamped to `total`.
-- A new page (`LoadStarted`) or discarding the tab ends the search; a
+- A load (`Navigate`, `Reload`, `LoadStarted`) or discarding the tab ends the search; a
   late result for the old page is ignored. A discarded tab has no page,
   so a search there does nothing.
 
