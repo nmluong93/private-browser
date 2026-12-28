@@ -500,22 +500,41 @@ impl Core {
     }
 
     /// Run effects in order. If one fails, close any tab opened by an earlier
-    /// effect of the same command so the engine matches the unchanged state.
+    /// effect of the same command, and switch back the mute and page-mode
+    /// settings it changed on tabs that stay, so the engine matches the
+    /// unchanged state.
     fn run_all(&self, effects: Vec<Effect>) -> Result<(), Error> {
         let mut opened = Vec::new();
+        let mut switched = Vec::new();
         for effect in effects {
             let opens = match effect {
                 Effect::OpenTab { id, .. } => Some(id),
                 _ => None,
             };
+            let switches = match effect {
+                Effect::SetMuted(..) | Effect::SetDesktopMode(..) => Some(effect.clone()),
+                _ => None,
+            };
             if let Err(err) = self.run(effect) {
+                // Best effort: the original error is the one to report.
+                for undo in switched {
+                    let _ = match undo {
+                        Effect::SetMuted(id, m) if !opened.contains(&id) => {
+                            self.engine.set_muted(id, !m)
+                        }
+                        Effect::SetDesktopMode(id, d) if !opened.contains(&id) => {
+                            self.engine.set_desktop_mode(id, !d)
+                        }
+                        _ => Ok(()),
+                    };
+                }
                 for id in opened {
-                    // Best effort: the original error is the one to report.
                     let _ = self.engine.close_tab(id);
                 }
                 return Err(err);
             }
             opened.extend(opens);
+            switched.extend(switches);
         }
         Ok(())
     }

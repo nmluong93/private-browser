@@ -19,6 +19,9 @@ through the session's user-agent and viewport modes.
   Switching tells the engine, then reloads the page (`Effect::Reload`)
   so the user sees the change; a blank tab switches without a reload.
   A tab without a view only remembers the choice.
+  If the reload fails, the command fails and the core switches the
+  engine back, so the engine and the state agree (the same holds for
+  mute).
 - The mode stays across pages in the tab. A duplicate keeps it. When a
   desktop-mode tab gets a new view (woken after a discard, duplicated),
   the core sets the mode right after the view opens and before the page

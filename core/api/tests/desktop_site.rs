@@ -74,3 +74,85 @@ fn a_woken_or_duplicated_tab_asks_for_desktop_pages_before_it_loads() {
         assert!(matches!(&calls[at + 2], EngineCall::Load(i, _) if *i == id));
     }
 }
+
+/// An engine whose `reload` fails, to break a command half way.
+struct ReloadFails(std::sync::Arc<FakeEngine>);
+
+impl pb_api::EnginePort for ReloadFails {
+    fn capabilities(&self) -> pb_api::EngineCapabilities {
+        self.0.capabilities()
+    }
+    fn open_tab(&self, id: TabId, private: bool) -> Result<(), pb_api::PortError> {
+        self.0.open_tab(id, private)
+    }
+    fn close_tab(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.0.close_tab(id)
+    }
+    fn load_url(&self, id: TabId, url: &str) -> Result<(), pb_api::PortError> {
+        self.0.load_url(id, url)
+    }
+    fn go_back(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.0.go_back(id)
+    }
+    fn go_forward(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.0.go_forward(id)
+    }
+    fn reload(&self, _: TabId) -> Result<(), pb_api::PortError> {
+        Err(pb_api::PortError::Unsupported)
+    }
+    fn stop(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.0.stop(id)
+    }
+    fn apply_privacy(&self, s: pb_api::EnginePrivacy) -> Result<(), pb_api::PortError> {
+        self.0.apply_privacy(s)
+    }
+    fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
+        self.0.clear_website_data()
+    }
+    fn clear_site_data(&self, site: &str) -> Result<(), pb_api::PortError> {
+        self.0.clear_site_data(site)
+    }
+    fn find(&self, id: TabId, r: &pb_api::FindRequest) -> Result<(), pb_api::PortError> {
+        self.0.find(id, r)
+    }
+    fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), pb_api::PortError> {
+        self.0.set_zoom(id, percent)
+    }
+    fn set_muted(&self, id: TabId, muted: bool) -> Result<(), pb_api::PortError> {
+        self.0.set_muted(id, muted)
+    }
+    fn set_desktop_mode(&self, id: TabId, desktop: bool) -> Result<(), pb_api::PortError> {
+        self.0.set_desktop_mode(id, desktop)
+    }
+}
+
+#[test]
+fn regression_a_failed_reload_switches_the_engine_back() {
+    use std::sync::Arc;
+    let kind = EngineKind::WebKit;
+    let fake = Arc::new(FakeEngine::with_capabilities(caps(kind)));
+    let target = Arc::new(pb_ports::fakes::SimulatedWebKitTarget::default());
+    let mut core = pb_api::Core::new(
+        Arc::new(ReloadFails(fake.clone())),
+        target,
+        pb_api::PrivacyPolicy::default(),
+    )
+    .unwrap();
+    let t = core
+        .dispatch(Command::OpenTab {
+            url: Some("https://a.example/".into()),
+            private: false,
+        })
+        .unwrap()
+        .active()
+        .unwrap();
+    assert!(
+        core.dispatch(Command::SetDesktopMode {
+            tab: t,
+            desktop: true,
+        })
+        .is_err()
+    );
+    assert!(!core.snapshot().tab(t).unwrap().desktop_mode);
+    assert!(!fake.tab(t).unwrap().desktop, "engine and state agree");
+}
