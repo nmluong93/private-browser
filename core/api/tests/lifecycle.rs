@@ -89,17 +89,40 @@ fn regression_a_failed_website_data_clear_on_exit_still_drops_tabs_and_files() {
             ..PrivacyPolicy::default()
         })
         .unwrap();
-    b.core
-        .dispatch(Command::OpenTab {
-            url: Some("https://a.test/".into()),
-            private: true,
-        })
-        .unwrap();
+    for (url, private) in [
+        ("https://closed.test/", false),
+        ("https://a.test/", false),
+        ("https://b.test/", true),
+        ("https://c.test/", false),
+    ] {
+        b.core
+            .dispatch(Command::OpenTab {
+                url: Some(url.into()),
+                private,
+            })
+            .unwrap();
+    }
+    let snap = b.core.snapshot();
+    let ids: Vec<_> = snap.tabs().iter().map(|t| t.id).collect();
+    b.core.dispatch(Command::CloseTab(ids[0])).unwrap();
+    b.core.dispatch(Command::DiscardTab(ids[1])).unwrap();
+    let loads_before = b.engine.calls().len();
     let plan = b.core.on_exit();
     // Files still go, tabs still close; the shell is told data may remain.
     assert!(plan.clear_history && !plan.save_session);
     assert!(!plan.website_data_cleared);
-    assert!(b.core.snapshot().tabs().is_empty());
+    let after = b.core.snapshot();
+    assert!(after.tabs().is_empty());
+    assert!(
+        !after.can_reopen_closed_tab(),
+        "closed tabs cannot come back"
+    );
+    assert!(
+        !b.engine.calls()[loads_before..]
+            .iter()
+            .any(|c| matches!(c, EngineCall::Open { .. } | EngineCall::Load(..))),
+        "nothing is woken or loaded while exiting"
+    );
     let (_, launch) = b.core.on_launch(None).unwrap();
     assert!(launch.clear_history && !launch.website_data_cleared);
 }

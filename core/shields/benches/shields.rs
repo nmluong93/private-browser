@@ -79,10 +79,15 @@ fn bench(c: &mut Criterion) {
         cosmetic_text.push_str(&format!("##.ad-slot-{i}\n"));
         cosmetic_text.push_str(&format!("site{i}.example##.promo-{i}\n"));
     }
+    // Generic rules that are not plain class or id selectors come back for
+    // every page.
+    for i in 0..3_000 {
+        cosmetic_text.push_str(&format!("##div[data-ad-slot=\"s{i}\"]\n"));
+    }
     let cosmetic = Matcher::new(vec![FilterList::new(cosmetic_text).unwrap()]).unwrap();
     let classes: Vec<String> = (0..200).map(|i| format!("ad-slot-{}", i * 37)).collect();
     let ids: Vec<String> = (0..50).map(|i| format!("el{i}")).collect();
-    c.bench_function("page_cosmetics_20k_rules", |b| {
+    c.bench_function("page_cosmetics_23k_rules", |b| {
         b.iter(|| cosmetic.page_cosmetics(black_box("https://site42.example/story")));
     });
     let page = cosmetic.page_cosmetics("https://site42.example/story");

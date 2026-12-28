@@ -165,6 +165,8 @@ fn cookie_banner_lists_follow_the_setting_and_rebuild_the_same_version() {
         policy.hide_cookie_banners = false;
         b.core.set_policy(policy).unwrap();
         assert!(b.core.rules_need_rebuild());
+        // A rebuild accepts the same version, never an older one.
+        assert!(prepare(&b, two_lists(&publisher(), 2)).is_err());
         // The shell compiles the saved bundle again; version 3 is accepted.
         b.core.install_bundle(prepare(&b, saved).unwrap()).unwrap();
         assert!(!b.core.rules_need_rebuild());
@@ -183,7 +185,7 @@ fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
         b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
         let css = b.core.page_cosmetics("https://news.example/").hide_css;
         match kind {
-            EngineKind::PerRequest => assert_eq!(css, ".promo{display:none!important}"),
+            EngineKind::PerRequest => assert_eq!(css, ".promo{display:none!important}\n"),
             // WebKit hides it through its content rules instead.
             EngineKind::WebKit => {
                 assert!(css.is_empty());

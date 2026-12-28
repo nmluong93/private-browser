@@ -32,8 +32,12 @@ pub struct LaunchPlan {
 }
 
 impl Core {
-    /// The app is about to exit (or go to the background, on phones, where
-    /// the OS may end it without notice). With
+    /// The app is really exiting: the user quit it (macOS), or the OS is
+    /// terminating it (iOS `applicationWillTerminate`, Android
+    /// `onDestroy` with `isFinishing`). Not on going to the background:
+    /// that would burn every tab and login each time the user switches
+    /// apps. When the OS kills the app without notice,
+    /// [`on_launch`](Self::on_launch) burns instead. With
     /// [`clear_on_exit`](pb_privacy::PrivacyPolicy::clear_on_exit) this
     /// burns: website data, tabs and pending history are gone.
     ///
@@ -56,19 +60,24 @@ impl Core {
         }
     }
 
-    /// Burn; if the engine refuses the first clear, still close every tab
-    /// and drop pending history. Returns whether website data is gone.
+    /// Burn; if the engine refuses to clear website data, still empty the
+    /// browser the way a burn does (every tab and the closed-tab list gone,
+    /// nothing woken or loaded) and drop pending history. Returns whether
+    /// website data is gone.
     fn burn_for_exit(&mut self) -> bool {
         match self.burn() {
             Ok(_) => true,
+            Err(Error::BurnIncomplete) => false,
             Err(_) => {
-                // The burn gate failed (nothing closed) or only the last
-                // clear failed (all closed). Leaving the app, the tabs must
-                // go either way; closing an already-empty browser is a no-op.
-                let ids: Vec<_> = self.state.tabs().iter().map(|t| t.id).collect();
-                for id in ids {
-                    let _ = self.dispatch(pb_state::Command::CloseTab(id));
+                let mut next = self.state.clone();
+                let effects = next.apply(pb_state::Command::Burn).unwrap_or_default();
+                for effect in effects {
+                    if let pb_state::Effect::CloseTab(id) = effect {
+                        // Best effort: the app is leaving.
+                        let _ = self.engine.close_tab(id);
+                    }
                 }
+                self.state = next;
                 self.history.clear();
                 false
             }

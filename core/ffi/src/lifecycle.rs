@@ -5,8 +5,9 @@ use crate::{BrowserCore, BrowserError, BrowserSnapshot};
 
 #[uniffi::export]
 impl BrowserCore {
-    /// The app is exiting or going to the background. Follow the plan for
-    /// the session file and history (with clear-on-exit, this burns).
+    /// The app is really exiting (quit, or the OS terminating it), not
+    /// going to the background. Follow the plan for the session file and
+    /// history (with clear-on-exit, this burns).
     pub fn on_exit(&self) -> ExitPlanInfo {
         let p = self.lock().on_exit();
         ExitPlanInfo {

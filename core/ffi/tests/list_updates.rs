@@ -106,8 +106,8 @@ fn a_shell_gets_hiding_css_for_a_page_and_its_elements() {
     core.install_rules(rules).unwrap();
     let matcher = core.request_matcher().unwrap();
     let page = matcher.page_cosmetics("https://news.example/".into());
-    assert_eq!(page.hide_css(), ".promo{display:none!important}");
+    assert_eq!(page.hide_css(), ".promo{display:none!important}\n");
     assert!(!page.generic_hide_off());
     let css = matcher.generic_cosmetics(page, vec!["ad-banner".into()], vec![]);
-    assert_eq!(css, ".ad-banner{display:none!important}");
+    assert_eq!(css, ".ad-banner{display:none!important}\n");
 }

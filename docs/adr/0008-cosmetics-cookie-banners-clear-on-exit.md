@@ -1,6 +1,7 @@
 # 0008. Cosmetic filtering, cookie-banner lists and clear on exit
 
-- Status: Accepted
+- Status: Proposed (accepted once the owner confirms the `clear_on_exit`
+  default below)
 - Date: 2026-12-28
 
 ## Context
@@ -36,7 +37,12 @@ everything when they close it (roadmap #28, #29, #30).
   saved bundle again. For that rebuild only, the same version is accepted,
   so the anti-rollback rule of ADR 0007 still holds.
 - **Clear on exit.** `PrivacyPolicy::clear_on_exit` makes `Core::on_exit`
-  burn: website data, tabs and pending history are gone. The returned plan
+  burn: website data, tabs, closed tabs and pending history are gone. If
+  the engine refuses the clear, the browser is still emptied without
+  waking or loading any tab. Shells call `on_exit` only on real
+  termination (quit on macOS, `applicationWillTerminate` on iOS, a
+  finishing activity on Android), never on going to the background, so
+  switching apps does not sign the user out of every site. The returned plan
   tells the shell to delete the saved session and clear history, even if
   the engine failed (`website_data_cleared: false`). Phones can kill an app
   without warning, so `Core::on_launch` burns again at start when the
@@ -53,9 +59,12 @@ everything when they close it (roadmap #28, #29, #30).
 ## Consequences
 
 - Per-request engines keep cosmetic rules in memory, about a few MB for
-  EasyList. `page_cosmetics` takes about 1.5 µs and `generic_cosmetics`
-  about 29 µs for 250 names over 20,000 rules. Both are cheap enough for
-  the engine's content-script callback.
+  EasyList. With 20,000 site rules and 3,000 generic non-class rules (which
+  `adblock-rust` returns for every page), `page_cosmetics` takes about
+  0.65 ms, once per navigation and off the UI thread; about 0.27 ms of it is
+  `adblock-rust` itself. `generic_cosmetics` takes about 43 µs for 250
+  names. Each selector gets its own CSS rule, so one the engine cannot
+  parse hides nothing but itself.
 - The bundle layout gained a category byte per list. No bundle has been
   published yet, so no migration is needed.
 - `on_launch` may clear website data at start. The engine does that

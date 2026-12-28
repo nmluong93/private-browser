@@ -95,23 +95,32 @@ impl Matcher {
     }
 }
 
-/// One rule hiding every selector. Selectors come from signed lists, but a
-/// `{` or `}` would break out of the rule, so those are dropped.
+/// One rule per selector, so a selector the engine cannot parse (a
+/// procedural one, or a newer syntax) drops only its own rule. Selectors
+/// come from signed lists, but anything that could leave its rule is
+/// dropped: braces, comment openers, `@` rules, and backslashes, which
+/// could escape the others.
 fn stylesheet(selectors: &[&str]) -> String {
-    const RULE: &str = "{display:none!important}";
-    let safe = |s: &&&str| !s.is_empty() && !s.contains(['{', '}']);
-    let total: usize = selectors.iter().filter(safe).map(|s| s.len() + 1).sum();
-    if total == 0 {
-        return String::new();
-    }
-    let mut css = String::with_capacity(total + RULE.len());
-    for (i, s) in selectors.iter().filter(safe).enumerate() {
-        if i > 0 {
-            css.push(',');
-        }
+    const RULE: &str = "{display:none!important}\n";
+    // One pass over the bytes: `/*` and `*/` both need a `/` and a `*`,
+    // so rejecting `*` next to `/` is enough.
+    let safe = |s: &&&str| {
+        let b = s.as_bytes();
+        !b.is_empty()
+            && b[0] != b'@'
+            && !b.iter().any(|c| matches!(c, b'{' | b'}' | b'\\' | b';'))
+            && !b.windows(2).any(|w| w == b"/*" || w == b"*/")
+    };
+    let total: usize = selectors
+        .iter()
+        .filter(safe)
+        .map(|s| s.len() + RULE.len())
+        .sum();
+    let mut css = String::with_capacity(total);
+    for s in selectors.iter().filter(safe) {
         css.push_str(s);
+        css.push_str(RULE);
     }
-    css.push_str(RULE);
     css
 }
 
@@ -128,7 +137,10 @@ mod tests {
     fn site_rules_hide_only_on_their_site() {
         let m = matcher("news.example##.promo\nnews.example###sidebar-ad\n");
         let page = m.page_cosmetics("https://news.example/story");
-        assert_eq!(page.hide_css, "#sidebar-ad,.promo{display:none!important}");
+        assert_eq!(
+            page.hide_css,
+            "#sidebar-ad{display:none!important}\n.promo{display:none!important}\n"
+        );
         assert!(
             m.page_cosmetics("https://other.example/")
                 .hide_css
@@ -145,7 +157,10 @@ mod tests {
             &["ad-banner".into(), "content".into()],
             &["top-ad".into()],
         );
-        assert_eq!(css, "#top-ad,.ad-banner{display:none!important}");
+        assert_eq!(
+            css,
+            "#top-ad{display:none!important}\n.ad-banner{display:none!important}\n"
+        );
         assert!(
             m.generic_cosmetics(&page, &["content".into()], &[])
                 .is_empty()
@@ -192,12 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn selectors_that_could_break_out_of_the_rule_are_dropped() {
+    fn regression_one_bad_selector_cannot_void_or_escape_the_others() {
         assert_eq!(
             stylesheet(&[".a", "x{}body", ".b"]),
-            ".a,.b{display:none!important}"
+            ".a{display:none!important}\n.b{display:none!important}\n"
         );
-        assert!(stylesheet(&["}"]).is_empty());
+        for bad in ["}", ".a/*", "@import url(x)", ".a\\7d", ".a;b", "*/"] {
+            assert!(stylesheet(&[bad]).is_empty(), "{bad}");
+        }
     }
 
     #[test]
