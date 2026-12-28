@@ -52,7 +52,8 @@ struct Plan {
 
 /// `adblock-rust`'s id of a network rule, `badfilter` ignored.
 fn rule_id(line: &str) -> Option<u64> {
-    NetworkFilter::parse(line, false, ParseOptions::default())
+    // `adblock-rust` trims each line before parsing it.
+    NetworkFilter::parse(line.trim(), false, ParseOptions::default())
         .ok()
         .map(|f| f.get_id())
 }
@@ -303,5 +304,17 @@ news.test##.ad
             "||a.example^$3p,redirect=noop.js\n||a.example^$redirect=noop.js,third-party,badfilter\n",
         );
         assert_eq!(out, "");
+    }
+
+    #[test]
+    fn regression_a_badfilter_with_surrounding_whitespace_is_resolved() {
+        for badfilter in [
+            "||a.example^$badfilter ",
+            "  ||a.example^$badfilter",
+            "\t||a.example^$badfilter\t",
+        ] {
+            let out = one(&format!("||a.example^$redirect=noop.js\n{badfilter}\n"));
+            assert_eq!(out, "||a.example^\n", "{badfilter:?}");
+        }
     }
 }
