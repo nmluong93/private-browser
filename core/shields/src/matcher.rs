@@ -3,7 +3,7 @@ use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
 
 use crate::list::check_count;
-use crate::{Decision, Error, FilterList, MAX_URL_BYTES, RequestInfo};
+use crate::{Decision, Error, FilterList, MAX_URL_BYTES, Redirects, RequestInfo};
 
 /// Answers "block or allow?" for each network request, using `adblock-rust`.
 ///
@@ -35,6 +35,13 @@ impl Matcher {
         })
     }
 
+    /// Serve these stand-ins for `$redirect=` rules (ADR 0014). Without
+    /// them, such rules just block.
+    pub fn with_redirects(mut self, redirects: Redirects) -> Self {
+        self.engine.use_resources(redirects.into_inner());
+        self
+    }
+
     pub(crate) fn engine(&self) -> &Engine {
         &self.engine
     }
@@ -56,10 +63,15 @@ impl Matcher {
         else {
             return Decision::Allow;
         };
-        if self.engine.check_network_request(&req).should_block() {
-            Decision::Block
-        } else {
-            Decision::Allow
+        let result = self.engine.check_network_request(&req);
+        if !result.should_block() {
+            // A `redirect-rule` alone never blocks (`adblock-rust` may
+            // still name a redirect for it).
+            return Decision::Allow;
+        }
+        match result.redirect {
+            Some(url) if url.starts_with("data:") => Decision::Redirect(url),
+            _ => Decision::Block,
         }
     }
 }

@@ -4,8 +4,8 @@
 ! Ad network: block everything except its consent script.
 ||adnet.example^
 @@||adnet.example/consent.js
-! Tracker
-||metrics.example^
+! Tracker (a stand-in where the engine can serve one, a block elsewhere)
+||metrics.example^$redirect=noop.js
 ! Path rule
 /adserver/*
 ! Social widgets only when embedded by another site

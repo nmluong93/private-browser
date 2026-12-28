@@ -97,3 +97,10 @@ version bump and a migration note here.
   with `ErrorAction`s; `Core::continue_over_http` and
   `Error::NoHttpFallback`; `MAX_HTTP_SITES`. Failed pages no longer queue
   history visits.
+- Redirect stand-ins (ADR 0014): `Decision::Redirect(data_url)` and
+  `Decision::blocks()` (`Decision` is no longer `Copy`; breaking for
+  exhaustive matches, pre-1.0). Per-request matchers built by
+  `compile_bundle` serve the bundle's stand-ins; `pb-shields` adds
+  `Redirects`, `Matcher::with_redirects` and
+  `VerifiedBundle::redirects`. The WebKit compiler now keeps `redirect=`
+  rules as block rules (they used to be dropped).

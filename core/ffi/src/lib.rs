@@ -16,6 +16,7 @@ mod history;
 mod lifecycle;
 mod load_errors;
 mod protection;
+mod requests;
 mod sealed;
 mod types;
 
@@ -30,6 +31,7 @@ pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
+pub use requests::RequestDecision;
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
 pub use types::{
     AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,

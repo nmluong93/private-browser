@@ -11,7 +11,7 @@ use pb_shields::{BlockingStrategy, PageScripts, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
-use crate::load_errors::{HttpsFallback, is_http};
+use crate::https_fallback::{HttpsFallback, is_http};
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {

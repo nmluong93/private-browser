@@ -29,7 +29,10 @@ pub enum LoadError {
     /// The server did not answer in time.
     TimedOut,
     /// The secure connection failed (bad or untrusted certificate, failed
-    /// TLS handshake). The browser never offers to ignore this.
+    /// TLS handshake). The browser never offers to ignore this. When the
+    /// core upgraded the page from `http`, it reports the failure as
+    /// [`LoadError::HttpsUnavailable`] instead: the user may then choose
+    /// plain HTTP for the site, but never the broken HTTPS (ADR 0013).
     InsecureConnection,
     /// The site has no working HTTPS. Engines that know it (an HTTPS-only
     /// mode) may report it directly; otherwise the core concludes it when
@@ -212,6 +215,12 @@ mod tests {
             );
             assert!(shown.contains('3'), "{shown}");
         }
+    }
+
+    #[test]
+    fn load_errors_stay_one_byte() {
+        // Every tab carries one; keep it a plain code.
+        assert_eq!(std::mem::size_of::<Option<LoadError>>(), 1);
     }
 
     #[test]

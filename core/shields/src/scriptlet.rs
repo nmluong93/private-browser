@@ -51,33 +51,10 @@ impl Resources {
     /// they depend on. Dropped: template-style scripts (unsafe argument
     /// handling), `trusted-*` scriptlets and anything that needs a
     /// permission or depends on such a resource, and redirect resources
-    /// such as images (not used yet).
+    /// such as images (see [`Redirects`](crate::Redirects)).
     pub fn parse(json: &str) -> Result<Self, Error> {
-        if json.len() > MAX_LIST_BYTES {
-            return Err(Error::ListTooLarge {
-                bytes: json.len(),
-                limit: MAX_LIST_BYTES,
-            });
-        }
-        let all: Vec<Resource> =
-            serde_json::from_str(json).map_err(|_| Error::ResourcesMalformed)?;
-        if all.len() > MAX_RESOURCES {
-            return Err(Error::ResourcesMalformed);
-        }
-        let mut kept = Vec::with_capacity(all.len());
-        for r in all {
-            let names_ok = valid_name(&r.name)
-                && r.aliases.len() <= MAX_ALIASES
-                && r.aliases.iter().all(|a| valid_name(a))
-                && r.dependencies.len() <= MAX_DEPENDENCIES
-                && r.dependencies.iter().all(|d| valid_name(d));
-            if !names_ok || r.content.len() > MAX_RESOURCE_BYTES {
-                return Err(Error::ResourcesMalformed);
-            }
-            if is_safe_script(&r) {
-                kept.push(r);
-            }
-        }
+        let mut kept = parse_checked(json)?;
+        kept.retain(is_safe_script);
         // Drop scriptlets whose helpers were dropped, until none is left
         // (a dependency can depend on another). Dependencies must use the
         // canonical name: `adblock-rust` detects a cycle by canonical name
@@ -125,9 +102,42 @@ impl std::fmt::Debug for Resources {
     }
 }
 
-fn is_safe_script(r: &Resource) -> bool {
+/// Parse a resources list and check what every resource must meet: the
+/// list's size, the number of resources, plain file names and the size of
+/// each one. Any violation rejects the whole list.
+pub(crate) fn parse_checked(json: &str) -> Result<Vec<Resource>, Error> {
+    if json.len() > MAX_LIST_BYTES {
+        return Err(Error::ListTooLarge {
+            bytes: json.len(),
+            limit: MAX_LIST_BYTES,
+        });
+    }
+    let all: Vec<Resource> = serde_json::from_str(json).map_err(|_| Error::ResourcesMalformed)?;
+    if all.len() > MAX_RESOURCES {
+        return Err(Error::ResourcesMalformed);
+    }
+    for r in &all {
+        let names_ok = valid_name(&r.name)
+            && r.aliases.len() <= MAX_ALIASES
+            && r.aliases.iter().all(|a| valid_name(a))
+            && r.dependencies.len() <= MAX_DEPENDENCIES
+            && r.dependencies.iter().all(|d| valid_name(d));
+        if !names_ok || r.content.len() > MAX_RESOURCE_BYTES {
+            return Err(Error::ResourcesMalformed);
+        }
+    }
+    Ok(all)
+}
+
+/// Resources named or aliased `trusted-*`, or needing a permission, are
+/// never used: lists get no permissions.
+pub(crate) fn is_privileged(r: &Resource) -> bool {
     let trusted = |n: &String| n.starts_with("trusted-");
-    if r.permission.to_bits() != 0 || trusted(&r.name) || r.aliases.iter().any(trusted) {
+    r.permission.to_bits() != 0 || trusted(&r.name) || r.aliases.iter().any(trusted)
+}
+
+fn is_safe_script(r: &Resource) -> bool {
+    if is_privileged(r) {
         return false;
     }
     let Ok(content) = BASE64.decode(&r.content) else {

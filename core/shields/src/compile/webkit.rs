@@ -24,7 +24,10 @@ const RESERVED_RULES: usize = 1;
 pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
     check_count(&lists)?;
     let important = important_rules(&lists);
-    let mut rules = to_content_blocking(lists.into_iter().map(FilterList::into_text))?;
+    let texts = lists
+        .into_iter()
+        .map(|l| redirects_as_blocks(l.into_text()));
+    let mut rules = to_content_blocking(texts)?;
     // WebKit has no `$important`, and `adblock-rust` puts every exception
     // (`ignore-previous-rules`) last. Repeating the important block rules
     // after them makes them win over exceptions, as on per-request engines.
@@ -97,6 +100,58 @@ fn to_content_blocking(texts: impl Iterator<Item = String>) -> Result<Vec<CbRule
         .into_content_blocking()
         .map_err(|()| Error::CompileFailed)?;
     Ok(rules)
+}
+
+/// WebKit cannot serve a stand-in, and the converter drops every rule
+/// with a `redirect=` option, which would let those requests through.
+/// Keep them as plain block rules instead (ADR 0014): drop the option from
+/// block rules, and drop `redirect-rule=` lines (they never block) and
+/// redirect exceptions (`@@...$redirect=...` only cancels the stand-in).
+fn redirects_as_blocks(text: String) -> String {
+    if !text.contains("redirect") {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        match without_redirect(line) {
+            Some(kept) => out.push_str(kept.as_ref()),
+            None => continue,
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The line to keep for `line`, or `None` to drop it.
+fn without_redirect(line: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
+    let is_cosmetic = ["##", "#@#", "#$#", "#?#"].iter().any(|m| line.contains(m));
+    if is_cosmetic || line.starts_with(['!', '[']) {
+        return Some(Cow::Borrowed(line));
+    }
+    let Some((pattern, opts)) = line.rsplit_once('$') else {
+        return Some(Cow::Borrowed(line));
+    };
+    let is_redirect = |o: &str| {
+        let o = o.trim();
+        o.starts_with("redirect=") || o.starts_with("redirect-rule=") || o == "redirect"
+    };
+    if !opts.split(',').any(is_redirect) {
+        return Some(Cow::Borrowed(line));
+    }
+    if line.starts_with("@@")
+        || opts
+            .split(',')
+            .any(|o| o.trim().starts_with("redirect-rule"))
+    {
+        return None;
+    }
+    let kept: Vec<&str> = opts.split(',').filter(|o| !is_redirect(o)).collect();
+    if kept.is_empty() {
+        Some(Cow::Borrowed(pattern))
+    } else {
+        Some(Cow::Owned(format!("{pattern}${}", kept.join(","))))
+    }
 }
 
 /// Network block rules carrying the `important` option, one per line.
@@ -292,5 +347,47 @@ mod tests {
             append_site_exceptions(b"not json", &ex),
             Err(Error::CompileFailed)
         );
+    }
+
+    #[test]
+    fn regression_redirect_rules_still_block_on_webkit() {
+        let rules = rules_for(
+            "||analytics.example/ga.js$script,redirect=noop.js\n||pixel.example^$redirect=1x1.gif",
+        );
+        let blocks = actions(&rules).iter().filter(|a| **a == "block").count();
+        assert_eq!(blocks, 2, "{rules:?}");
+        let filters: Vec<&str> = rules
+            .iter()
+            .filter_map(|r| r.pointer("/trigger/url-filter").and_then(Value::as_str))
+            .collect();
+        assert!(
+            filters.iter().any(|f| f.contains("analytics")),
+            "{filters:?}"
+        );
+        assert!(filters.iter().any(|f| f.contains("pixel")), "{filters:?}");
+    }
+
+    #[test]
+    fn redirect_only_rules_and_redirect_exceptions_are_dropped() {
+        assert_eq!(
+            without_redirect("||cdn.test/a.js$redirect-rule=noop.js"),
+            None
+        );
+        assert_eq!(
+            without_redirect("@@||ads.example^$redirect=noop.js,domain=a.test"),
+            None
+        );
+        assert_eq!(
+            without_redirect("||ads.example^$script,redirect=noop.js,third-party").as_deref(),
+            Some("||ads.example^$script,third-party")
+        );
+        assert_eq!(
+            without_redirect("||ads.example^$redirect=noop.js").as_deref(),
+            Some("||ads.example^")
+        );
+        // Other lines pass through unchanged.
+        for line in ["||x.test^$script", "news.test##.ad", "! redirect=noop.js"] {
+            assert_eq!(without_redirect(line).as_deref(), Some(line));
+        }
     }
 }

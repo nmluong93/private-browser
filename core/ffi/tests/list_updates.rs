@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ed25519_dalek::{Signer, SigningKey};
 use pb_api::{ListCategory, bundle_body, bundle_signing_message};
-use pb_ffi::{BrowserCore, BrowserError, ResourceKind, default_policy};
+use pb_ffi::{BrowserCore, BrowserError, RequestDecision, ResourceKind, default_policy};
 use pb_ports::fakes::FakeEngine;
 use support::{EngineFake, PerRequestFake, caps};
 
@@ -140,4 +140,48 @@ fn a_shell_gets_the_scriptlet_script_for_a_page() {
     );
     let other = || "https://other.example/".to_owned();
     assert!(core.page_script(other(), other()).is_empty());
+}
+
+#[test]
+fn a_per_request_shell_serves_redirect_stand_ins() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let resources = r#"[{"name":"noop.js","kind":{"mime":"application/javascript"},"content":"KGZ1bmN0aW9uKCl7fSkoKTs="}]"#;
+    let mut bundle = bundle_body(
+        1,
+        &[
+            (
+                ListCategory::AdsAndTrackers,
+                "||analytics.example^$script,redirect=noop.js\n||ads.example^\n",
+            ),
+            (ListCategory::Resources, resources),
+        ],
+    )
+    .unwrap();
+    bundle.extend_from_slice(&key.sign(&bundle_signing_message(&bundle)).to_bytes());
+    let core = core();
+    core.install_rules(core.compile_bundle(bundle, trusted).unwrap())
+        .unwrap();
+    let matcher = core.request_matcher().unwrap();
+    let ask = |url: &str| {
+        matcher.decide(
+            url.into(),
+            "https://site.test/".into(),
+            ResourceKind::Script,
+        )
+    };
+    assert_eq!(
+        ask("https://analytics.example/ga.js"),
+        RequestDecision::Redirect {
+            data_url: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7fSkoKTs=".into()
+        }
+    );
+    assert_eq!(ask("https://ads.example/a.js"), RequestDecision::Block);
+    assert_eq!(ask("https://cdn.test/app.js"), RequestDecision::Allow);
+    // Shells that only cancel still block the redirected request.
+    assert!(matcher.should_block(
+        "https://analytics.example/ga.js".into(),
+        "https://site.test/".into(),
+        ResourceKind::Script
+    ));
 }
