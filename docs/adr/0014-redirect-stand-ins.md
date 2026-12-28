@@ -50,7 +50,8 @@ Two problems before this ADR:
     unless `important`;
   - redirect exceptions of any kind lose the option and stay exceptions,
     as `adblock-rust` also treats them as network exceptions;
-  - `badfilter` is resolved before the rewrite, across all lists (a fix
+  - `badfilter` is resolved before the rewrite, across all lists and by
+    `adblock-rust`'s own rule ids (a fix
     list usually disables another list's rule): a `badfilter` for a
     redirect rule disables exactly that rule, resource included, and a
     plain `badfilter` whose target matches a rewritten redirect rule

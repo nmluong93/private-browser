@@ -10,16 +10,20 @@
 //!   unless `important` (then they block);
 //! - redirect exceptions of any kind lose the option and stay exceptions
 //!   (`adblock-rust` also treats them as network exceptions);
-//! - `badfilter` is resolved here, across all lists, for every rule it
-//!   could confuse once redirect options are gone: a `badfilter` for a
-//!   redirect rule disables exactly that rule (resource included), and a
-//!   plain `badfilter` whose target looks like a rewritten redirect rule
-//!   disables only the plain rules, as it does per request.
+//! - `badfilter` is resolved here, across all lists and by
+//!   `adblock-rust`'s own rule ids, for every rule it could confuse once
+//!   redirect options are gone: a `badfilter` for a redirect rule
+//!   disables exactly that rule (resource included), and a plain
+//!   `badfilter` whose target matches a rewritten redirect rule disables
+//!   only the plain rules, as it does per request.
 //!
 //! The property test in `tests/properties.rs` checks that the matcher and
 //! the WebKit rules block the same requests for all of these forms.
 
 use std::collections::HashSet;
+
+use adblock::filters::network::NetworkFilter;
+use adblock::lists::ParseOptions;
 
 /// Rewrite every list. Lists without redirect options are returned as
 /// they are, unless a `badfilter` elsewhere needs resolving in them.
@@ -33,35 +37,56 @@ pub(crate) fn redirects_as_blocks(texts: Vec<String>) -> Vec<String> {
 }
 
 /// What to drop, decided over all lists first (a fix list usually
-/// disables a rule of another list).
+/// disables a rule of another list). Rules are identified the way
+/// `adblock-rust` identifies them for `badfilter` (its own filter id,
+/// which ignores option order, aliases and case), so this agrees with the
+/// per-request matcher.
 struct Plan {
-    /// Redirect rules disabled by a `badfilter` (full key).
-    disabled_redirects: HashSet<String>,
-    /// Plain rules disabled by a `badfilter` whose target looks like a
-    /// rewritten redirect rule: resolved here so the badfilter line can go
-    /// and the rewritten rule survives.
-    disabled_plain: HashSet<String>,
+    /// Ids of every `badfilter` line's target.
+    badfiltered: HashSet<u64>,
+    /// Plain rules (and their `badfilter` lines) to drop here: the target
+    /// matches a rewritten redirect rule, so leaving the `badfilter` to the
+    /// converter would disable that rule too.
+    disabled_plain: HashSet<u64>,
+}
+
+/// `adblock-rust`'s id of a network rule, `badfilter` ignored.
+fn rule_id(line: &str) -> Option<u64> {
+    NetworkFilter::parse(line, false, ParseOptions::default())
+        .ok()
+        .map(|f| f.get_id())
 }
 
 impl Plan {
     fn new(texts: &[String]) -> Self {
-        let lines = || texts.iter().flat_map(|t| t.lines()).filter_map(Line::parse);
-        let disabled_redirects: HashSet<String> = lines()
-            .filter(|l| l.badfilter && l.redirect)
-            .map(|l| l.key())
+        if !texts.iter().any(|t| t.contains("badfilter")) {
+            return Self {
+                badfiltered: HashSet::new(),
+                disabled_plain: HashSet::new(),
+            };
+        }
+        let lines = || {
+            texts
+                .iter()
+                .flat_map(|t| t.lines())
+                .filter_map(|raw| Line::parse(raw).map(|l| (raw, l)))
+        };
+        let badfiltered: HashSet<u64> = lines()
+            .filter(|(_, l)| l.badfilter)
+            .filter_map(|(raw, _)| rule_id(raw))
             .collect();
-        let rewritten: HashSet<String> = lines()
-            .filter(|l| l.redirect && !l.badfilter && !disabled_redirects.contains(&l.key()))
-            .filter(|l| l.keeps_blocking())
-            .map(|l| l.rewritten_key())
+        let rewritten: HashSet<u64> = lines()
+            .filter(|(_, l)| l.redirect && !l.badfilter && l.keeps_blocking())
+            .filter(|(raw, _)| rule_id(raw).is_none_or(|id| !badfiltered.contains(&id)))
+            .filter_map(|(_, l)| rule_id(&l.rewritten()))
             .collect();
         let disabled_plain = lines()
-            .filter(|l| l.badfilter && !l.redirect)
-            .map(|l| l.key())
-            .filter(|k| rewritten.contains(k))
+            .filter(|(_, l)| l.badfilter && !l.redirect)
+            .filter_map(|(raw, _)| rule_id(raw))
+            .filter(|id| rewritten.contains(id))
             .collect();
         Self {
-            disabled_redirects,
+            badfiltered,
             disabled_plain,
         }
     }
@@ -70,7 +95,7 @@ impl Plan {
         let mut out = String::with_capacity(text.len());
         for line in text.lines() {
             match Line::parse(line) {
-                Some(l) if !self.keep(&l) => continue,
+                Some(l) if !self.keep(line, &l) => continue,
                 Some(l) if l.redirect => out.push_str(&l.rewritten()),
                 // Lines without a redirect stay exactly as written.
                 _ => out.push_str(line),
@@ -80,14 +105,16 @@ impl Plan {
         out
     }
 
-    fn keep(&self, l: &Line<'_>) -> bool {
+    fn keep(&self, raw: &str, l: &Line<'_>) -> bool {
         if l.redirect {
-            !l.badfilter && !self.disabled_redirects.contains(&l.key()) && l.keeps_blocking()
+            let disabled = !self.badfiltered.is_empty()
+                && rule_id(raw).is_some_and(|id| self.badfiltered.contains(&id));
+            !l.badfilter && !disabled && l.keeps_blocking()
         } else if self.disabled_plain.is_empty() {
             true
         } else {
             // The badfilter line itself and the plain rules it targets.
-            !self.disabled_plain.contains(&l.key())
+            rule_id(raw).is_none_or(|id| !self.disabled_plain.contains(&id))
         }
     }
 }
@@ -152,26 +179,6 @@ impl<'a> Line<'a> {
     /// is gone: a `redirect-rule=` block rule does not, unless important.
     fn keeps_blocking(&self) -> bool {
         !self.rule_only || self.pattern.starts_with("@@") || self.opts.contains(&"important")
-    }
-
-    /// Identifies a rule for `badfilter`: pattern and options (redirect
-    /// resource included), in any order.
-    fn key(&self) -> String {
-        let mut opts = self.opts.clone();
-        opts.sort_unstable();
-        format!("{}${}", self.pattern, opts.join(","))
-    }
-
-    /// The key of the rule as WebKit gets it.
-    fn rewritten_key(&self) -> String {
-        let mut opts: Vec<&str> = self
-            .opts
-            .iter()
-            .copied()
-            .filter(|o| !Self::is_redirect_opt(o))
-            .collect();
-        opts.sort_unstable();
-        format!("{}${}", self.pattern, opts.join(","))
     }
 
     /// The line for WebKit: the pattern with the non-redirect options.
@@ -267,5 +274,34 @@ news.test##.ad
     fn lists_without_redirects_are_untouched() {
         let lists = vec!["||a.example^\n||a.example^$badfilter\n".to_owned()];
         assert_eq!(redirects_as_blocks(lists.clone()), lists);
+    }
+
+    #[test]
+    fn regression_badfilter_spellings_match_like_the_matcher() {
+        for (rule, plain_badfilter) in [
+            (
+                "||a.example^$third-party,redirect=noop.js",
+                "||a.example^$3p,badfilter",
+            ),
+            (
+                "||a.example^$domain=n.example|m.example,redirect=noop.js",
+                "||a.example^$domain=m.example|n.example,badfilter",
+            ),
+            ("||a.example^$redirect=noop.js", "||A.example^$badfilter"),
+        ] {
+            let out = one(&format!("{rule}\n{plain_badfilter}\n"));
+            // The plain badfilter targets the rewritten rule's form: it is
+            // resolved here and the redirect rule keeps blocking.
+            assert_eq!(out.lines().count(), 1, "{out}");
+            assert!(!out.contains("badfilter"), "{out}");
+        }
+    }
+
+    #[test]
+    fn a_redirect_badfilter_with_an_alias_disables_its_rule() {
+        let out = one(
+            "||a.example^$3p,redirect=noop.js\n||a.example^$redirect=noop.js,third-party,badfilter\n",
+        );
+        assert_eq!(out, "");
     }
 }

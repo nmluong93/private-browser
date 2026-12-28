@@ -88,6 +88,10 @@ fn rule() -> impl Strategy<Value = String> {
         "$redirect=other.js",
         "$redirect=other.js,badfilter",
         "$badfilter",
+        // Aliases: the same rule written differently.
+        "$3p,redirect=noop.js",
+        "$third-party,badfilter",
+        "$3p,badfilter",
     ]);
     let exception = prop::sample::select(vec![
         "/ok",
