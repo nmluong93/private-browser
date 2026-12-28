@@ -49,7 +49,7 @@ fn deletes_and_clears_keep_listing_and_eviction_in_step() {
     s.record(&[visit(&page(8))]).unwrap();
     assert_eq!(s.expire_history(5 * HOUR).unwrap(), 2);
     assert_eq!(urls(&s, 10, 0), [page(8), page(3)]);
-    assert_eq!(urls(&s, 1, 1), [page(3)], "expired keys left the order");
+    assert_eq!(urls(&s, 1, 1), [page(3)]);
     s.record(&[visit(&page(4))]).unwrap();
     p.advance_ms(3 * HOUR);
     s.record(&[visit(&page(9))]).unwrap();
