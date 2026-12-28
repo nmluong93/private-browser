@@ -21,7 +21,8 @@ the same devices in Phase 0 and enforced in CI from Phase 1. A regression over
 Core-level targets (checked with benchmarks in each crate's `benches/`).
 Every benchmark has a time budget in `tools/perf/budgets.toml`, about 3x
 its measured median, and `scripts/check_bench_budgets.py` fails when one
-is over budget, has no budget, or no longer runs:
+is over budget, has no budget, or no longer runs. CI runs it in the
+"Performance budgets" job; locally:
 
 ```sh
 cd core && rm -rf target/criterion && cargo bench -p pb-api -p pb-data -p pb-shields \

@@ -44,6 +44,8 @@ def load_budgets(path: Path) -> dict[str, int]:
     if not data.get("benchmarks"):
         raise ValueError("no budgets")
     for name, entry in data.get("benchmarks", {}).items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"{name}: must be a table with budget_ns")
         budget = entry.get("budget_ns")
         if not isinstance(budget, int) or budget <= 0:
             raise ValueError(f"{name}: budget_ns must be a positive integer")

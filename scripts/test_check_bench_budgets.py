@@ -76,6 +76,8 @@ class CheckBenchBudgets(unittest.TestCase):
         self.assertEqual(code, 2)
         code, _ = self.run_check("not toml [")
         self.assertEqual(code, 2)
+        code, _ = self.run_check("[benchmarks]\nfast = 5\n")
+        self.assertEqual(code, 2)
 
     def test_no_results_or_no_budgets_never_pass(self) -> None:
         self.criterion.mkdir()
