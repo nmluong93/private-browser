@@ -17,10 +17,11 @@ not outlive it (privacy rule 4).
 
 - **The core decides; the shell asks and grants.** In the engine's
   permission callback the shell calls `Core::permission_prompt(tab,
-  permission)`, which returns `Allow`, `Block` or `Ask { site }`. For
-  `Ask`, the shell shows its native prompt naming `site` and calls
-  `Core::answer_permission(tab, permission, site, answer)`, which returns
-  whether to grant. Both are O(1) on the UI thread.
+  permission, page_url)`, which returns `Allow`, `Block` or `Ask { site }`.
+  For `Ask`, the shell shows its native prompt naming `site` and calls
+  `Core::answer_permission(tab, permission, page_url, site, answer)`,
+  which returns whether to grant. Both are O(log sites + dismissals),
+  bounded, on the UI thread.
 - **The site is the tab's, never the engine's.** The core looks up the
   tab's own URL and uses `site_host` (the address bar's site), so a
   request from an embedded frame is answered for the site the user sees.

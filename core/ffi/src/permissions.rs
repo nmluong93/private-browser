@@ -268,6 +268,15 @@ mod tests {
     }
 
     #[test]
+    fn allow_info_debug_hides_the_site() {
+        let a = SiteAllowInfo {
+            site: "secret.test".into(),
+            permissions: vec![PermissionKind::Camera],
+        };
+        assert_eq!(format!("{a:?}"), "SiteAllowInfo(1 permissions)");
+    }
+
+    #[test]
     fn prompt_debug_hides_the_site() {
         let p = PermissionPromptInfo::Ask {
             site: "secret.test".into(),

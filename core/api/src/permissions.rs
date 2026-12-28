@@ -210,9 +210,9 @@ impl Core {
     /// Fails with [`Error::PermissionSiteChanged`] when the tab has left
     /// `site` since the prompt was shown: the shell refuses the request
     /// and nothing is remembered, so an answer never lands on a site the
-    /// user did not see. Never grants what the prompt would refuse
-    /// (notifications in a private tab, a site blocked meanwhile in
-    /// settings).
+    /// user did not see. Never grants notifications in a private tab.
+    /// `AllowOnce` respects a Block set in settings while the prompt was
+    /// up; `AllowAlways` is the newer explicit answer and replaces it.
     pub fn answer_permission(
         &mut self,
         tab: TabId,
