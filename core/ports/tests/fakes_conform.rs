@@ -135,10 +135,20 @@ fn fake_engines_with_and_without_page_zoom_conform() {
 }
 
 #[test]
-fn the_fake_engine_records_muting() {
+fn the_fake_engine_records_muting_only_with_the_capability() {
     use pb_ports::fakes::EngineCall;
-    use pb_ports::{EnginePort, TabId};
-    let engine = FakeEngine::default();
+    use pb_ports::{EnginePort, PortError, TabId};
+    let without = FakeEngine::default();
+    without.open_tab(TabId(1), false).unwrap();
+    assert!(matches!(
+        without.set_muted(TabId(1), true),
+        Err(PortError::Unsupported)
+    ));
+    let engine = FakeEngine::with_capabilities(EngineCapabilities {
+        tab_audio: true,
+        ..EngineCapabilities::default()
+    });
+    conformance::engine(&engine);
     engine.open_tab(TabId(1), false).unwrap();
     engine.set_muted(TabId(1), true).unwrap();
     assert!(engine.tab(TabId(1)).unwrap().muted);
