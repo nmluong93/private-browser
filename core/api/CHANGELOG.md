@@ -47,11 +47,12 @@ version bump and a migration note here.
   `HistoryEntry`, `Bookmark`, `Suggestion`, `StoreError`, `MAX_HISTORY` and
   `MAX_BOOKMARKS`. New `Core::take_history_updates` and
   `MAX_PENDING_HISTORY`. New `Error::Store`.
-- Burn: `Command::Burn` and `Core::burn`. `EnginePort` gained
+- Burn: `Command::Burn`, `Core::burn` and `Error::BurnIncomplete`. `EnginePort` gained
   `clear_website_data`, and `PlatformPort` gained `fill_random` (breaking
   for adapters; pre-1.0). Re-exports `PlatformPort` and `SecureStore`.
 - Signed list updates (ADR 0007): `compile_bundle`, `CompiledBundle`,
-  `Core::install_bundle`, `Core::rules_version`, `TrustedKeys`,
+  `Core::install_bundle`, `Core::rules_version`,
+  `Core::restore_rules_version`, `Core::min_bundle_version`, `TrustedKeys`,
   `verify_bundle`, `VerifiedBundle`, `bundle_body`,
   `bundle_signing_message`, `MAX_BUNDLE_BYTES` and `MAX_TRUSTED_KEYS`. New
   `ShieldsError` variants `BundleTooLarge`, `BundleMalformed`,

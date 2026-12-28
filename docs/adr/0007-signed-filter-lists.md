@@ -32,7 +32,9 @@ misses new trackers.
 - **Anti-rollback:** a bundle must be newer than the installed version. It
   is checked at verification (`compile_bundle(..., installed)`) and again at
   install (`Core::install_bundle`), in case a newer bundle was installed in
-  between. The shell saves the version with the bundle.
+  between. The shell saves the version with the bundle, and at launch calls
+  `restore_rules_version` before installing anything. That way, after a
+  restart, an older bundle cannot be installed ahead of the saved one.
 - **Rollback on failure:** verification and compiling happen off the UI
   thread and change nothing. Install keeps the old rules if the engine
   refuses the new ones (the `ShieldsTarget` contract). So a bad update

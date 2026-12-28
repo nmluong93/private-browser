@@ -168,12 +168,14 @@ fn bookmarks_can_be_added_renamed_and_removed() {
 }
 
 #[test]
-fn oversized_values_are_rejected() {
+fn oversized_pages_are_skipped_and_oversized_bookmarks_refused() {
     let (mut s, _) = store();
     let long = format!("https://a.test/{}", "a".repeat(MAX_URL_BYTES));
-    assert_eq!(s.record(&[visit(&long, None)]), Err(Error::TooLong));
+    // One oversized page is skipped; the rest of the batch is kept.
+    s.record(&[visit(&long, None), visit("https://ok.test/", None)])
+        .unwrap();
     assert_eq!(s.add_bookmark(&long, None), Err(Error::TooLong));
-    assert_eq!(s.history_len().unwrap(), 0);
+    assert_eq!(s.history_len().unwrap(), 1);
 }
 
 #[test]
@@ -327,4 +329,40 @@ fn erasing_deletes_the_key_and_every_file() {
     // A fresh store starts empty with a new key.
     let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     assert!(s.bookmarks().unwrap().is_empty());
+}
+
+#[test]
+fn regression_cleared_history_is_not_left_in_the_write_ahead_log() {
+    let db = TempDb::new("wal");
+    let secrets = InMemorySecureStore::default();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    s.record(&[
+        visit("https://gone.test/", None),
+        visit("https://one.test/", None),
+    ])
+    .unwrap();
+    let ciphertexts = |s: &DataStore| -> Vec<Vec<u8>> {
+        let _ = s;
+        let conn = rusqlite_open(&db.0);
+        let mut stmt = conn.prepare("SELECT url FROM history").unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let before = ciphertexts(&s);
+    assert_eq!(before.len(), 2);
+    s.delete_history("https://gone.test/").unwrap();
+    s.clear_history().unwrap();
+
+    let mut bytes = std::fs::read(&db.0).unwrap();
+    let mut wal = db.0.clone().into_os_string();
+    wal.push("-wal");
+    bytes.extend(std::fs::read(wal).unwrap_or_default());
+    for c in before {
+        assert!(
+            !bytes.windows(c.len()).any(|w| w == c.as_slice()),
+            "deleted row survives on disk"
+        );
+    }
 }

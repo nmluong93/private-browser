@@ -274,7 +274,10 @@ impl BrowserState {
     }
 
     fn burn(&mut self) -> Vec<Effect> {
-        let mut effects = Vec::with_capacity(self.tabs.len() + 1);
+        // Clear first, as the gate: if it fails nothing is closed. Clear
+        // again last: until their tabs close, live pages can still write
+        // cookies and storage.
+        let mut effects = Vec::with_capacity(self.tabs.len() + 2);
         effects.push(Effect::ClearWebsiteData);
         effects.extend(
             self.tabs
@@ -282,6 +285,7 @@ impl BrowserState {
                 .filter(|t| !t.discarded)
                 .map(|t| Effect::CloseTab(t.id)),
         );
+        effects.push(Effect::ClearWebsiteData);
         self.tabs = Arc::default();
         self.closed = Arc::default();
         self.active = None;

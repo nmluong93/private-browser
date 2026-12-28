@@ -173,9 +173,9 @@ impl BrowserCore {
         bundle: Vec<u8>,
         trusted_keys: Vec<Vec<u8>>,
     ) -> Result<Arc<CompiledRules>, BrowserError> {
-        let (strategy, installed) = {
+        let (strategy, min_version) = {
             let core = self.lock();
-            (core.blocking_strategy(), core.rules_version())
+            (core.blocking_strategy(), core.min_bundle_version())
         };
         let keys = trusted_keys
             .iter()
@@ -183,7 +183,7 @@ impl BrowserCore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| api::Error::from(api::ShieldsError::InvalidTrustedKey))?;
         let keys = api::TrustedKeys::new(&keys).map_err(api::Error::from)?;
-        let compiled = api::compile_bundle(strategy, &bundle, &keys, installed)?;
+        let compiled = api::compile_bundle(strategy, &bundle, &keys, min_version)?;
         Ok(Arc::new(CompiledRules {
             compiled: Mutex::new(Some(Rules::Bundle(compiled))),
         }))
@@ -192,6 +192,12 @@ impl BrowserCore {
     /// Version of the signed bundle in force; save it with the bundle.
     pub fn rules_version(&self) -> Option<u64> {
         self.lock().rules_version()
+    }
+
+    /// At launch, before installing the saved bundle: the version saved
+    /// with it. Older bundles are refused from then on.
+    pub fn restore_rules_version(&self, version: u64) {
+        self.lock().restore_rules_version(version);
     }
 
     /// Make compiled rules active. Cheap for per-request engines; for

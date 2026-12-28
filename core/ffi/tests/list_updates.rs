@@ -76,3 +76,18 @@ fn bad_trusted_keys_and_forged_bundles_are_refused() {
         }
     );
 }
+
+#[test]
+fn a_restored_version_refuses_older_bundles_after_a_restart() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let core = core();
+    core.restore_rules_version(5);
+    assert!(
+        core.compile_bundle(signed(&key, 4, ""), trusted.clone())
+            .is_err()
+    );
+    let saved = core.compile_bundle(signed(&key, 5, ""), trusted).unwrap();
+    core.install_rules(saved).unwrap();
+    assert_eq!(core.rules_version(), Some(5));
+}

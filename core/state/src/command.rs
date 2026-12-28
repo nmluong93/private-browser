@@ -68,8 +68,9 @@ pub enum Command {
 /// Work the engine must do after a command is applied, in order.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Effect {
-    /// Delete the engine's persistent website data. Comes before any other
-    /// effect of the same command.
+    /// Delete the engine's persistent website data. [`Command::Burn`]
+    /// emits it first (if it fails, the burn fails) and again last, after
+    /// the tabs that could write new data are closed.
     ClearWebsiteData,
     /// Create the tab in the engine.
     OpenTab {

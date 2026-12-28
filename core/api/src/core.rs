@@ -27,6 +27,8 @@ pub struct Core {
     pub(crate) exceptions: SiteExceptions,
     /// Version of the installed signed bundle, for anti-rollback.
     pub(crate) rules_version: Option<u64>,
+    /// Lowest bundle version accepted, restored from the shell's records.
+    pub(crate) rules_floor: u64,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -60,6 +62,7 @@ impl Core {
             base_rules: None,
             exceptions: SiteExceptions::new(),
             rules_version: None,
+            rules_floor: 0,
             state: BrowserState::default(),
             history: VecDeque::new(),
         })
@@ -100,13 +103,15 @@ impl Core {
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
         let cmd = self.sanitize(cmd)?;
         let burn = matches!(cmd, Command::Burn);
-        let bulk_close = burn
-            || matches!(
-                cmd,
-                Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
-            );
+        let bulk_close = matches!(
+            cmd,
+            Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
+        );
         let mut next = self.state.clone();
-        let effects = next.apply(cmd)?;
+        let mut effects = next.apply(cmd)?;
+        if burn {
+            return self.finish_burn(next, &mut effects);
+        }
         if bulk_close {
             let (closes, rest): (Vec<Effect>, Vec<Effect>) = effects
                 .into_iter()
@@ -121,8 +126,30 @@ impl Core {
             self.run_all(effects)?;
         }
         self.state = next;
-        if burn {
-            self.history = VecDeque::new();
+        Ok(self.snapshot())
+    }
+
+    /// Burn's effects: the first clear is the gate (on failure nothing
+    /// changes), closes are best effort, and the last clear catches what
+    /// pages wrote before closing. If that last clear fails the browser is
+    /// still emptied, and [`Error::BurnIncomplete`] says to burn again.
+    fn finish_burn(
+        &mut self,
+        next: BrowserState,
+        effects: &mut Vec<Effect>,
+    ) -> Result<BrowserState, Error> {
+        let last = effects.pop();
+        let mut rest = effects.drain(..);
+        if let Some(gate) = rest.next() {
+            self.run(gate)?;
+        }
+        for effect in rest {
+            let _ = self.run(effect);
+        }
+        self.state = next;
+        self.history = VecDeque::new();
+        if let Some(last) = last {
+            self.run(last).map_err(|_| Error::BurnIncomplete)?;
         }
         Ok(self.snapshot())
     }
@@ -130,7 +157,9 @@ impl Core {
     /// Erase everything ("Burn"): delete the engine's website data, close
     /// every tab and drop pending history. Website data is deleted first;
     /// if that fails nothing changes and the error is returned, so the user
-    /// is never told data is gone when it is not.
+    /// is never told data is gone when it is not. It is deleted again once
+    /// the tabs are closed; if only that fails, the tabs are gone and
+    /// [`Error::BurnIncomplete`] asks for another burn.
     ///
     /// The shell then clears the history store
     /// ([`pb_data::DataStore::clear_history`]) and deletes the saved

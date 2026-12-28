@@ -80,6 +80,10 @@ pub enum BrowserError {
     /// A URL or title is too long to store.
     #[error("too long to store")]
     TooLongToStore,
+    /// Burn closed every tab but could not finish deleting website data;
+    /// ask the user to burn again.
+    #[error("burn did not finish")]
+    BurnIncomplete,
     /// Compiled rules were already installed; compile again for an update.
     #[error("compiled rules were already installed")]
     RulesAlreadyUsed,
@@ -121,6 +125,7 @@ impl From<api::Error> for BrowserError {
                     reason: other.to_string(),
                 },
             },
+            api::Error::BurnIncomplete => Self::BurnIncomplete,
             api::Error::NotAWebPage => Self::NotAWebPage,
             api::Error::PrivateTab => Self::PrivateTab,
         }

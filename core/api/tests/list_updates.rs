@@ -36,8 +36,8 @@ fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
 /// What a shell does on its background thread after downloading.
 fn prepare(b: &Browser, bytes: Vec<u8>) -> Result<CompiledBundle, Error> {
     let strategy = b.core.blocking_strategy();
-    let installed = b.core.rules_version();
-    std::thread::spawn(move || compile_bundle(strategy, &bytes, &keys(), installed))
+    let min = b.core.min_bundle_version();
+    std::thread::spawn(move || compile_bundle(strategy, &bytes, &keys(), min))
         .join()
         .unwrap()
 }
@@ -112,5 +112,27 @@ fn regression_an_older_bundle_cannot_downgrade_the_rules() {
         assert!(blocks(&b, "https://ads.example/x.js"), "{kind:?}");
         // A replay of the same version is refused at verification too.
         assert!(prepare(&b, signed(&publisher(), 5, "")).is_err());
+    }
+}
+
+#[test]
+fn regression_an_old_bundle_cannot_win_after_a_restart() {
+    for kind in KINDS {
+        // The shell saved bundle 8 and its version before quitting.
+        let saved = signed(&publisher(), 8, "||ads.example^\n");
+        let mut b = fresh(kind);
+        b.core.restore_rules_version(8);
+        // A replayed older bundle arrives before the saved one is loaded.
+        assert!(matches!(
+            prepare(&b, signed(&publisher(), 2, "")),
+            Err(Error::Shields(ShieldsError::StaleBundle { .. }))
+        ));
+        // The saved bundle itself still installs.
+        b.core.install_bundle(prepare(&b, saved).unwrap()).unwrap();
+        assert_eq!(b.core.rules_version(), Some(8));
+        assert!(blocks(&b, "https://ads.example/x.js"), "{kind:?}");
+        // The floor only goes up.
+        b.core.restore_rules_version(1);
+        assert_eq!(b.core.min_bundle_version(), 9);
     }
 }

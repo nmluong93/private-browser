@@ -12,8 +12,10 @@ use crate::{Bookmark, Error, HistoryEntry, HistoryUpdate, Suggestion};
 pub const MAX_HISTORY: usize = 10_000;
 /// Most bookmarks.
 pub const MAX_BOOKMARKS: usize = 10_000;
-/// Longest URL stored, in bytes.
-pub const MAX_URL_BYTES: usize = 64 * 1024;
+/// Longest URL stored, in bytes. Longer pages are left out of history
+/// (and refused as bookmarks), which bounds the file and the suggestions
+/// index to tens of MB even when full.
+pub const MAX_URL_BYTES: usize = 4 * 1024;
 /// Longest title stored, in bytes.
 pub const MAX_TITLE_BYTES: usize = 1024;
 
@@ -112,12 +114,18 @@ impl DataStore {
     pub fn erase(self, secrets: &dyn SecureStore) -> Result<(), Error> {
         let Self { conn, path, .. } = self;
         conn.close().map_err(|(_, e)| Error::from(e))?;
+        match path {
+            Some(path) => Self::erase_at(&path, secrets),
+            None => Ok(secrets.delete(KEY_NAME)?),
+        }
+    }
+
+    /// [`erase`](Self::erase) for a store that is not open, e.g. to retry
+    /// an erase that failed part way. Succeeds when nothing is left.
+    pub fn erase_at(path: &Path, secrets: &dyn SecureStore) -> Result<(), Error> {
         secrets.delete(KEY_NAME)?;
-        let Some(path) = path else {
-            return Ok(());
-        };
         for suffix in ["", "-wal", "-shm"] {
-            let mut file = path.clone().into_os_string();
+            let mut file = path.as_os_str().to_owned();
             file.push(suffix);
             match std::fs::remove_file(&file) {
                 Ok(()) => {}
@@ -126,6 +134,12 @@ impl DataStore {
             }
         }
         Ok(())
+    }
+
+    /// Whether the suggestions index is built, so
+    /// [`suggest`](Self::suggest) does no I/O.
+    pub fn is_warm(&self) -> bool {
+        self.index.is_some()
     }
 
     /// Build the suggestions index now (decrypts every row). Shells call it
@@ -152,11 +166,16 @@ impl DataStore {
     }
 
     /// Record page loads and late titles from the core, in one transaction.
+    /// Updates with a URL over [`MAX_URL_BYTES`] or a title over
+    /// [`MAX_TITLE_BYTES`] are skipped, so one odd page cannot lose the rest.
     pub fn record(&mut self, updates: &[HistoryUpdate]) -> Result<(), Error> {
+        let updates: Vec<&HistoryUpdate> = updates
+            .iter()
+            .filter(|u| check(&u.url, u.title.as_deref()).is_ok())
+            .collect();
         let now = self.platform.now_unix_ms();
         let tx = self.conn.transaction()?;
-        for u in updates {
-            check(&u.url, u.title.as_deref())?;
+        for &u in &updates {
             let key = self.keys.index(&u.url)?;
             let title = u
                 .title
@@ -241,7 +260,7 @@ impl DataStore {
         if let Some(index) = self.index.as_mut() {
             index.remove_history(&key);
         }
-        Ok(())
+        self.scrub_wal()
     }
 
     /// Forget all history (Burn). Bookmarks stay.
@@ -249,6 +268,23 @@ impl DataStore {
         self.conn.execute("DELETE FROM history", [])?;
         if let Some(index) = self.index.as_mut() {
             index.clear_history();
+        }
+        self.scrub_wal()
+    }
+
+    /// `secure_delete` overwrites freed pages in the database file, but the
+    /// write-ahead log still holds the old pages until a checkpoint. Copy
+    /// the log into the file and truncate it, so deleted rows survive
+    /// nowhere. Fails if a reader kept the log busy.
+    fn scrub_wal(&self) -> Result<(), Error> {
+        if self.path.is_none() {
+            return Ok(());
+        }
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        if busy != 0 {
+            return Err(Error::Storage(rusqlite::ffi::SQLITE_BUSY));
         }
         Ok(())
     }

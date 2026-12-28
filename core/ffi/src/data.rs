@@ -3,7 +3,7 @@
 //! and the secure-store and platform adapters it needs.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
 use pb_api::{self as api, DataStore, PlatformPort, PortError, SecureStore};
 
@@ -173,8 +173,9 @@ impl From<HistoryUpdateInfo> for api::HistoryUpdate {
 /// thread. Data from private tabs never comes here.
 #[derive(uniffi::Object)]
 pub struct BrowserData {
-    /// `None` once erased.
+    /// `None` once an erase started.
     store: Mutex<Option<DataStore>>,
+    path: PathBuf,
     secrets: Arc<dyn SecureStoreAdapter>,
 }
 
@@ -195,6 +196,7 @@ impl BrowserData {
         .map_err(api::Error::from)?;
         Ok(Arc::new(Self {
             store: Mutex::new(Some(store)),
+            path: PathBuf::from(path),
             secrets,
         }))
     }
@@ -235,14 +237,16 @@ impl BrowserData {
     }
 
     /// "Erase all data": delete the key, then the database files, including
-    /// bookmarks. Afterwards every call fails; open a new `BrowserData`.
+    /// bookmarks. Afterwards every other call fails; open a new
+    /// `BrowserData`. If it fails part way, call it again: it returns `Ok`
+    /// only once nothing is left.
     pub fn erase(&self) -> Result<(), BrowserError> {
-        let Some(store) = self.lock().take() else {
-            return Ok(());
+        let secrets = SecureStoreBridge(self.secrets.clone());
+        let result = match self.lock().take() {
+            Some(store) => store.erase(&secrets),
+            None => DataStore::erase_at(&self.path, &secrets),
         };
-        Ok(store
-            .erase(&SecureStoreBridge(self.secrets.clone()))
-            .map_err(api::Error::from)?)
+        Ok(result.map_err(api::Error::from)?)
     }
 
     /// Add a bookmark, or rename it if it exists.
@@ -273,9 +277,22 @@ impl BrowserData {
             .collect())
     }
 
-    /// Suggestions for address-bar input, best first. Fast once warmed up.
+    /// Suggestions for address-bar input, best first. Safe on the UI
+    /// thread: it never waits. While the store is busy (warming up or
+    /// writing) it returns no suggestions; the next keystroke tries again.
     pub fn suggest(&self, input: String, limit: u32) -> Result<Vec<SuggestionInfo>, BrowserError> {
-        let found = self.call(|s| s.suggest(&input, to_usize(limit)))?;
+        let mut guard = match self.store.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(Vec::new()),
+        };
+        let store = guard.as_mut().ok_or_else(erased)?;
+        if !store.is_warm() {
+            return Ok(Vec::new());
+        }
+        let found = store
+            .suggest(&input, to_usize(limit))
+            .map_err(api::Error::from)?;
         Ok(found
             .into_iter()
             .map(|s| SuggestionInfo {
@@ -293,9 +310,7 @@ impl BrowserData {
         f: impl FnOnce(&mut DataStore) -> Result<T, api::StoreError>,
     ) -> Result<T, BrowserError> {
         let mut guard = self.lock();
-        let store = guard.as_mut().ok_or(BrowserError::Storage {
-            reason: "erased".into(),
-        })?;
+        let store = guard.as_mut().ok_or_else(erased)?;
         Ok(f(store).map_err(api::Error::from)?)
     }
 
@@ -303,6 +318,12 @@ impl BrowserData {
         // A panic while holding the lock leaves SQLite consistent (every
         // write is a transaction), so the store stays usable.
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn erased() -> BrowserError {
+    BrowserError::Storage {
+        reason: "erased".into(),
     }
 }
 

@@ -239,3 +239,57 @@ fn erasing_all_data_removes_the_key_and_closes_the_store() {
     ));
     data.erase().unwrap();
 }
+
+/// A keychain whose first delete fails, as when the device is locked.
+#[derive(Default)]
+struct LockedOnce {
+    inner: Keychain,
+    failed: std::sync::atomic::AtomicBool,
+}
+
+impl SecureStoreAdapter for LockedOnce {
+    fn get(&self, name: String) -> Result<Option<Vec<u8>>, AdapterError> {
+        self.inner.get(name)
+    }
+    fn put(&self, name: String, value: Vec<u8>) -> Result<(), AdapterError> {
+        self.inner.put(name, value)
+    }
+    fn delete(&self, name: String) -> Result<(), AdapterError> {
+        if !self.failed.swap(true, Ordering::SeqCst) {
+            return Err(AdapterError::Platform {
+                reason: "locked".into(),
+            });
+        }
+        self.inner.delete(name)
+    }
+}
+
+#[test]
+fn regression_a_failed_erase_can_be_retried_until_nothing_is_left() {
+    let db = TempDb::new("retry");
+    let keychain = Arc::new(LockedOnce::default());
+    let data =
+        BrowserData::open(db.path(), keychain.clone(), Arc::new(Device::new(false))).unwrap();
+    data.add_bookmark("https://a.test/".into(), None).unwrap();
+    assert!(data.erase().is_err(), "the first attempt fails");
+    assert!(db.0.exists(), "nothing deleted without the key gone first");
+    data.erase().unwrap();
+    assert!(keychain.inner.0.lock().unwrap().is_empty());
+    assert!(!db.0.exists());
+}
+
+#[test]
+fn suggestions_never_wait_and_are_empty_until_warmed_up() {
+    let db = TempDb::new("cold");
+    let data = BrowserData::open(
+        db.path(),
+        Arc::new(Keychain::default()),
+        Arc::new(Device::new(false)),
+    )
+    .unwrap();
+    data.add_bookmark("https://a.test/".into(), Some("Apple".into()))
+        .unwrap();
+    assert!(data.suggest("apple".into(), u32::MAX).unwrap().is_empty());
+    data.warm_up().unwrap();
+    assert_eq!(data.suggest("apple".into(), u32::MAX).unwrap().len(), 1);
+}

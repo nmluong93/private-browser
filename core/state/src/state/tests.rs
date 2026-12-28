@@ -431,7 +431,7 @@ fn restoring_without_focus_into_an_empty_browser_shows_the_last_tab() {
 }
 
 #[test]
-fn burn_clears_website_data_first_then_closes_every_live_tab() {
+fn burn_clears_website_data_before_and_after_closing_every_live_tab() {
     let mut s = BrowserState::default();
     let a = open(&mut s, Some("https://a.test/"));
     let b = open_with(&mut s, Some("https://b.test/"), true);
@@ -441,7 +441,14 @@ fn burn_clears_website_data_first_then_closes_every_live_tab() {
     assert!(s.can_reopen_closed_tab());
 
     let effects = s.apply(Command::Burn).unwrap();
-    assert_eq!(effects, vec![Effect::ClearWebsiteData, Effect::CloseTab(b)]);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::ClearWebsiteData,
+            Effect::CloseTab(b),
+            Effect::ClearWebsiteData
+        ]
+    );
     assert!(s.tabs().is_empty());
     assert_eq!(s.active(), None);
     assert!(!s.can_reopen_closed_tab(), "burned tabs cannot come back");
@@ -456,7 +463,7 @@ fn burning_an_empty_browser_still_clears_website_data() {
     let mut s = BrowserState::default();
     assert_eq!(
         s.apply(Command::Burn).unwrap(),
-        vec![Effect::ClearWebsiteData]
+        vec![Effect::ClearWebsiteData, Effect::ClearWebsiteData]
     );
 }
 

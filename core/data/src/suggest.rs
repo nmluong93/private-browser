@@ -24,6 +24,8 @@ struct Entry {
     visits: u32,
     last_visit_ms: u64,
     bookmarked: bool,
+    /// The title is the bookmark's, which wins over the page's.
+    bookmark_title: bool,
 }
 
 /// Suggestions index. Entries sit in one dense vector so a keystroke
@@ -45,7 +47,7 @@ impl SuggestIndex {
         last_visit_ms: u64,
     ) {
         let e = self.entry(key, url);
-        if let Some(t) = title {
+        if let Some(t) = title.filter(|_| !e.bookmark_title) {
             e.title = Some(t.to_owned());
             e.title_key = t.to_lowercase();
         }
@@ -57,12 +59,14 @@ impl SuggestIndex {
         if on {
             let e = self.entry(key, url);
             e.bookmarked = true;
-            if e.title.is_none() {
-                e.title = title.map(str::to_owned);
-                e.title_key = title.map(str::to_lowercase).unwrap_or_default();
+            if let Some(t) = title {
+                e.title = Some(t.to_owned());
+                e.title_key = t.to_lowercase();
+                e.bookmark_title = true;
             }
         } else if let Some(e) = self.get_mut(&key) {
             e.bookmarked = false;
+            e.bookmark_title = false;
             if e.visits == 0 {
                 self.remove(&key);
             }
@@ -118,6 +122,7 @@ impl SuggestIndex {
                     visits: 0,
                     last_visit_ms: 0,
                     bookmarked: false,
+                    bookmark_title: false,
                 });
                 let i = self.entries.len() - 1;
                 self.slots.insert(key, i);
@@ -130,6 +135,9 @@ impl SuggestIndex {
     /// Best `limit` matches for `input`, best first. `now_ms` ranks recency.
     pub(crate) fn search(&self, input: &str, limit: usize, now_ms: u64) -> Vec<Suggestion> {
         let needle = url_key(input.trim());
+        // `limit` may come from the shell unchecked; never reserve more
+        // than there are entries.
+        let limit = limit.min(self.entries.len());
         if needle.is_empty() || limit == 0 {
             return Vec::new();
         }
@@ -309,6 +317,24 @@ mod tests {
             urls(&i.search("stream", 5, 0)),
             ["https://y.test/", "https://x.test/"]
         );
+    }
+
+    #[test]
+    fn a_huge_limit_is_capped_to_the_entries() {
+        let mut i = SuggestIndex::default();
+        i.upsert(key(1), "https://a.test/", None, 1, 0);
+        assert_eq!(i.search("a", usize::MAX, 0).len(), 1);
+    }
+
+    #[test]
+    fn a_bookmark_title_wins_and_follows_renames() {
+        let mut i = SuggestIndex::default();
+        i.upsert(key(1), "https://a.test/", Some("Page title"), 1, 0);
+        i.set_bookmarked(key(1), "https://a.test/", Some("Mine"), true);
+        i.set_bookmarked(key(1), "https://a.test/", Some("Renamed"), true);
+        i.upsert(key(1), "https://a.test/", Some("Page title"), 2, 0);
+        assert_eq!(i.search("renamed", 5, 0).len(), 1);
+        assert!(i.search("page", 5, 0).is_empty());
     }
 
     #[test]

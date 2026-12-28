@@ -155,7 +155,11 @@ fn burn_clears_website_data_closes_all_tabs_and_drops_pending_history() {
     assert!(!snap.can_reopen_closed_tab());
     assert_eq!(
         b.engine.calls()[before..],
-        [EngineCall::ClearWebsiteData, EngineCall::Close(p)]
+        [
+            EngineCall::ClearWebsiteData,
+            EngineCall::Close(p),
+            EngineCall::ClearWebsiteData
+        ]
     );
     assert!(b.core.take_history_updates().is_empty());
 }
@@ -216,4 +220,69 @@ fn visits_flow_from_the_core_into_the_encrypted_store() {
         1,
         "bookmarks survive a burn"
     );
+}
+
+/// An engine whose second website-data clear fails.
+struct ClearFailsLate {
+    inner: FakeEngine,
+    clears: std::sync::atomic::AtomicUsize,
+}
+
+impl pb_api::EnginePort for ClearFailsLate {
+    fn capabilities(&self) -> pb_api::EngineCapabilities {
+        self.inner.capabilities()
+    }
+    fn open_tab(&self, id: TabId, private: bool) -> Result<(), pb_api::PortError> {
+        self.inner.open_tab(id, private)
+    }
+    fn close_tab(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.inner.close_tab(id)
+    }
+    fn load_url(&self, id: TabId, url: &str) -> Result<(), pb_api::PortError> {
+        self.inner.load_url(id, url)
+    }
+    fn go_back(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.inner.go_back(id)
+    }
+    fn go_forward(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.inner.go_forward(id)
+    }
+    fn reload(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.inner.reload(id)
+    }
+    fn stop(&self, id: TabId) -> Result<(), pb_api::PortError> {
+        self.inner.stop(id)
+    }
+    fn apply_privacy(&self, s: pb_api::EnginePrivacy) -> Result<(), pb_api::PortError> {
+        self.inner.apply_privacy(s)
+    }
+    fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
+        let n = self
+            .clears
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n == 1 {
+            return Err(pb_api::PortError::Unsupported);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn regression_burn_clears_again_after_pages_close_and_reports_if_that_fails() {
+    let engine = Arc::new(ClearFailsLate {
+        inner: FakeEngine::with_capabilities(caps(EngineKind::PerRequest)),
+        clears: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let target = Arc::new(RecordingShieldsTarget::new(vec![
+        RuleFormat::PerRequestMatcher,
+    ]));
+    let mut core = Core::new(engine.clone(), target, PrivacyPolicy::default()).unwrap();
+    open(&mut core, "https://a.test/", false);
+    // First clear passes, the one after closing fails: tabs are gone, and
+    // the user is told to burn again.
+    assert_eq!(core.burn().err(), Some(Error::BurnIncomplete));
+    assert!(core.snapshot().tabs().is_empty());
+    assert_eq!(engine.clears.load(std::sync::atomic::Ordering::SeqCst), 2);
+    // Burning again finishes it.
+    assert!(core.burn().is_ok());
 }

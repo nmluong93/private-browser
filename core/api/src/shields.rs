@@ -42,8 +42,8 @@ impl std::fmt::Debug for CompiledBundle {
 
 /// Verify a downloaded filter-list bundle and compile its lists.
 ///
-/// Rejects the bundle unless a key in `keys` signed it and it is newer than
-/// `installed` (pass [`Core::rules_version`]). Slow (hashing and compiling
+/// Rejects the bundle unless a key in `keys` signed it and its version is
+/// at least `min_version` (pass [`Core::min_bundle_version`]). Slow (hashing and compiling
 /// megabytes): run it on a background thread, then hand the result to
 /// [`Core::install_bundle`]. Nothing changes on failure, so the rules in
 /// force stay.
@@ -51,9 +51,9 @@ pub fn compile_bundle(
     strategy: BlockingStrategy,
     bytes: &[u8],
     keys: &TrustedKeys,
-    installed: Option<u64>,
+    min_version: u64,
 ) -> Result<CompiledBundle, Error> {
-    let bundle = verify_bundle(bytes, keys, installed)?;
+    let bundle = verify_bundle(bytes, keys, min_version.checked_sub(1))?;
     Ok(CompiledBundle {
         version: bundle.version,
         compiled: compile(strategy, bundle.lists)?,
@@ -65,14 +65,13 @@ impl Core {
     /// newer than the one installed (it may have been verified before a
     /// newer one arrived). On any error the previous rules stay active.
     pub fn install_bundle(&mut self, bundle: CompiledBundle) -> Result<(), Error> {
-        if let Some(installed) = self.rules_version {
-            if bundle.version <= installed {
-                return Err(pb_shields::Error::StaleBundle {
-                    offered: bundle.version,
-                    installed,
-                }
-                .into());
+        let min = self.min_bundle_version();
+        if bundle.version < min {
+            return Err(pb_shields::Error::StaleBundle {
+                offered: bundle.version,
+                installed: min.saturating_sub(1),
             }
+            .into());
         }
         self.install_rules(bundle.compiled)?;
         self.rules_version = Some(bundle.version);
@@ -82,6 +81,23 @@ impl Core {
     /// Version of the signed bundle in force, if one was installed.
     pub fn rules_version(&self) -> Option<u64> {
         self.rules_version
+    }
+
+    /// After a restart, tell the core the version of the last bundle the
+    /// shell saved, before installing anything. Older bundles are refused
+    /// from then on, so a replayed old bundle cannot win the race with the
+    /// saved one. The saved bundle itself (same version) is still accepted.
+    /// Only ever raises the floor.
+    pub fn restore_rules_version(&mut self, version: u64) {
+        self.rules_floor = self.rules_floor.max(version);
+    }
+
+    /// The lowest bundle version [`install_bundle`](Self::install_bundle)
+    /// accepts now: newer than the installed one, and not below the
+    /// restored version.
+    pub fn min_bundle_version(&self) -> u64 {
+        let after_installed = self.rules_version.map_or(0, |v| v.saturating_add(1));
+        after_installed.max(self.rules_floor)
     }
 
     /// Install filter rules built with [`pb_shields::compile`] for this

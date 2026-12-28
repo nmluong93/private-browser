@@ -35,6 +35,10 @@ pub enum Error {
     /// The encrypted history and bookmarks store failed.
     #[error(transparent)]
     Store(#[from] pb_data::Error),
+    /// Burn closed every tab, but the final deletion of website data
+    /// failed; burning again finishes it.
+    #[error("burn did not finish; try again")]
+    BurnIncomplete,
     /// The tab shows no web page, so it has no site to configure.
     #[error("tab is not showing a web page")]
     NotAWebPage,

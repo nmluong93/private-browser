@@ -35,7 +35,9 @@ need cryptographic randomness, which no port offered yet.
   keys are derived from it with HMAC-SHA256 and distinct labels. Key
   material is wiped from memory on drop (`zeroize`).
 - **Bounds:** at most 10,000 history pages (least recently visited are
-  evicted) and 10,000 bookmarks. URLs up to 64 KiB, titles up to 1 KiB.
+  evicted) and 10,000 bookmarks. URLs up to 4 KiB (longer pages are left
+  out of history), titles up to 1 KiB. Deletes run a WAL checkpoint
+  (`TRUNCATE`) so deleted rows do not survive in the write-ahead log.
 - **Suggestions:** an in-memory index built off the UI thread
   (`warm_up`) and kept current on every write. A keystroke is one SIMD
   substring scan (`memchr`, already in the build through `adblock`) over
@@ -47,7 +49,10 @@ need cryptographic randomness, which no port offered yet.
   background thread.
 - **Burn:** `Command::Burn` runs a new `Effect::ClearWebsiteData`
   (`EnginePort::clear_website_data`) first. If it fails, nothing changes and
-  the user is told. Then it closes every tab and forgets closed tabs. The
+  the user is told. Then it closes every tab, forgets closed tabs, and
+  clears website data again, because live pages could write cookies and
+  storage until they closed. If only that last clear fails, the browser is
+  empty and `BurnIncomplete` asks the user to burn again. The
   shell also clears history and deletes the saved session. Bookmarks and
   settings are kept. **Erase all data** (`DataStore::erase`) goes further:
   it deletes the key first, so any leftover copy of the file is unreadable,
@@ -66,6 +71,14 @@ need cryptographic randomness, which no port offered yet.
   fails, history and bookmarks are unavailable, not silently unencrypted.
 - Losing the key (app reinstall, Keychain reset) makes old rows unreadable.
   They are skipped and evicted over time.
+- Burn spans two objects: the shell calls `BrowserCore` burn first, then
+  `BrowserData::clear_history` on the same serial background queue that
+  records visits, so a visit taken before the burn cannot be written after
+  it. A crash between the two steps can keep history; a persisted
+  burn-pending marker is a follow-up.
+- `BrowserData::suggest` never waits for the store lock, so it is safe on
+  the UI thread. While the store is busy or not warmed up it returns no
+  suggestions.
 - There is no setting to turn history off yet. Adding one needs care:
   rule 3 says privacy defaults must be the most private, and the default
   for history is to keep it.
