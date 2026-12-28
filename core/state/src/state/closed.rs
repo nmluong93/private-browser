@@ -65,7 +65,11 @@ impl BrowserState {
     }
 
     /// Reopen the tab at `position` in [`Self::recently_closed`], focused
-    /// and loaded, where it was.
+    /// and loaded, where it was. Positions of a batch assume its earlier
+    /// tabs are back, so the tab goes that many places further left; the
+    /// rest of the batch then still reopens in order. Tabs closed later
+    /// than it may since have moved, so an older tab reopened out of order
+    /// can land next to, not exactly at, its old place.
     pub(super) fn reopen_closed_at(&mut self, position: usize) -> Result<Vec<Effect>, Error> {
         let Some(i) = position
             .checked_add(1)
@@ -76,8 +80,11 @@ impl BrowserState {
         if self.tabs.len() >= MAX_TABS {
             return Err(Error::TooManyTabs { limit: MAX_TABS });
         }
+        let batch = self.closed[i].batch;
+        let missing = self.closed[..i].iter().filter(|c| c.batch == batch).count();
         let c = Arc::make_mut(&mut self.closed).remove(i);
-        self.insert_tab(c.index, Some(c.url), c.title, false, c.pinned)
+        let at = c.index.saturating_sub(missing);
+        self.insert_tab(at, Some(c.url), c.title, false, c.pinned)
     }
 
     /// Remember tabs one command closed, as one batch. `removed` holds each

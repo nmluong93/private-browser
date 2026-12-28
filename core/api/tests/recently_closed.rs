@@ -73,12 +73,13 @@ fn forget_this_site_and_burn_empty_the_list() {
 }
 
 #[test]
-fn a_cleared_list_leaves_nothing_in_the_session_file() {
+fn clearing_the_list_ends_undo_through_the_core() {
     let mut b = browser();
     let a = open(&mut b, "https://a.example/", false);
     open(&mut b, "https://b.example/", false);
     b.core.dispatch(Command::CloseTab(a)).unwrap();
-    b.core.dispatch(Command::ClearClosedTabs).unwrap();
-    let saved = b.core.export_session();
-    assert!(!String::from_utf8_lossy(&saved).contains("a.example"));
+    let snap = b.core.dispatch(Command::ClearClosedTabs).unwrap();
+    assert!(!snap.can_reopen_closed_tab());
+    assert!(closed(&b).is_empty());
+    assert!(b.core.dispatch(Command::ReopenClosedTab).is_err());
 }

@@ -79,6 +79,22 @@ fn reopening_one_tab_of_a_batch_leaves_the_rest_closed() {
 }
 
 #[test]
+fn regression_reopening_one_tab_of_a_batch_keeps_the_order_when_the_kept_tab_is_last() {
+    let mut s = BrowserState::default();
+    open(&mut s, "https://x.test/", false);
+    open(&mut s, "https://y.test/", false);
+    let keep = open(&mut s, "https://keep.test/", false);
+    s.apply(Command::CloseOtherTabs(keep)).unwrap();
+    s.apply(Command::ReopenClosedTabAt(0)).unwrap();
+    assert_eq!(urls(&s), ["https://y.test/", "https://keep.test/"]);
+    s.apply(Command::ReopenClosedTab).unwrap();
+    assert_eq!(
+        urls(&s),
+        ["https://x.test/", "https://y.test/", "https://keep.test/"]
+    );
+}
+
+#[test]
 fn a_position_past_the_list_is_refused_and_changes_nothing() {
     let mut s = BrowserState::default();
     let a = open(&mut s, "https://a.test/", false);
