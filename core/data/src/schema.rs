@@ -9,7 +9,7 @@ use crate::Error;
 /// within an hour comes from a visit counter instead.
 pub(crate) const VISIT_TIME_PRECISION_MS: u64 = 60 * 60 * 1000;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// The current history table. No row id: rows are indexed by `url_key`
 /// (keyed hash), so no stored value shows which page was first visited
@@ -26,8 +26,33 @@ const HISTORY_V3: &str = "
     ) WITHOUT ROWID;
     CREATE INDEX history_by_time ON history(last_visit);";
 
-/// Seals a row's visit count and order: `(url_key, visits, seq)`.
-pub(crate) type SealMeta<'a> = &'a dyn Fn(&[u8], u32, u64) -> Result<Vec<u8>, Error>;
+/// Bookmarks and folders, version 4. No row id; when each bookmark was
+/// added, the bookmark order, each bookmark's folder and each folder's
+/// parent are sealed in `meta` (threat model T8, ADR 0018). Folder ids are
+/// random.
+const BOOKMARKS_V4: &str = "
+    CREATE TABLE bookmarks (
+        url_key BLOB PRIMARY KEY,
+        url BLOB NOT NULL,
+        title BLOB,
+        meta BLOB NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE bookmark_folders (
+        id BLOB PRIMARY KEY,
+        name BLOB NOT NULL,
+        meta BLOB NOT NULL
+    ) WITHOUT ROWID;";
+
+/// Seals a history row's visit count and order: `(url_key, visits, seq)`.
+pub(crate) type SealVisit<'a> = &'a dyn Fn(&[u8], u32, u64) -> Result<Vec<u8>, Error>;
+/// Seals a bookmark's time and order: `(url_key, created_ms, seq)`.
+pub(crate) type SealBookmark<'a> = &'a dyn Fn(&[u8], u64, u64) -> Result<Vec<u8>, Error>;
+
+/// Seals what upgrades move out of the clear.
+pub(crate) struct Sealers<'a> {
+    pub(crate) visit: SealVisit<'a>,
+    pub(crate) bookmark: SealBookmark<'a>,
+}
 
 /// Present while the file may still hold the exact times an upgrade
 /// rewrote. Created in the upgrade's own transaction, dropped only after
@@ -47,20 +72,14 @@ pub(crate) enum Migration {
 
 /// Bring the database to the current schema. Each step is one
 /// transaction; `seal` encrypts what a step moves out of the clear.
-pub(crate) fn migrate(conn: &Connection, seal: SealMeta<'_>) -> Result<Migration, Error> {
+pub(crate) fn migrate(conn: &Connection, seal: &Sealers<'_>) -> Result<Migration, Error> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
         0 => {
             conn.execute_batch(&format!(
                 "BEGIN;
                  {HISTORY_V3}
-                 CREATE TABLE bookmarks (
-                     id INTEGER PRIMARY KEY,
-                     url_key BLOB NOT NULL UNIQUE,
-                     url BLOB NOT NULL,
-                     title BLOB,
-                     created INTEGER NOT NULL
-                 );
+                 {BOOKMARKS_V4}
                  PRAGMA user_version = {SCHEMA_VERSION};
                  COMMIT;",
             ))?;
@@ -68,11 +87,17 @@ pub(crate) fn migrate(conn: &Connection, seal: SealMeta<'_>) -> Result<Migration
         }
         1 => {
             to_v2(conn)?;
-            to_v3(conn, seal)?;
+            to_v3(conn, seal.visit)?;
+            to_v4(conn, seal.bookmark)?;
             Ok(Migration::Upgraded)
         }
         2 => {
-            to_v3(conn, seal)?;
+            to_v3(conn, seal.visit)?;
+            to_v4(conn, seal.bookmark)?;
+            Ok(Migration::Upgraded)
+        }
+        3 => {
+            to_v4(conn, seal.bookmark)?;
             Ok(Migration::Upgraded)
         }
         SCHEMA_VERSION => Ok(Migration::None),
@@ -106,7 +131,7 @@ fn to_v2(conn: &Connection) -> Result<(), Error> {
 /// Version 3 seals visit counts and the visit order, and drops the row id
 /// that kept first-visit order. The old rows are rebuilt into a new table;
 /// [`finish_upgrade`] then scrubs the old values from the file.
-fn to_v3(conn: &Connection, seal: SealMeta<'_>) -> Result<(), Error> {
+fn to_v3(conn: &Connection, seal: SealVisit<'_>) -> Result<(), Error> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch("ALTER TABLE history RENAME TO history_v2; DROP INDEX IF EXISTS history_by_time; DROP INDEX IF EXISTS history_by_seq;")?;
     tx.execute_batch(HISTORY_V3)?;
@@ -133,6 +158,40 @@ fn to_v3(conn: &Connection, seal: SealMeta<'_>) -> Result<(), Error> {
         "DROP TABLE history_v2;
          CREATE TABLE IF NOT EXISTS {PENDING} (x INTEGER);
          PRAGMA user_version = 3;"
+    ))?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Version 4 seals when each bookmark was added and the bookmark order,
+/// drops the bookmark row id, and adds folders. Bookmarks keep their
+/// order and land at the top level.
+fn to_v4(conn: &Connection, seal: SealBookmark<'_>) -> Result<(), Error> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("ALTER TABLE bookmarks RENAME TO bookmarks_v3;")?;
+    tx.execute_batch(BOOKMARKS_V4)?;
+    {
+        let mut read = tx.prepare(
+            "SELECT url_key, url, title, created FROM bookmarks_v3 ORDER BY created, id",
+        )?;
+        let mut write = tx
+            .prepare("INSERT INTO bookmarks (url_key, url, title, meta) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut rows = read.query([])?;
+        let mut seq = 0u64;
+        while let Some(r) = rows.next()? {
+            let key: Vec<u8> = r.get(0)?;
+            let url: Vec<u8> = r.get(1)?;
+            let title: Option<Vec<u8>> = r.get(2)?;
+            let created = u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0);
+            seq += 1;
+            let meta = seal(&key, coarse(created), seq)?;
+            write.execute(rusqlite::params![key, url, title, meta])?;
+        }
+    }
+    tx.execute_batch(&format!(
+        "DROP TABLE bookmarks_v3;
+         CREATE TABLE IF NOT EXISTS {PENDING} (x INTEGER);
+         PRAGMA user_version = 4;"
     ))?;
     tx.commit()?;
     Ok(())
@@ -169,6 +228,59 @@ pub(crate) fn coarse(ms: u64) -> u64 {
 mod tests {
     use super::*;
 
+    /// Test sealers: `visit` as given, bookmarks as `seq` in big-endian.
+    fn sealers<'a>(visit: SealVisit<'a>) -> Sealers<'a> {
+        Sealers {
+            visit,
+            bookmark: &|_, _, seq| Ok(seq.to_be_bytes().to_vec()),
+        }
+    }
+
+    #[test]
+    fn a_version_3_database_seals_bookmark_times_and_order() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "{HISTORY_V3}
+             CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+                 url BLOB NOT NULL, title BLOB, created INTEGER NOT NULL);
+             INSERT INTO bookmarks (url_key, url, created) VALUES
+                 (x'01', x'00', 7200000), (x'02', x'00', 3600000), (x'03', x'00', 7200000);
+             PRAGMA user_version = 3;"
+        ))
+        .unwrap();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let bookmark = |key: &[u8], created: u64, seq: u64| {
+            seen.borrow_mut().push((key.to_vec(), created, seq));
+            Ok(seq.to_be_bytes().to_vec())
+        };
+        let visit = |_: &[u8], _: u32, _: u64| Ok(vec![]);
+        let s = Sealers {
+            visit: &visit,
+            bookmark: &bookmark,
+        };
+        assert_eq!(migrate(&conn, &s).unwrap(), Migration::Upgraded);
+        assert_eq!(
+            *seen.borrow(),
+            [
+                (vec![2], 3_600_000, 1),
+                (vec![1], 7_200_000, 2),
+                (vec![3], 7_200_000, 3)
+            ],
+            "order kept: by time, then by the old row id"
+        );
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('bookmarks')")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(columns, ["url_key", "url", "title", "meta"]);
+        let rowid: Result<i64, _> = conn.query_row("SELECT rowid FROM bookmarks", [], |r| r.get(0));
+        assert!(rowid.is_err(), "bookmarks must have no row id");
+        assert_eq!(migrate(&conn, &s).unwrap(), Migration::None);
+    }
+
     #[test]
     fn times_are_rounded_down_to_the_hour() {
         assert_eq!(coarse(0), 0);
@@ -204,7 +316,7 @@ mod tests {
                 Ok(vec![0])
             }
         };
-        assert!(migrate(&conn, &failing).is_err());
+        assert!(migrate(&conn, &sealers(&failing)).is_err());
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
@@ -218,7 +330,10 @@ mod tests {
             .unwrap();
         assert_eq!(visits, [3, 5, 9], "the old table is intact");
         let seal = |_: &[u8], visits: u32, _: u64| Ok(visits.to_be_bytes().to_vec());
-        assert_eq!(migrate(&conn, &seal).unwrap(), Migration::Upgraded);
+        assert_eq!(
+            migrate(&conn, &sealers(&seal)).unwrap(),
+            Migration::Upgraded
+        );
         let sealed: Vec<Vec<u8>> = conn
             .prepare("SELECT meta FROM history ORDER BY url_key")
             .unwrap()
@@ -252,7 +367,10 @@ mod tests {
             assert_eq!(visits, 1);
             Ok(seq.to_be_bytes().to_vec())
         };
-        assert_eq!(migrate(&conn, &seal).unwrap(), Migration::Upgraded);
+        assert_eq!(
+            migrate(&conn, &sealers(&seal)).unwrap(),
+            Migration::Upgraded
+        );
         let rows: Vec<(Vec<u8>, i64)> = conn
             .prepare("SELECT url_key, last_visit FROM history ORDER BY meta DESC")
             .unwrap()
@@ -268,7 +386,7 @@ mod tests {
                 (vec![2], 3_600_000)
             ]
         );
-        assert_eq!(migrate(&conn, &seal).unwrap(), Migration::None);
+        assert_eq!(migrate(&conn, &sealers(&seal)).unwrap(), Migration::None);
         // No clear count, order or row id is left.
         let columns: Vec<String> = conn
             .prepare("SELECT name FROM pragma_table_info('history')")

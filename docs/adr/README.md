@@ -28,3 +28,4 @@ privacy default.
 | [0015](0015-site-permissions.md) | Site permissions for camera, microphone, location and notifications | Accepted |
 | [0016](0016-sealed-visit-counts-and-order.md) | Sealed visit counts and visit order in history | Accepted |
 | [0017](0017-list-driven-link-cleaning.md) | Link cleaning from filter lists (`$removeparam`) | Accepted |
+| [0018](0018-bookmark-folders-and-files.md) | Bookmark folders, bookmark files, and sealed bookmark order | Accepted |

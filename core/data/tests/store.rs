@@ -358,7 +358,7 @@ fn erasing_deletes_the_key_and_every_file() {
         assert!(!std::path::Path::new(&p).exists(), "{suffix} left behind");
     }
     // A fresh store starts empty with a new key.
-    let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     assert!(s.bookmarks().unwrap().is_empty());
 }
 

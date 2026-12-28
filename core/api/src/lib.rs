@@ -26,8 +26,9 @@ pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use load_errors::{ErrorAction, ErrorPage, MAX_HTTP_SITES};
 pub use pb_data::Error as StoreError;
 pub use pb_data::{
-    Bookmark, DataStore, FileSealer, HistoryEntry, HistoryRange, HistoryUpdate, MAX_BOOKMARKS,
-    MAX_HISTORY, MAX_SEALED_BYTES, SealedKind, Suggestion,
+    Bookmark, BookmarkFolder, DataStore, FileSealer, FolderId, HistoryEntry, HistoryRange,
+    HistoryUpdate, ImportSummary, MAX_BOOKMARKS, MAX_FOLDER_DEPTH, MAX_FOLDERS, MAX_HISTORY,
+    MAX_IMPORT_BYTES, MAX_SEALED_BYTES, SealedKind, Suggestion,
 };
 pub use pb_ports::{
     EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, LoadError, PlatformPort, PortError,
