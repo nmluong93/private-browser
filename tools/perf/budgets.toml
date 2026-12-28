@@ -132,3 +132,7 @@ context = "every navigation and frame, on the navigation callback"
 [benchmarks.page_scripts_new_36k_rules]
 budget_ns = 9_000_000              # measured 2.9 ms
 context = "every list update, background, with compile"
+
+[benchmarks.forget_site_10k_history]
+budget_ns = 300_000_000            # measured 86 ms (decrypts every page)
+context = "Forget this site, on the store's background queue"

@@ -49,6 +49,9 @@ pub enum Error {
     /// An imported file is larger than `MAX_IMPORT_BYTES`.
     #[error("file too large")]
     TooLarge,
+    /// A site name that cannot be a host name.
+    #[error("not a site name")]
+    InvalidSite,
 }
 
 impl From<rusqlite::Error> for Error {

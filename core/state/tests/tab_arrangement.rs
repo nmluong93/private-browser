@@ -345,3 +345,14 @@ fn undo_past_the_tab_limit_is_refused_and_kept_for_later() {
     s.apply(Command::ReopenClosedTab).unwrap();
     assert!(s.can_reopen_closed_tab());
 }
+
+#[test]
+fn forgotten_closed_tabs_cannot_be_reopened() {
+    let (mut s, ids) = strip(3);
+    s.apply(Command::CloseTabsToRight(ids[0])).unwrap();
+    let gone = s.forget_closed_tabs(|url| url.contains("1.test"));
+    assert_eq!(gone, 1);
+    assert_eq!(s.forget_closed_tabs(|url| url.contains("1.test")), 0);
+    s.apply(Command::ReopenClosedTab).unwrap();
+    assert_eq!(urls(&s), ["https://0.test/", "https://2.test/"]);
+}

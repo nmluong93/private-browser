@@ -81,3 +81,17 @@ fn a_fake_engine_can_start_and_stop_failing_loads() {
     engine.set_failing_loads(false);
     assert!(engine.load_url(tab, "https://a.test/").is_ok());
 }
+
+#[test]
+fn the_fake_engine_records_and_can_fail_site_clears() {
+    use pb_ports::EnginePort;
+    use pb_ports::fakes::EngineCall;
+    let engine = FakeEngine::default();
+    engine.clear_site_data("a.example").unwrap();
+    assert_eq!(
+        engine.calls(),
+        [EngineCall::ClearSiteData("a.example".into())]
+    );
+    let failing = FakeEngine::with_failing_clears(EngineCapabilities::default());
+    assert!(failing.clear_site_data("a.example").is_err());
+}

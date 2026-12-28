@@ -12,6 +12,7 @@ mod bookmarks;
 mod crypto;
 mod error;
 mod folders;
+mod forget;
 mod history;
 mod marks;
 mod schema;

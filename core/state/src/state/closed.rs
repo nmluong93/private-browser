@@ -67,6 +67,18 @@ impl BrowserState {
         }
     }
 
+    /// Drop remembered closed tabs whose URL `forget` picks ("Forget this
+    /// site"), so undo cannot bring them back. Returns how many went.
+    pub fn forget_closed_tabs(&mut self, forget: impl Fn(&str) -> bool) -> usize {
+        if !self.closed.iter().any(|c| forget(&c.url)) {
+            return 0;
+        }
+        let stack = Arc::make_mut(&mut self.closed);
+        let before = stack.len();
+        stack.retain(|c| !forget(&c.url));
+        before - stack.len()
+    }
+
     /// Reopen the last batch. One tab comes back focused and loaded, as
     /// before; a larger batch comes back as placeholders that load when
     /// shown, so an undo never starts many loads at once. The tab that

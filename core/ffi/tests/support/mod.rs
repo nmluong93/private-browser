@@ -66,6 +66,9 @@ impl EngineAdapter for EngineFake {
     fn clear_website_data(&self) -> Result<(), AdapterError> {
         self.0.clear_website_data().map_err(to_adapter)
     }
+    fn clear_site_data(&self, site: String) -> Result<(), AdapterError> {
+        self.0.clear_site_data(&site).map_err(to_adapter)
+    }
 }
 
 /// [`SimulatedWebKitTarget`] as a [`ShieldsAdapter`].

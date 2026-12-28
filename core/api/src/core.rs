@@ -246,11 +246,14 @@ impl Core {
     /// the tabs are closed; if only that fails, the tabs are gone and
     /// [`Error::BurnIncomplete`] asks for another burn.
     ///
-    /// The shell then clears the history store
-    /// ([`pb_data::DataStore::clear_history`]) and deletes the saved
-    /// session. Bookmarks and settings are kept, except remembered site
-    /// permissions, which name visited sites: the shell saves the settings
-    /// again afterwards.
+    /// Crash-safe order for the shell (ADR 0020): call
+    /// [`pb_data::DataStore::begin_burn`] first, then this, then clear the
+    /// history store ([`pb_data::DataStore::clear_history`]), delete the
+    /// saved session, save the settings again, and last call
+    /// [`pb_data::DataStore::finish_burn`]. If the app stops part way, the
+    /// next [`on_launch`](Self::on_launch) burns again. Bookmarks and
+    /// settings are kept, except remembered site permissions, which name
+    /// visited sites (hence saving the settings again).
     pub fn burn(&mut self) -> Result<BrowserState, Error> {
         self.dispatch(Command::Burn)
     }

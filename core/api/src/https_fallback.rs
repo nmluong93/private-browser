@@ -49,6 +49,13 @@ impl HttpsFallback {
         self.allowed.retain(|(_, private)| !private);
     }
 
+    /// Forget the plain-HTTP allowances of the sites `on_site` picks
+    /// ("Forget this site"). Open tabs' upgrade records stay: they end
+    /// with the load and are needed for its error page.
+    pub(crate) fn forget_sites(&mut self, on_site: impl Fn(&str) -> bool) {
+        self.allowed.retain(|(h, _)| !on_site(h));
+    }
+
     /// Forget everything (Burn).
     pub(crate) fn clear(&mut self) {
         self.upgraded = HashMap::new();

@@ -40,7 +40,7 @@ fn by_default_exit_saves_the_session_and_launch_restores_it() {
     let saved = b.core.export_session();
 
     let mut next = browser(false);
-    let (snap, plan) = next.core.on_launch(Some(&saved)).unwrap();
+    let (snap, plan) = next.core.on_launch(Some(&saved), false).unwrap();
     assert_eq!(
         plan,
         LaunchPlan {
@@ -48,6 +48,7 @@ fn by_default_exit_saves_the_session_and_launch_restores_it() {
             save_settings: false,
             website_data_cleared: true,
             expire_history_older_than_ms: Some(90 * 24 * 60 * 60 * 1000),
+            finish_burn: false,
         }
     );
     assert_eq!(snap.tabs().len(), 1);
@@ -73,7 +74,7 @@ fn regression_a_missed_exit_is_burned_at_the_next_launch() {
     let leftover = old.core.export_session();
 
     let mut b = browser(true);
-    let (snap, plan) = b.core.on_launch(Some(&leftover)).unwrap();
+    let (snap, plan) = b.core.on_launch(Some(&leftover), false).unwrap();
     assert!(snap.tabs().is_empty(), "nothing is restored");
     assert!(plan.clear_history);
     assert_eq!(plan.expire_history_older_than_ms, None);
@@ -96,7 +97,7 @@ fn launch_asks_for_expiry_that_follows_the_retention_setting() {
             .unwrap();
         let want = days.map(|d: u64| d * 24 * 60 * 60 * 1000);
         assert_eq!(b.core.history_max_age_ms(), want);
-        let (_, plan) = b.core.on_launch(None).unwrap();
+        let (_, plan) = b.core.on_launch(None, false).unwrap();
         assert_eq!(plan.expire_history_older_than_ms, want);
     }
 }
@@ -147,6 +148,6 @@ fn regression_a_failed_website_data_clear_on_exit_still_drops_tabs_and_files() {
             .any(|c| matches!(c, EngineCall::Open { .. } | EngineCall::Load(..))),
         "nothing is woken or loaded while exiting"
     );
-    let (_, launch) = b.core.on_launch(None).unwrap();
+    let (_, launch) = b.core.on_launch(None, false).unwrap();
     assert!(launch.clear_history && !launch.website_data_cleared);
 }

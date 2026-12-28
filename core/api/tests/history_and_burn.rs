@@ -255,6 +255,9 @@ impl pb_api::EnginePort for ClearFailsLate {
     fn apply_privacy(&self, s: pb_api::EnginePrivacy) -> Result<(), pb_api::PortError> {
         self.inner.apply_privacy(s)
     }
+    fn clear_site_data(&self, site: &str) -> Result<(), pb_api::PortError> {
+        self.inner.clear_site_data(site)
+    }
     fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
         let n = self
             .clears

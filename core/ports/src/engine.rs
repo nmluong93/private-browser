@@ -158,6 +158,12 @@ impl EngineEvent {
 /// - `clear_website_data` deletes cookies, caches and site storage of the
 ///   persistent data store, for all sites; open tabs stay open. It returns
 ///   `Ok(())` when there is nothing to delete.
+/// - `clear_site_data(site)` deletes cookies, caches and site storage that
+///   `site` (a lowercase host name, as `pb_privacy::site_host` gives it) or
+///   its subdomains stored in the persistent store; other sites' data and
+///   private sessions are untouched. An engine that only clears by
+///   registrable domain may clear that wider set (more is never less
+///   private). It returns `Ok(())` when there is nothing to delete.
 /// - URLs passed in have already been cleaned by the core; adapters must not log them.
 /// - `load_url` loads the main page exactly as given, plain `http` included:
 ///   the core upgrades to HTTPS itself and only passes `http` once the user
@@ -192,6 +198,8 @@ pub trait EnginePort: Send + Sync {
     fn apply_privacy(&self, settings: EnginePrivacy) -> Result<(), PortError>;
     /// Delete all website data of the persistent store ("Burn").
     fn clear_website_data(&self) -> Result<(), PortError>;
+    /// Delete one site's website data ("Forget this site").
+    fn clear_site_data(&self, site: &str) -> Result<(), PortError>;
 }
 
 #[cfg(test)]
