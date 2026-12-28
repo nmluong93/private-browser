@@ -87,10 +87,9 @@ fn a_shell_gets_merged_address_bar_rows_and_a_completion() {
         }],
         8,
     );
-    assert!(matches!(
-        info.rows[0],
-        pb_ffi::AddressRowInfo::Search { .. }
-    ));
+    assert!(
+        matches!(&info.rows[0], pb_ffi::AddressRowInfo::Go { url } if url == "https://github.com/")
+    );
     assert!(
         matches!(&info.rows[1], pb_ffi::AddressRowInfo::SwitchToTab { tab, .. } if *tab == open_tab)
     );

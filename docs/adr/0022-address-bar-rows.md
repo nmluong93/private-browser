@@ -26,19 +26,28 @@ Rows, best first:
    chosen engine's results URL. There is no row when there is nothing
    to load (empty input, or a refused scheme).
 2. Up to `MAX_TAB_ROWS` (3) `SwitchToTab` rows for open tabs of the
-   window's mode, never the current tab.
+   window's mode, never the current tab. They are distinct by address,
+   and tabs whose host starts with the input come first.
 3. Saved pages. A saved page that is open in a tab of the same mode
    becomes a `SwitchToTab` row instead, so the user does not open a
    second copy.
 
-No address appears twice, and there are at most `limit` rows.
+No address appears twice, with one exception: a typed address that is
+already open keeps both its Enter row and its switch row. There are at
+most `limit` rows. Only the first `MAX_SAVED_ROWS` (32) saved pages are
+looked at.
 
 Inline completion:
 - It only completes a bare host prefix: ASCII, with no spaces, `/`, `:`,
   `?` or `#`.
 - It completes from the open-tab and saved-page rows, in order, never
-  from the Enter row.
-- `www.` is skipped unless the user typed it.
+  from the Enter row. It is computed before `limit` cuts any rows.
+- It keeps the port (`loc` gives `localhost:3000/`). It never completes
+  an address with user info.
+- When there is a completion, the Enter row loads the completed
+  address, so Enter does what the field shows.
+- `www.` is skipped unless the user typed it, or typed a prefix of it
+  that matches nothing else.
 - The typed characters keep the user's case. The shell shows the added
   part selected, and only while the user types forward.
 
@@ -53,7 +62,7 @@ Privacy:
 ## Consequences
 
 - Both shells show the same rows, tested once in the core.
-- 9.2 µs per keystroke with 100 tabs and 8 saved suggestions (budget
+- 10.8 µs per keystroke with 100 tabs and 8 saved suggestions (budget
   30 µs). Turning saved pages into switch rows compares each saved page
   with the open tabs. That is bounded by `limit` times the tab count,
   and costs little at these sizes.

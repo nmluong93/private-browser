@@ -5,11 +5,15 @@
 use pb_data::Suggestion;
 use pb_ports::TabId;
 use pb_privacy::{AddressInput, interpret_input};
+use pb_state::{MAX_TAB_QUERY_BYTES, MAX_TABS};
 
 use crate::Core;
 
 /// Most "switch to tab" rows, so saved pages still show.
 pub const MAX_TAB_ROWS: usize = 3;
+
+/// Most saved pages looked at per keystroke.
+pub const MAX_SAVED_ROWS: usize = 32;
 
 /// One row of the address bar's drop-down.
 #[derive(Clone, PartialEq, Eq)]
@@ -92,13 +96,20 @@ impl std::fmt::Debug for AddressRows {
 impl Core {
     /// The address bar's drop-down for `input`, typed in a window of the
     /// given mode while `current` is shown. `saved` are the store's
-    /// suggestions for the same input (`DataStore::suggest`), best first.
+    /// suggestions for the same input (`DataStore::suggest`), best first;
+    /// only the first [`MAX_SAVED_ROWS`] are looked at.
     ///
     /// Order: what Enter does, then up to [`MAX_TAB_ROWS`] open tabs of
-    /// the same mode (never the current one), then saved pages. A saved
-    /// page open in a tab becomes a "switch to tab" row; no address is
-    /// shown twice. At most `limit` rows. Private and normal tabs never
-    /// mix. Per keystroke: no I/O.
+    /// the same mode (never the current one; tabs whose host starts with
+    /// the input first), then saved pages. A saved page open in a tab
+    /// becomes a "switch to tab" row. No address is shown twice, except
+    /// that a typed address already open keeps both its Enter row and
+    /// its "switch to tab" row. At most `limit` rows. Private and normal
+    /// tabs never mix. Per keystroke: no I/O.
+    ///
+    /// When there is a [`completion`](AddressRows::completion), the Enter
+    /// row loads the completed address, so Enter does what the field
+    /// shows.
     pub fn address_bar_rows(
         &self,
         input: &str,
@@ -110,43 +121,19 @@ impl Core {
         if limit == 0 {
             return AddressRows::default();
         }
-        let mut rows = Vec::with_capacity(limit.min(saved.len() + MAX_TAB_ROWS + 1));
-        match interpret_input(input, &self.policy) {
-            Ok(AddressInput::Url(url)) => rows.push(AddressRow::Go { url }),
-            Ok(AddressInput::Search(url)) => rows.push(AddressRow::Search { url }),
-            // Nothing to load (empty, or a refused scheme): no Enter row.
-            Err(_) => {}
-        }
+        let saved = &saved[..saved.len().min(MAX_SAVED_ROWS)];
+        let tab_rows = self.tab_rows(input, private, current);
+        let mut rest: Vec<AddressRow> = Vec::with_capacity(tab_rows.len() + saved.len());
+        rest.extend(tab_rows);
         let state = &self.state;
-        let tabs = state.find_tabs(input, Some(private), MAX_TAB_ROWS + 1);
-        let mut tab_rows = 0;
-        for id in tabs {
-            if Some(id) == current || tab_rows == MAX_TAB_ROWS {
-                continue;
-            }
-            if let Some(t) = state.tab(id)
-                && let Some(url) = &t.url
-                && !shown(&rows, url)
-            {
-                rows.push(AddressRow::SwitchToTab {
-                    tab: id,
-                    url: url.clone(),
-                    title: t.title.clone(),
-                });
-                tab_rows += 1;
-            }
-        }
         for s in saved {
-            if rows.len() >= limit {
-                break;
-            }
-            if shown(&rows, &s.url) {
+            if shown(&rest, &s.url) {
                 continue;
             }
             let open = state.tabs().iter().find(|t| {
                 t.private == private && Some(t.id) != current && t.url.as_deref() == Some(&s.url)
             });
-            rows.push(match open {
+            rest.push(match open {
                 Some(t) => AddressRow::SwitchToTab {
                     tab: t.id,
                     url: s.url.clone(),
@@ -159,9 +146,60 @@ impl Core {
                 },
             });
         }
+        // From all candidates, before the limit cuts any.
+        let completion = complete(input, &rest);
+        let typed = completion.as_deref().unwrap_or(input);
+        let enter = match interpret_input(typed, &self.policy) {
+            Ok(AddressInput::Url(url)) => Some(AddressRow::Go { url }),
+            Ok(AddressInput::Search(url)) => Some(AddressRow::Search { url }),
+            // Nothing to load (empty, or a refused scheme): no Enter row.
+            Err(_) => None,
+        };
+        let mut rows = Vec::with_capacity(limit.min(rest.len() + 1));
+        if let Some(enter) = enter {
+            // A page row for the same address adds nothing; an open tab
+            // does (switch instead of opening a copy).
+            rest.retain(|r| !matches!(r, AddressRow::Page { url, .. } if url == enter.url()));
+            rows.push(enter);
+        }
+        rows.extend(rest);
         rows.truncate(limit);
-        let completion = complete(input, &rows);
         AddressRows { rows, completion }
+    }
+
+    /// Up to [`MAX_TAB_ROWS`] open tabs matching `input`, distinct by
+    /// address, those whose host starts with the input first.
+    fn tab_rows(&self, input: &str, private: bool, current: Option<TabId>) -> Vec<AddressRow> {
+        let state = &self.state;
+        let mut found: Vec<(bool, AddressRow)> = Vec::with_capacity(MAX_TAB_ROWS);
+        let mut late: Vec<AddressRow> = Vec::new();
+        for id in state.find_tabs(input, Some(private), MAX_TABS) {
+            if Some(id) == current {
+                continue;
+            }
+            let Some(t) = state.tab(id) else { continue };
+            let Some(url) = &t.url else { continue };
+            if found.iter().any(|(_, r)| r.url() == url) || late.iter().any(|r| r.url() == url) {
+                continue;
+            }
+            let row = AddressRow::SwitchToTab {
+                tab: id,
+                url: url.clone(),
+                title: t.title.clone(),
+            };
+            if host_starts_with(url, input) {
+                found.push((true, row));
+                if found.len() == MAX_TAB_ROWS {
+                    break;
+                }
+            } else if late.len() < MAX_TAB_ROWS {
+                late.push(row);
+            }
+        }
+        let mut rows: Vec<AddressRow> = found.into_iter().map(|(_, r)| r).collect();
+        rows.extend(late);
+        rows.truncate(MAX_TAB_ROWS);
+        rows
     }
 }
 
@@ -169,46 +207,60 @@ fn shown(rows: &[AddressRow], url: &str) -> bool {
     rows.iter().any(|r| r.url() == url)
 }
 
-/// The host of a stored, normalised web address, borrowed: after `://`,
-/// up to the path, query, fragment or port. `None` for anything else,
-/// including IPv6 literals (not worth completing).
+/// The host and port of a stored web address, borrowed: after `://`, up
+/// to the path, query or fragment. `None` for anything else, for IPv6
+/// literals (not worth completing) and for addresses with user info
+/// (never completed: `user@` would read as part of the host).
 fn host_of(url: &str) -> Option<&str> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
-    if rest.starts_with('[') {
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    if authority.is_empty() || authority.starts_with('[') || authority.contains('@') {
         return None;
     }
-    let end = rest.find(['/', '?', '#', ':']).unwrap_or(rest.len());
-    Some(&rest[..end]).filter(|h| !h.is_empty())
+    Some(authority)
+}
+
+fn host_starts_with(url: &str, input: &str) -> bool {
+    host_of(url).is_some_and(|h| completes(h, input).is_some())
+}
+
+/// The candidate host as completed for `input`: matched without `www.`
+/// first, then with it (so `ww` still reaches `www.` hosts).
+fn completes<'h>(host: &'h str, input: &str) -> Option<&'h str> {
+    let bare = host.strip_prefix("www.").unwrap_or(host);
+    let wants_www = input.len() >= 4 && input[..4].eq_ignore_ascii_case("www.");
+    let prefix_of = |h: &'h str| {
+        (h.len() > input.len()
+            && h.is_char_boundary(input.len())
+            && h.as_bytes()[..input.len()].eq_ignore_ascii_case(input.as_bytes()))
+        .then_some(h)
+    };
+    if wants_www {
+        prefix_of(host)
+    } else {
+        prefix_of(bare).or_else(|| prefix_of(host))
+    }
 }
 
 /// Inline completion of a host prefix, from the rows in order.
 fn complete(input: &str, rows: &[AddressRow]) -> Option<String> {
     // Only a bare host prefix: no spaces, paths, schemes or ports.
     if input.is_empty()
+        || input.len() > MAX_TAB_QUERY_BYTES
         || !input.is_ascii()
         || input
             .bytes()
-            .any(|b| b.is_ascii_whitespace() || b"/:?#".contains(&b))
+            .any(|b| b.is_ascii_whitespace() || b"/:?#@".contains(&b))
     {
         return None;
     }
-    let wants_www = input.len() >= 4 && input[..4].eq_ignore_ascii_case("www.");
     rows.iter()
         .filter(|r| matches!(r, AddressRow::SwitchToTab { .. } | AddressRow::Page { .. }))
         .filter_map(|r| host_of(r.url()))
-        .map(|h| {
-            if wants_www {
-                h
-            } else {
-                h.strip_prefix("www.").unwrap_or(h)
-            }
-        })
-        .find(|h| {
-            h.len() > input.len()
-                && h.as_bytes()[..input.len()].eq_ignore_ascii_case(input.as_bytes())
-        })
+        .find_map(|h| completes(h, input))
         .map(|h| {
             let mut out = String::with_capacity(h.len() + 1);
             out.push_str(input);
@@ -233,7 +285,9 @@ mod tests {
     #[test]
     fn hosts_are_borrowed_from_web_addresses_only() {
         assert_eq!(host_of("https://github.com/x?y#z"), Some("github.com"));
-        assert_eq!(host_of("http://localhost:8080/"), Some("localhost"));
+        assert_eq!(host_of("http://localhost:8080/"), Some("localhost:8080"));
+        assert_eq!(host_of("https://bob:pw@host.example/"), None);
+        assert_eq!(host_of("https://bob@host.example/"), None);
         assert_eq!(host_of("http://[::1]/"), None);
         assert_eq!(host_of("file:///etc"), None);
         assert_eq!(host_of("https:///"), None);
@@ -248,6 +302,12 @@ mod tests {
         assert_eq!(complete("Git", &rows).as_deref(), Some("Github.com/"));
         assert_eq!(complete("www.g", &rows).as_deref(), Some("www.github.com/"));
         assert_eq!(complete("gitl", &rows).as_deref(), Some("gitlab.com/"));
+        assert_eq!(complete("ww", &rows).as_deref(), Some("www.github.com/"));
+        let local = [page("http://localhost:3000/app")];
+        assert_eq!(complete("loc", &local).as_deref(), Some("localhost:3000/"));
+        let creds = [page("https://bob:pw@bank.example/")];
+        assert_eq!(complete("bo", &creds), None);
+        assert_eq!(complete("ba", &creds), None);
     }
 
     #[test]

@@ -52,7 +52,7 @@ fn enter_comes_first_then_open_tabs_then_saved_pages() {
         "rust",
         false,
         Some(current),
-        &[saved("https://rust.example/book", true)],
+        &[saved("https://book.example/rust", true)],
         10,
     );
     assert_eq!(
@@ -60,7 +60,7 @@ fn enter_comes_first_then_open_tabs_then_saved_pages() {
         [
             "Search https://duckduckgo.com/?q=rust",
             "SwitchToTab https://docs.example/rust",
-            "Page https://rust.example/book",
+            "Page https://book.example/rust",
         ]
     );
     assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == docs));
@@ -198,4 +198,104 @@ fn rows_never_print_addresses() {
     let rows = b.core.address_bar_rows("secret", false, None, &[], 10);
     let shown = format!("{rows:?}");
     assert!(!shown.contains("secret"), "{shown}");
+}
+
+#[test]
+fn enter_loads_what_the_completion_shows() {
+    let mut b = browser();
+    open(&mut b, "https://github.com/nm", "Code", false);
+    let rows = b.core.address_bar_rows("git", false, None, &[], 10);
+    assert_eq!(rows.completion.as_deref(), Some("github.com/"));
+    assert_eq!(kinds(&rows.rows)[0], "Go https://github.com/");
+    // Completion survives a limit of one, and so does Enter's row.
+    let rows = b.core.address_bar_rows("git", false, None, &[], 1);
+    assert_eq!(rows.completion.as_deref(), Some("github.com/"));
+    assert_eq!(kinds(&rows.rows), ["Go https://github.com/"]);
+}
+
+#[test]
+fn a_typed_address_already_open_offers_a_switch_too() {
+    let mut b = browser();
+    let shop = open(&mut b, "https://shop.example/", "Shop", false);
+    let current = open(&mut b, "https://news.example/", "News", false);
+    let rows = b.core.address_bar_rows(
+        "https://shop.example/",
+        false,
+        Some(current),
+        &[saved("https://shop.example/", false)],
+        10,
+    );
+    assert_eq!(rows.rows.len(), 2);
+    assert_eq!(kinds(&rows.rows)[0], "Go https://shop.example/");
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == shop));
+}
+
+#[test]
+fn copies_of_one_page_take_one_tab_row() {
+    let mut b = browser();
+    for _ in 0..3 {
+        open(&mut b, "https://same.example/", "Topic", false);
+    }
+    open(&mut b, "https://other.example/", "Topic", false);
+    open(&mut b, "https://third.example/", "Topic", false);
+    let rows = b.core.address_bar_rows("topic", false, None, &[], 10);
+    let urls: Vec<_> = rows.rows.iter().skip(1).map(AddressRow::url).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://same.example/",
+            "https://other.example/",
+            "https://third.example/"
+        ]
+    );
+}
+
+#[test]
+fn tabs_on_a_matching_host_come_first() {
+    let mut b = browser();
+    for i in 0..3 {
+        open(
+            &mut b,
+            &format!("https://blog{i}.example/git-tips"),
+            "Git tips",
+            false,
+        );
+    }
+    let gh = open(&mut b, "https://github.com/", "Code", false);
+    let rows = b.core.address_bar_rows("git", false, None, &[], 10);
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == gh));
+    assert_eq!(rows.completion.as_deref(), Some("github.com/"));
+}
+
+#[test]
+fn nothing_to_load_means_no_enter_row() {
+    let mut b = browser();
+    open(&mut b, "https://a.example/", "A", false);
+    assert!(
+        b.core
+            .address_bar_rows("", false, None, &[], 10)
+            .rows
+            .is_empty()
+    );
+    let rows = b
+        .core
+        .address_bar_rows("javascript:alert(1)", false, None, &[], 10);
+    assert!(rows.rows.is_empty() && rows.completion.is_none());
+}
+
+#[test]
+fn long_or_non_ascii_input_is_safe() {
+    let mut b = browser();
+    open(&mut b, "https://bücher.example/", "Bücher", false);
+    let rows = b.core.address_bar_rows("bü", false, None, &[], 10);
+    assert_eq!(rows.completion, None);
+    assert!(
+        rows.rows
+            .iter()
+            .any(|r| matches!(r, AddressRow::SwitchToTab { .. }))
+    );
+    let long = "a".repeat(10_000);
+    let rows = b.core.address_bar_rows(&long, false, None, &[], 10);
+    assert_eq!(rows.completion, None);
+    assert!(rows.rows.len() <= 1);
 }

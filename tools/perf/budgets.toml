@@ -38,7 +38,7 @@ budget_ns = 80_000                 # measured 26 us (lower-cased lazily, no copi
 context = "tab search with non-ASCII input, per keystroke on the UI thread"
 
 [benchmarks.address_bar_rows_100_tabs]
-budget_ns = 30_000                 # measured 9.2 us with 8 saved suggestions
+budget_ns = 30_000                 # measured 10.8 us with 8 saved suggestions
 context = "address bar drop-down, per keystroke on the UI thread (ADR 0022)"
 
 [benchmarks.close_others_and_reopen_100_tabs]
