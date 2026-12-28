@@ -18,7 +18,16 @@ the same devices in Phase 0 and enforced in CI from Phase 1. A regression over
 | Filter rule compile | background only, never at launch | same | same |
 | Scrolling | 60 fps, 120 on ProMotion | same | 60 fps on mid-range |
 
-Core-level targets (checked with benchmarks in each crate's `benches/`):
+Core-level targets (checked with benchmarks in each crate's `benches/`).
+Every benchmark has a time budget in `tools/perf/budgets.toml`, about 3x
+its measured median, and `scripts/check_bench_budgets.py` fails when one
+is over budget, has no budget, or no longer runs:
+
+```sh
+cd core && cargo bench -p pb-api -p pb-data -p pb-shields \
+  --bench core --bench data --bench shields
+python3 ../scripts/check_bench_budgets.py
+```
 
 - Request match decision: well under 0.1 ms per request, zero heap
   allocations on the match path.
