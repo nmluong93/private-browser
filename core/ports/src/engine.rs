@@ -161,9 +161,10 @@ impl EngineEvent {
 /// - `clear_site_data(site)` deletes cookies, caches and site storage that
 ///   `site` (a lowercase host name, as `pb_privacy::site_host` gives it) or
 ///   its subdomains stored in the persistent store; other sites' data and
-///   private sessions are untouched. An engine that only clears by
-///   registrable domain may clear that wider set (more is never less
-///   private). It returns `Ok(())` when there is nothing to delete.
+///   private sessions are untouched. An engine that cannot clear a single
+///   host must clear the whole registrable domain that contains `site`
+///   (more is never less private), never less. It returns `Ok(())` when
+///   there is nothing to delete.
 /// - URLs passed in have already been cleaned by the core; adapters must not log them.
 /// - `load_url` loads the main page exactly as given, plain `http` included:
 ///   the core upgrades to HTTPS itself and only passes `http` once the user

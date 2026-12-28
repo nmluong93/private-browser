@@ -885,6 +885,7 @@ dependencies = [
  "pb-shields",
  "pb-state",
  "proptest",
+ "psl",
  "serde_json",
  "thiserror 2.0.21",
  "zeroize",

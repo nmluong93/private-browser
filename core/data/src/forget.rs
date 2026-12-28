@@ -49,15 +49,19 @@ impl DataStore {
     /// history.
     pub fn begin_burn(&mut self) -> Result<(), Error> {
         // A full sync for this one commit: the marker must outlive a power
-        // loss, not only an app crash.
-        let was: i64 = self
+        // loss, not only an app crash. `fullfsync` makes it reach the
+        // drive itself on Apple systems (a no-op elsewhere).
+        let sync: i64 = self
             .conn
             .query_row("PRAGMA synchronous", [], |r| r.get(0))?;
+        let full: i64 = self.conn.query_row("PRAGMA fullfsync", [], |r| r.get(0))?;
         self.conn.pragma_update(None, "synchronous", "FULL")?;
+        self.conn.pragma_update(None, "fullfsync", true)?;
         let result = self.conn.execute_batch(&format!(
             "CREATE TABLE IF NOT EXISTS {BURN_PENDING} (x INTEGER)"
         ));
-        self.conn.pragma_update(None, "synchronous", was)?;
+        self.conn.pragma_update(None, "synchronous", sync)?;
+        self.conn.pragma_update(None, "fullfsync", full)?;
         Ok(result?)
     }
 
@@ -81,17 +85,28 @@ impl DataStore {
     }
 }
 
-/// `site` in lowercase, if it can be a host name.
+/// `site` in lowercase, if it can be a URL host: anything the URL parser
+/// keeps in a host (so every `site_host` output passes), but no empty
+/// label, nothing that ends a host (`/ ? # @ :` outside an IPv6 literal),
+/// no wildcard, space, control or non-ASCII byte.
 fn check_site(site: &str) -> Result<String, Error> {
     let site = site.trim_end_matches('.').to_ascii_lowercase();
-    let ok = !site.is_empty()
-        && site.len() <= MAX_SITE_BYTES
-        && site.split('.').all(|l| !l.is_empty())
-        && site
+    let ipv6 = site.len() > 2
+        && site.starts_with('[')
+        && site.ends_with(']')
+        && site[1..site.len() - 1]
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        || site.starts_with('[') && site.ends_with(']') && site.len() > 2;
-    if ok {
+            .all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.'));
+    let host = !site.is_empty()
+        && site.split('.').all(|l| !l.is_empty())
+        && site.bytes().all(|b| {
+            b.is_ascii_graphic()
+                && !matches!(
+                    b,
+                    b'/' | b'?' | b'#' | b'@' | b':' | b'*' | b'[' | b']' | b'\\' | b'%'
+                )
+        });
+    if site.len() <= MAX_SITE_BYTES && (ipv6 || host) {
         Ok(site)
     } else {
         Err(Error::InvalidSite)
@@ -154,6 +169,15 @@ mod tests {
     #[test]
     fn only_host_names_are_sites() {
         assert_eq!(check_site("Example.COM.").unwrap(), "example.com");
+        for ok in [
+            "a!b.example.com",
+            "a~b.example",
+            "xn--bcher-kva.example",
+            "[::1]",
+            "10.0.0.1",
+        ] {
+            assert!(check_site(ok).is_ok(), "{ok}");
+        }
         for bad in [
             "",
             ".",

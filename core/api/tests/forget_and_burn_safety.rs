@@ -175,3 +175,103 @@ fn a_normal_launch_has_no_burn_to_finish() {
     let (_, plan) = b.core.on_launch(None, false).unwrap();
     assert!(plan.clear_history && !plan.finish_burn);
 }
+
+#[test]
+fn regression_a_launch_burn_the_engine_cannot_finish_keeps_the_marker() {
+    let mut before = browser();
+    open(&mut before, "https://secret.example/", false);
+    let saved = before.core.export_session();
+    let kind = EngineKind::PerRequest;
+    let mut b = Browser::new(kind, FakeEngine::with_failing_clears(caps(kind)));
+    let (snap, plan) = b.core.on_launch(Some(&saved), true).unwrap();
+    assert!(snap.tabs().is_empty());
+    assert!(plan.clear_history && !plan.website_data_cleared);
+    assert!(
+        !plan.finish_burn,
+        "website data may remain: burn again next launch"
+    );
+}
+
+#[test]
+fn forgetting_a_site_drops_private_answers_and_not_nows_too() {
+    let mut b = browser();
+    let p = open(&mut b, "https://meet.example/", true);
+    always_allow_camera(&mut b, p, "meet.example");
+    let t = open(&mut b, "https://meet.example/", false);
+    let page = "https://meet.example/";
+    b.core
+        .answer_permission(
+            t,
+            Permission::Microphone,
+            page,
+            "meet.example",
+            PermissionAnswer::NotNow,
+        )
+        .unwrap();
+    assert!(matches!(
+        b.core
+            .permission_prompt(p, Permission::Camera, page)
+            .unwrap(),
+        pb_api::PermissionPrompt::Allow
+    ));
+    b.core.forget_site(page).unwrap();
+    for (tab, perm) in [(p, Permission::Camera), (t, Permission::Microphone)] {
+        assert!(
+            matches!(
+                b.core.permission_prompt(tab, perm, page).unwrap(),
+                pb_api::PermissionPrompt::Ask { .. }
+            ),
+            "{perm:?}"
+        );
+    }
+}
+
+#[test]
+fn forgetting_one_site_keeps_the_rest_of_a_closed_batch() {
+    let mut b = browser();
+    let keep = open(&mut b, "https://keep.example/", false);
+    open(&mut b, "https://news.example/", false);
+    open(&mut b, "https://other.example/", false);
+    b.core.dispatch(Command::CloseOtherTabs(keep)).unwrap();
+    b.core.forget_site("https://news.example/").unwrap();
+    let snap = b.core.dispatch(Command::ReopenClosedTab).unwrap();
+    let urls: Vec<_> = snap.tabs().iter().map(|t| t.url.clone().unwrap()).collect();
+    assert_eq!(urls, ["https://keep.example/", "https://other.example/"]);
+}
+
+#[test]
+fn forgetting_a_site_ends_private_plain_http_allowances_too() {
+    let mut b = browser();
+    let t = open(&mut b, "http://old.example/", true);
+    b.core.handle_engine_event(EngineEvent::LoadStarted(t));
+    b.core.handle_engine_event(EngineEvent::LoadFailed {
+        tab: t,
+        error: LoadError::ConnectionFailed,
+    });
+    b.core.continue_over_http(t).unwrap();
+    b.core.forget_site("https://old.example/").unwrap();
+    open(&mut b, "http://old.example/c", true);
+    assert_eq!(last_load(&b).as_deref(), Some("https://old.example/c"));
+}
+
+#[test]
+fn every_site_the_core_names_can_be_forgotten_in_the_store() {
+    let mut b = browser();
+    let mut store = pb_api::DataStore::open_in_memory(
+        &pb_ports::fakes::InMemorySecureStore::default(),
+        std::sync::Arc::new(pb_ports::fakes::FakePlatform::new(1_700_000_000_000)),
+    )
+    .unwrap();
+    for url in [
+        "https://a!b.example.com/x",
+        "https://www.a~b.example/",
+        "https://xn--bcher-kva.example/",
+        "https://bücher.example/",
+        "http://[::1]:8080/",
+        "http://10.0.0.1/",
+        "http://localhost/",
+    ] {
+        let plan = b.core.forget_site(url).unwrap();
+        assert!(store.forget_site(&plan.site).is_ok(), "{url}");
+    }
+}

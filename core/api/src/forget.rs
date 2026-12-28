@@ -23,6 +23,29 @@ impl std::fmt::Debug for ForgetPlan {
     }
 }
 
+/// The site `forget_site` covers for `page_url`: its [`site_host`],
+/// unless that is a known public suffix (`www.co.uk` would give `co.uk`,
+/// covering every site under it). Then the full host, if dropping `www.`
+/// made it one; `None` if the page's own host is a public suffix.
+fn site_to_forget(page_url: &str) -> Option<String> {
+    let site = site_host(page_url)?;
+    if !is_public_suffix(&site) {
+        return Some(site);
+    }
+    let full = format!("www.{site}");
+    // Normalised URLs put the host right after `://` (no user info on
+    // web pages the core shows; one with it is refused, the safe side).
+    let had_www = pb_privacy::validate_page_url(page_url)
+        .and_then(|u| u.split_once("://").map(|(_, r)| r.to_ascii_lowercase()))
+        .is_some_and(|r| r.starts_with(&full));
+    (had_www && !is_public_suffix(&full)).then_some(full)
+}
+
+fn is_public_suffix(host: &str) -> bool {
+    psl::suffix(host.as_bytes())
+        .is_some_and(|s| s.is_known() && s.trim().as_bytes() == host.as_bytes())
+}
+
 /// `host` (a [`site_host`]) is `site` or one of its subdomains.
 pub(crate) fn on_site(host: &str, site: &str) -> bool {
     host == site
@@ -43,7 +66,7 @@ impl Core {
     /// and the user's shields choice for the site are kept, as they are
     /// choices, not traces. If the engine fails, nothing changes.
     pub fn forget_site(&mut self, page_url: &str) -> Result<ForgetPlan, Error> {
-        let site = site_host(page_url).ok_or(Error::NotAWebPage)?;
+        let site = site_to_forget(page_url).ok_or(Error::NotAWebPage)?;
         self.engine.clear_site_data(&site)?;
         let picks = |host: &str| on_site(host, &site);
         let save_settings = self.permissions.forget_sites(picks);
@@ -61,6 +84,32 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regression_forget_never_covers_a_public_suffix() {
+        assert_eq!(
+            site_to_forget("https://www.bbc.co.uk/a").as_deref(),
+            Some("bbc.co.uk")
+        );
+        assert_eq!(
+            site_to_forget("https://www.co.uk/").as_deref(),
+            Some("www.co.uk")
+        );
+        assert_eq!(
+            site_to_forget("https://www.com/").as_deref(),
+            Some("www.com")
+        );
+        assert_eq!(site_to_forget("https://co.uk/"), None);
+        assert_eq!(site_to_forget("https://github.io/"), None);
+        assert_eq!(
+            site_to_forget("https://me.github.io/").as_deref(),
+            Some("me.github.io")
+        );
+        assert_eq!(
+            site_to_forget("http://localhost:8080/").as_deref(),
+            Some("localhost")
+        );
+    }
 
     #[test]
     fn a_site_covers_its_subdomains_only() {

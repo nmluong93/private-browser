@@ -29,26 +29,48 @@ The history store keeps a durable marker. Its presence is the
 
 The shell's order is:
 
-1. `DataStore::begin_burn`. It is committed with `synchronous = FULL`, so
-   it survives power loss.
+1. `DataStore::begin_burn`. It is committed with `synchronous = FULL` and
+   `fullfsync` (which reaches the drive on Apple systems), so it survives
+   power loss.
 2. `Core::burn`.
 3. `DataStore::clear_history`.
 4. Delete the saved session.
 5. Save the settings again.
-6. `DataStore::finish_burn`.
+6. `DataStore::finish_burn`, only if every earlier step succeeded. Steps
+   4 and 5 must be written durably first.
+
+Failure rules for shells:
+- If any step fails, keep the marker and tell the user. The next launch
+  burns again.
+- `record`, `clear_history` and `forget_site` run on one serial queue, so
+  visits taken before the burn cannot be written after it.
+- If `burn_pending` itself fails at launch, pass `true`. Burning twice is
+  safe; restoring a burned session is not.
 
 At launch the shell passes `DataStore::burn_pending` to
 `Core::on_launch(saved_session, burn_pending)`. If it is set, the core
 burns again, exactly as with clear-on-exit after a missed exit, and
 restores nothing. `LaunchPlan::finish_burn` tells the shell to clear the
-marker once its own clean-up is done.
+marker once its own clean-up is done. It is `false` when the engine could
+not clear website data again, so the marker stays and the next launch
+retries.
 
 The marker carries no user data. The table name is fixed.
 
 ### Forget this site
 
 `Core::forget_site(page_url)` takes the page's site (`site_host`, so
-`www.` is dropped) and covers the site and its subdomains:
+`www.` is dropped) and covers the site and its subdomains.
+
+The site is never a public suffix:
+- If dropping `www.` gives a known suffix (`www.co.uk` gives `co.uk`), the
+  full host is used.
+- If the page's own host is a suffix (`github.io`), the call is refused.
+- The check uses the `psl` crate (the public suffix list, pinned). It is
+  already in the dependency tree through `adblock`, so this adds no new
+  code. It parses only the host the URL parser has already validated.
+
+The steps are:
 
 1. **Engine data.** `EnginePort::clear_site_data(site)` deletes the site's
    cookies, caches and storage. This is a new port method, with a fake
@@ -82,11 +104,17 @@ Kept on purpose:
 
 - The `EnginePort` contract grows by one method. Every adapter must
   implement it and pass the updated conformance suite.
-- `Core::on_launch` and `RestoredTab` are breaking changes in a
+- `Core::on_launch` and `EnginePort` are breaking changes in a
   pre-1.0 API. They are recorded in `core/api/CHANGELOG.md`.
 - A crash at any point of a Burn now leads to a second Burn at the next
   launch, never to restored tabs or history. A Burn that runs twice costs
   only time.
+- "Forget this site" is not crash-safe the way Burn is. If the app stops
+  after the engine clear but before the store step or the settings save,
+  stored history and saved permissions for the site remain. The shell
+  reports a failed store step and retries it with `ForgetPlan::site`. A
+  durable pending-forget record would have to name the site, so it would
+  need sealing; it is left for later.
 - "Forget this site" costs one full decrypt pass over history, in the
   background. If history ever grows past its 10,000-page limit, an index
   of hosts by keyed hash could replace the scan.
