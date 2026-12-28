@@ -27,6 +27,7 @@ mod sealed;
 mod stats;
 mod tabs;
 mod types;
+mod zoom;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
 pub use address_bar::{AddressBarInfo, AddressRowInfo};
@@ -56,3 +57,4 @@ pub use types::{
     EnginePrivacyInfo, FindInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
     ShieldsStatusInfo, TabInfo, default_policy,
 };
+pub use zoom::{SiteZoomInfo, zoom_levels};

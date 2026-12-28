@@ -58,6 +58,11 @@ pub trait EngineAdapter: Send + Sync {
     /// Next, previous and stop are no-ops when no search is active. Do not
     /// log the query.
     fn find(&self, id: u64, request: FindRequestInfo) -> Result<(), AdapterError>;
+    /// Set the tab's page zoom in percent, 50 to 300 (ADR 0026). It stays
+    /// for later pages in the view until set again; a new view starts at
+    /// 100. WebKit: `WKWebView.pageZoom`. An engine that cannot zoom pages
+    /// returns `AdapterError::Unsupported`.
+    fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -120,6 +125,9 @@ impl EnginePort for EngineBridge {
     }
     fn find(&self, id: TabId, request: &pb_api::FindRequest) -> Result<(), PortError> {
         Ok(self.0.find(id.0, request.into())?)
+    }
+    fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError> {
+        Ok(self.0.set_zoom(id.0, percent)?)
     }
 }
 
@@ -208,6 +216,9 @@ mod tests {
         }
         fn find(&self, id: u64, request: FindRequestInfo) -> Result<(), AdapterError> {
             self.0.find(TabId(id), &request.into()).map_err(err)
+        }
+        fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError> {
+            self.0.set_zoom(TabId(id), percent).map_err(err)
         }
     }
 

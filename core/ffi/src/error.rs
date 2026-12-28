@@ -145,6 +145,7 @@ impl From<api::Error> for BrowserError {
                 P::DisallowedScheme => Self::DisallowedScheme,
                 P::EmptyInput => Self::EmptyInput,
                 P::InputTooLong => Self::InputTooLong,
+                P::InvalidZoom => Self::InvalidInput,
                 P::TooManySites => Self::TooManySites {
                     limit: u64::try_from(api::MAX_PERMISSION_SITES).unwrap_or(u64::MAX),
                 },

@@ -18,4 +18,7 @@ pub enum Error {
     /// The per-site permission list is full.
     #[error("too many sites")]
     TooManySites,
+    /// The zoom is not one of the zoom steps.
+    #[error("invalid zoom")]
+    InvalidZoom,
 }

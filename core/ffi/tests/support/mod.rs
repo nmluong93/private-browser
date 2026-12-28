@@ -74,6 +74,11 @@ impl EngineAdapter for EngineFake {
             .find(pb_api::TabId(id), &request.into())
             .map_err(to_adapter)
     }
+    fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError> {
+        self.0
+            .set_zoom(pb_api::TabId(id), percent)
+            .map_err(to_adapter)
+    }
 }
 
 /// [`SimulatedWebKitTarget`] as a [`ShieldsAdapter`].

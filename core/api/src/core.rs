@@ -16,6 +16,7 @@ use crate::inactive::TabUse;
 use crate::permissions::Permissions;
 use crate::recency::{DEFAULT_LIVE_TABS, Recency};
 use crate::stats::Stats;
+use crate::zoom::Zoom;
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
@@ -64,6 +65,8 @@ pub struct Core {
     pub(crate) stats: Stats,
     /// The day each tab was last active (ADR 0024). Memory only.
     pub(crate) tab_use: TabUse,
+    /// Page zoom per site (ADR 0026).
+    pub(crate) zoom: Zoom,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -106,6 +109,7 @@ impl Core {
             live_tab_limit: DEFAULT_LIVE_TABS,
             stats: Stats::default(),
             tab_use: TabUse::default(),
+            zoom: Zoom::default(),
         })
     }
 
@@ -194,9 +198,11 @@ impl Core {
         // is not active, so it is named to keep it from the budget.
         let mut wakes = false;
         let mut woken = None;
+        let mut views = Vec::new();
         for e in &effects {
             if let Effect::OpenTab { id, .. } = e {
                 wakes = true;
+                views.push(*id);
                 if Some(*id) != next.active() {
                     woken = Some(*id);
                 }
@@ -223,6 +229,12 @@ impl Core {
             self.run_all(effects)?;
         }
         self.state = next;
+        // New engine views start at 100%: give them their site's zoom.
+        for tab in views {
+            self.zoom.new_view(tab);
+            // Best effort: the page still shows, at 100%.
+            let _ = self.sync_zoom(tab);
+        }
         self.recency.touch(self.state.active());
         // The tab left and the tab shown were both in use today.
         let today = self.stats.today();
@@ -242,6 +254,7 @@ impl Core {
             self.recency.prune(&self.state);
             self.tab_use.prune(&self.state);
             self.https.prune(&self.state);
+            self.zoom.prune(&self.state);
             if !self.cleaned_links.is_empty() {
                 let state = &self.state;
                 self.cleaned_links.retain(|(t, _)| state.tab(*t).is_some());
@@ -279,6 +292,7 @@ impl Core {
         self.history = VecDeque::new();
         self.https.clear();
         self.permissions.clear();
+        self.zoom.clear();
         self.cleaned_links = VecDeque::new();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
@@ -384,6 +398,7 @@ impl Core {
         let changed = self.state.apply_event(event, validate_page_url);
         if changed && url_changed {
             self.permissions.prune(&self.state);
+            let _ = self.sync_zoom(tab);
         }
         if changed
             && let Some(n) = blocked

@@ -24,6 +24,7 @@ mod session;
 mod settings;
 mod shields;
 mod stats;
+mod zoom;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use address_bar::{AddressRow, AddressRows, MAX_SAVED_ROWS, MAX_TAB_ROWS};
@@ -43,8 +44,9 @@ pub use pb_ports::{
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
-    AddressInput, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES, Permission,
-    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions, TabRetention,
+    AddressInput, DEFAULT_ZOOM, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES,
+    MAX_ZOOM_SITES, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
+    SiteZoom, TabRetention, ZOOM_LEVELS,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{

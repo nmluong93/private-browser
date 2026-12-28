@@ -6,7 +6,7 @@
 
 use pb_privacy::{
     HistoryRetention, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
-    TabRetention,
+    SiteZoom, TabRetention,
 };
 use pb_shields::SiteExceptions;
 use serde_json::{Map, Value, json};
@@ -26,6 +26,8 @@ pub struct Settings {
     pub site_exceptions: SiteExceptions,
     /// Remembered permission answers from normal tabs (ADR 0015).
     pub site_permissions: SitePermissions,
+    /// Page zoom per site from normal tabs (ADR 0026).
+    pub site_zoom: SiteZoom,
 }
 
 impl Settings {
@@ -48,6 +50,11 @@ impl Settings {
             },
             "shields_off_sites": self.site_exceptions.hosts(),
             "site_permissions": permissions_json(&self.site_permissions),
+            "site_zoom": self
+                .site_zoom
+                .iter()
+                .map(|(s, z)| (s.to_owned(), Value::from(z)))
+                .collect::<Map<_, _>>(),
         });
         value.to_string().into_bytes()
     }
@@ -128,10 +135,15 @@ impl Settings {
             None => SitePermissions::new(),
             Some(v) => permissions_from_json(v)?,
         };
+        let site_zoom = match root.get("site_zoom") {
+            None => SiteZoom::new(),
+            Some(v) => zoom_from_json(v)?,
+        };
         Ok(Self {
             policy,
             site_exceptions,
             site_permissions,
+            site_zoom,
         })
     }
 }
@@ -172,6 +184,21 @@ fn permissions_from_json(v: &Value) -> Result<SitePermissions, Error> {
     Ok(out)
 }
 
+/// `{"site": 125, ...}`. Untrusted: every site and level is checked, and
+/// the site count is bounded by [`SiteZoom::set`].
+fn zoom_from_json(v: &Value) -> Result<SiteZoom, Error> {
+    let sites = v.as_object().ok_or(DataError::Malformed)?;
+    let mut out = SiteZoom::new();
+    for (site, zoom) in sites {
+        let zoom = zoom
+            .as_u64()
+            .and_then(|z| u16::try_from(z).ok())
+            .ok_or(DataError::Malformed)?;
+        out.set(site, zoom).map_err(|_| DataError::Malformed)?;
+    }
+    Ok(out)
+}
+
 pub(crate) fn check_version(root: &Map<String, Value>) -> Result<(), Error> {
     match root.get("version").and_then(Value::as_u64) {
         Some(VERSION) => Ok(()),
@@ -194,6 +221,7 @@ impl Core {
             policy: self.policy,
             site_exceptions: self.exceptions.clone(),
             site_permissions: self.permissions.saved.clone(),
+            site_zoom: self.zoom.saved.clone(),
         }
     }
 
@@ -227,6 +255,19 @@ impl Core {
             return Err(e);
         }
         self.permissions.saved = settings.site_permissions.clone();
+        self.zoom.saved = settings.site_zoom.clone();
+        // Open normal tabs show the imported zoom.
+        let tabs: Vec<_> = self
+            .state
+            .tabs()
+            .iter()
+            .filter(|t| !t.private)
+            .map(|t| t.id)
+            .collect();
+        for tab in tabs {
+            // Best effort: the tab shows the zoom on its next page.
+            let _ = self.sync_zoom(tab);
+        }
         Ok(settings)
     }
 }
@@ -244,6 +285,7 @@ mod tests {
             },
             site_exceptions: SiteExceptions::from_hosts(["a.test", "b.test"]).unwrap(),
             site_permissions: SitePermissions::new(),
+            site_zoom: SiteZoom::new(),
         }
     }
 
