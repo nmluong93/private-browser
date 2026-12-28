@@ -89,6 +89,7 @@ pub fn engine(engine: &dyn EnginePort) {
         ("stop", engine.stop(id)),
         ("find", engine.find(id, &crate::FindRequest::Next)),
         ("set_zoom", engine.set_zoom(id, 125)),
+        ("set_muted", engine.set_muted(id, true)),
     ] {
         assert_eq!(r, Err(PortError::UnknownTab(1)), "{name} on an unknown tab");
     }
@@ -131,6 +132,12 @@ pub fn engine(engine: &dyn EnginePort) {
     match engine.set_zoom(id, 100) {
         Ok(()) | Err(PortError::Unsupported) => {}
         Err(e) => panic!("set_zoom back to 100 must work or be Unsupported: {e:?}"),
+    }
+    for muted in [true, false] {
+        match engine.set_muted(id, muted) {
+            Ok(()) | Err(PortError::Unsupported) => {}
+            Err(e) => panic!("set_muted on an open tab must work or be Unsupported: {e:?}"),
+        }
     }
     engine.close_tab(id).unwrap();
 

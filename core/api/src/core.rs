@@ -240,6 +240,10 @@ impl Core {
             self.zoom.new_view(tab);
             // Best effort: the page still shows, at 100%.
             let _ = self.sync_zoom(tab);
+            // A muted tab's new view starts unmuted: mute it again.
+            if self.state.tab(tab).is_some_and(|t| t.muted) {
+                let _ = self.engine.set_muted(tab, true);
+            }
         }
         for tab in loads_url {
             let _ = self.sync_zoom(tab);
@@ -523,6 +527,7 @@ impl Core {
             Effect::Reload(id) => engine.reload(id)?,
             Effect::Stop(id) => engine.stop(id)?,
             Effect::Find(id, request) => engine.find(id, &request)?,
+            Effect::SetMuted(id, muted) => engine.set_muted(id, muted)?,
         }
         Ok(())
     }

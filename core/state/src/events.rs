@@ -119,6 +119,12 @@ impl BrowserState {
                     f.total = total;
                 }
             }
+            EngineEvent::AudioChanged { playing, .. } => {
+                if current.playing_audio == playing {
+                    return false;
+                }
+                self.tab_mut(i).playing_audio = playing;
+            }
             EngineEvent::RequestsBlocked { count, .. } => {
                 if count == 0 {
                     return false;

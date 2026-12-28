@@ -195,3 +195,16 @@ fn a_shell_can_list_and_reopen_recently_closed_tabs() {
     assert!(core.recently_closed(10).is_empty());
     assert!(core.dispatch(BrowserCommand::ReopenClosedTab).is_err());
 }
+
+#[test]
+fn a_shell_can_show_sound_and_mute_a_tab() {
+    let (engine, core) = new_core();
+    let tab = open(&core, "https://a.example/", false);
+    core.handle_engine_event(EngineEventInfo::AudioChanged { tab, playing: true });
+    assert!(core.snapshot().tabs[0].playing_audio);
+    let snap = core
+        .dispatch(BrowserCommand::SetTabMuted { tab, muted: true })
+        .unwrap();
+    assert!(snap.tabs[0].muted);
+    assert!(engine.tab(pb_api::TabId(tab)).unwrap().muted);
+}

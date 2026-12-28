@@ -66,6 +66,7 @@ impl BrowserState {
             Command::Stop(id) => self.stop(id),
             Command::ReopenClosedTab => self.reopen_closed(),
             Command::ReopenClosedTabAt(i) => self.reopen_closed_at(i),
+            Command::SetTabMuted { tab, muted } => self.set_muted(tab, muted),
             Command::ClearClosedTabs => {
                 self.closed = Arc::default();
                 Ok(Vec::new())
@@ -293,12 +294,28 @@ impl BrowserState {
         Ok(vec![Effect::CloseTab(id)])
     }
 
+    /// Mute or unmute; a tab without a view only remembers the choice,
+    /// which its next view gets.
+    fn set_muted(&mut self, id: TabId, muted: bool) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.tabs[i].muted == muted {
+            return Ok(Vec::new());
+        }
+        let tab = self.tab_mut(i);
+        tab.muted = muted;
+        if tab.discarded {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Effect::SetMuted(id, muted)])
+    }
+
+    /// Tabs playing sound are spared: discarding would stop the music.
     fn discard_background(&mut self) -> Vec<Effect> {
         let active = self.active;
         let mut effects = Vec::new();
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            if t.discarded || t.private || Some(t.id) == active {
+            if t.discarded || t.private || t.playing_audio || Some(t.id) == active {
                 continue;
             }
             let tab = self.tab_mut(i);

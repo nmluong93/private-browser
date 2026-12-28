@@ -46,6 +46,8 @@ pub enum EngineCall {
     Find(TabId, crate::FindRequest),
     /// `set_zoom` was called.
     SetZoom(TabId, u16),
+    /// `set_muted` was called.
+    SetMuted(TabId, bool),
 }
 
 /// What the fake engine knows about one tab.
@@ -59,6 +61,8 @@ pub struct FakeTab {
     pub current: Option<usize>,
     /// Page zoom set by `set_zoom`; `None` is the engine's 100%.
     pub zoom: Option<u16>,
+    /// Muted by `set_muted`.
+    pub muted: bool,
 }
 
 impl FakeTab {
@@ -288,6 +292,10 @@ impl EnginePort for FakeEngine {
         self.with_tab(id, EngineCall::SetZoom(id, percent), |t| {
             t.zoom = Some(percent);
         })
+    }
+
+    fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::SetMuted(id, muted), |t| t.muted = muted)
     }
 }
 

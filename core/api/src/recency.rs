@@ -110,6 +110,7 @@ impl Recency {
                 !t.discarded
                     && !t.private
                     && !t.loading
+                    && !t.playing_audio
                     && Some(t.id) != active
                     && Some(t.id) != woken
             })

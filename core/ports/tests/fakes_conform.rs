@@ -133,3 +133,18 @@ fn fake_engines_with_and_without_page_zoom_conform() {
         Err(PortError::Unsupported)
     ));
 }
+
+#[test]
+fn the_fake_engine_records_muting() {
+    use pb_ports::fakes::EngineCall;
+    use pb_ports::{EnginePort, TabId};
+    let engine = FakeEngine::default();
+    engine.open_tab(TabId(1), false).unwrap();
+    engine.set_muted(TabId(1), true).unwrap();
+    assert!(engine.tab(TabId(1)).unwrap().muted);
+    assert!(
+        engine
+            .calls()
+            .ends_with(&[EngineCall::SetMuted(TabId(1), true)])
+    );
+}
