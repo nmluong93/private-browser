@@ -54,8 +54,16 @@ budget_ns = 1_000_000              # measured 303 µs
 context = "every keystroke, off the UI thread; must feel instant"
 
 [benchmarks.record_one_visit_full_history]
-budget_ns = 650_000                # measured 210 µs
+budget_ns = 100_000                # measured 29 µs (229 µs before ADR 0016)
 context = "every page load, background thread"
+
+[benchmarks.record_new_page_full_history]
+budget_ns = 100_000                # measured 27 µs, evicting the oldest page
+context = "every new page once history is full, background thread"
+
+[benchmarks.history_first_page_full_history]
+budget_ns = 900_000                # measured 280 µs for 50 pages
+context = "opening the history screen, background thread"
 
 [benchmarks.page_cosmetics_23k_rules]
 budget_ns = 2_000_000              # measured 0.65 ms

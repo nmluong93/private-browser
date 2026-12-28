@@ -285,6 +285,9 @@ impl Core {
     }
 
     /// Forget every remembered answer for `site` ("Reset permissions").
+    /// Answers from private tabs are left alone on purpose: they are in
+    /// memory only, the settings screen does not list them, and they end
+    /// with the private session.
     pub fn forget_site_permissions(&mut self, site: &str) {
         self.permissions.forget_site(site);
     }

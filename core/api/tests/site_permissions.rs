@@ -454,3 +454,24 @@ fn unknown_tabs_are_errors_not_panics() {
         .is_err()
     );
 }
+
+#[test]
+fn reset_permissions_leaves_private_answers_to_the_private_session() {
+    let mut b = browser();
+    let p = open(&mut b, "https://meet.example/", true);
+    answer(
+        &mut b,
+        p,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
+    // The settings screen only lists normal-tab answers; resetting there
+    // does not reach into the private session, which ends on its own.
+    b.core.forget_site_permissions("meet.example");
+    assert_eq!(prompt(&b, p, Permission::Camera), PermissionPrompt::Allow);
+    b.core.dispatch(Command::CloseAllPrivateTabs).unwrap();
+    let p = open(&mut b, "https://meet.example/", true);
+    assert_eq!(prompt(&b, p, Permission::Camera), ask("meet.example"));
+}

@@ -235,3 +235,115 @@ fn regression_expiry_scrubs_the_log_even_when_nothing_is_old_enough() {
     assert_eq!(s.expire_history(30 * DAY).unwrap(), 0);
     assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
 }
+
+/// Columns of the history table and whether it has a row id.
+fn history_layout(path: &Path) -> (Vec<String>, bool) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let columns = conn
+        .prepare("SELECT name FROM pragma_table_info('history')")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let has_rowid = conn
+        .query_row("SELECT rowid FROM history LIMIT 1", [], |_| Ok(()))
+        .is_ok();
+    (columns, has_rowid)
+}
+
+#[test]
+fn the_file_shows_no_visit_count_and_no_visit_order() {
+    let db = TempDb::new("meta");
+    let secrets = InMemorySecureStore::default();
+    {
+        let mut s = DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
+        // One page visited many times, then others in a known order.
+        let mut visits = vec![visit("https://often.test/"); 40];
+        visits.extend(["https://a.test/", "https://b.test/", "https://c.test/"].map(visit));
+        s.record(&visits).unwrap();
+    }
+    let (columns, has_rowid) = history_layout(&db.0);
+    assert_eq!(columns, ["url_key", "url", "title", "meta", "last_visit"]);
+    assert!(!has_rowid, "a row id keeps first-visit order");
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    // Every sealed count has the same size, whatever the count.
+    let sizes: Vec<i64> = conn
+        .prepare("SELECT DISTINCT length(meta) FROM history")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(sizes.len(), 1);
+    drop(conn);
+
+    // The store still knows both, and the order survives a reopen.
+    let mut s = DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
+    let h = s.history(10, 0).unwrap();
+    let urls: Vec<&str> = h.iter().map(|e| e.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://c.test/",
+            "https://b.test/",
+            "https://a.test/",
+            "https://often.test/"
+        ]
+    );
+    assert_eq!(h[3].visits, 40);
+    s.record(&[visit("https://a.test/")]).unwrap();
+    let h = s.history(2, 0).unwrap();
+    assert_eq!(h[0].url, "https://a.test/");
+    assert_eq!(h[0].visits, 2);
+    assert_eq!(h[1].url, "https://c.test/");
+    assert_eq!(
+        s.history(10, 1).unwrap().len(),
+        3,
+        "offset skips the newest"
+    );
+}
+
+#[test]
+fn regression_an_upgrade_from_version_2_seals_counts_and_order() {
+    let db = TempDb::new("v2");
+    let times = version_1_file(&db.0, 500);
+    {
+        // The previous release's schema, with clear counts and order.
+        let conn = rusqlite::Connection::open(&db.0).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE history ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+             UPDATE history SET seq = id, visits = 7,
+                 last_visit = last_visit - last_visit % 3600000;
+             UPDATE bookmarks SET created = created - created % 3600000;
+             CREATE INDEX history_by_seq ON history(seq);
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    }
+    let s = DataStore::open(
+        &db.0,
+        &InMemorySecureStore::default(),
+        Arc::new(FakePlatform::new(START)),
+    )
+    .unwrap();
+    assert_eq!(s.history_len().unwrap(), 500);
+    drop(s);
+    let (columns, has_rowid) = history_layout(&db.0);
+    assert!(
+        !columns
+            .iter()
+            .any(|c| c == "visits" || c == "seq" || c == "id")
+    );
+    assert!(!has_rowid);
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    let leftovers: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('history_v2', 'pending_scrub', 'history_by_seq')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leftovers, 0, "old table, index or pending cleanup left");
+    assert_eq!(exact_times_left(&db.bytes(), &times), 0);
+}

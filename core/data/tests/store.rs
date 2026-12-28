@@ -277,16 +277,46 @@ fn a_tampered_row_is_skipped_not_shown() {
     }
     {
         let conn = rusqlite_open(&db.0);
-        // Swap the two encrypted URLs: each is bound to its own row.
+        // Copy one row's encrypted URL into the other: each is bound to
+        // its own row.
         conn.execute_batch(
-            "UPDATE history SET url = (SELECT url FROM history WHERE id = 2) WHERE id = 1;",
+            "UPDATE history SET url = (SELECT url FROM history ORDER BY url_key DESC LIMIT 1)
+             WHERE url_key = (SELECT url_key FROM history ORDER BY url_key LIMIT 1);",
         )
         .unwrap();
     }
     let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     let h = s.history(10, 0).unwrap();
     assert_eq!(h.len(), 1);
-    assert_eq!(h[0].url, "https://b.test/");
+    assert!(["https://a.test/", "https://b.test/"].contains(&h[0].url.as_str()));
+}
+
+#[test]
+fn a_moved_visit_count_is_skipped_not_shown() {
+    let db = TempDb::new("tamper-meta");
+    let secrets = InMemorySecureStore::default();
+    {
+        let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+        s.record(&[
+            visit("https://a.test/", None),
+            visit("https://b.test/", None),
+        ])
+        .unwrap();
+    }
+    {
+        let conn = rusqlite_open(&db.0);
+        // Visit count and order are bound to their row too.
+        conn.execute_batch(
+            "UPDATE history SET meta = (SELECT meta FROM history ORDER BY url_key DESC LIMIT 1)
+             WHERE url_key = (SELECT url_key FROM history ORDER BY url_key LIMIT 1);",
+        )
+        .unwrap();
+    }
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    assert_eq!(s.history(10, 0).unwrap().len(), 1);
+    // Recording again repairs nothing silently but keeps working.
+    s.record(&[visit("https://c.test/", None)]).unwrap();
+    assert_eq!(s.history(10, 0).unwrap()[0].url, "https://c.test/");
 }
 
 #[test]
