@@ -12,6 +12,7 @@ mod error;
 mod fingerprint;
 mod https_fallback;
 mod lifecycle;
+mod link_cleaning;
 mod load_errors;
 mod permissions;
 mod report;

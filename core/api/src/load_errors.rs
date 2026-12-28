@@ -132,12 +132,12 @@ impl Core {
                 ..self.policy
             };
             return Ok(Prepared {
-                url: prepare_navigation(url, &lenient)?,
+                url: self.clean_params(prepare_navigation(url, &lenient)?, ""),
                 upgraded: false,
             });
         }
         Ok(Prepared {
-            url: prepare_navigation(url, &self.policy)?,
+            url: self.clean_params(prepare_navigation(url, &self.policy)?, ""),
             upgraded: http,
         })
     }

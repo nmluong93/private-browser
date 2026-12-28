@@ -54,7 +54,7 @@ traffic analysis. These are noted so no feature claims to cover them.
 | T1 | Tracker loads on a page | Network rules (per-request and WebKit), cosmetic hiding | `pb-shields` | Done |
 | T2 | Cross-site tracking with cookies | Third-party cookies blocked, storage partitioned | Engine via `apply_privacy` | Core done, shells pending |
 | T3 | Fingerprinting across sites or sessions | Per-site, per-session noise seeds; independent private key | `pb-privacy`, shell script | Core done, shells pending |
-| T4 | Tracking parameters in links | Link cleaning before load | `pb-privacy` | Done |
+| T4 | Tracking parameters in links | Link cleaning before load: built-in list, plus the signed lists' `$removeparam` rules on every engine; shells clean followed links and redirects through `clean_link` (ADR 0017) | `pb-privacy`, `pb-shields`, `pb-api` | Core done, shells pending |
 | T5 | Downgrade to HTTP, or a `javascript:`/`file:` URL | HTTPS-only upgrade; only `http(s)` reaches the engine; plain HTTP only after the user's tap on an error page, per site, in memory for the session, separate for private tabs, never highlighted; certificate errors cannot be ignored (ADR 0013) | `prepare_navigation`, `pb-api` | Done |
 | T6 | Malicious filter list (rules that break or exfiltrate) | Signed bundles, size limits, anti-rollback floor; CSS selector filtering for per-request engines (WebKit compiles selectors itself) | `pb-shields` | Done |
 | T7 | Private tab leaves a trace | No history queue, no session entry, no exceptions or reports from private tabs; separate fingerprint key | `pb-api`, `pb-state` | Core done, shells pending |

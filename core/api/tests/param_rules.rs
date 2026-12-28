@@ -1,0 +1,154 @@
+//! Tracking parameters named by the filter lists' `$removeparam` rules
+//! come off page addresses on every engine (ADR 0017).
+
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use ed25519_dalek::{Signer, SigningKey};
+use pb_api::{
+    Command, ListCategory, PrivacyPolicy, TabId, TrustedKeys, bundle_body, bundle_signing_message,
+    compile_bundle,
+};
+use pb_ports::fakes::{EngineCall, FakeEngine};
+use support::{Browser, EngineKind, caps};
+
+const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const LIST: &str = "||ads.example^\n$removeparam=gad_source\n||shop.example^$removeparam=ref_src\n";
+
+fn with_rules(kind: EngineKind) -> Browser {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let keys = TrustedKeys::new(&[key.verifying_key().to_bytes()]).unwrap();
+    let mut bytes = bundle_body(1, &[(ListCategory::AdsAndTrackers, LIST)]).unwrap();
+    let sig = key.sign(&bundle_signing_message(&bytes));
+    bytes.extend_from_slice(&sig.to_bytes());
+    let mut b = Browser::new(kind, FakeEngine::with_capabilities(caps(kind)));
+    let compiled = compile_bundle(&b.core.bundle_request(), &bytes, &keys).unwrap();
+    b.core.install_bundle(compiled).unwrap();
+    b
+}
+
+fn open(b: &mut Browser, url: &str) -> TabId {
+    b.core
+        .dispatch(Command::OpenTab {
+            url: Some(url.into()),
+            private: false,
+        })
+        .unwrap()
+        .active()
+        .unwrap()
+}
+
+fn loaded(b: &Browser) -> Option<String> {
+    b.engine.calls().into_iter().rev().find_map(|c| match c {
+        EngineCall::Load(_, url) => Some(url),
+        _ => None,
+    })
+}
+
+#[test]
+fn list_parameters_come_off_addresses_the_core_loads_on_every_engine() {
+    for kind in KINDS {
+        let mut b = with_rules(kind);
+        let t = open(
+            &mut b,
+            "https://news.example/a?gad_source=1&id=7&utm_source=x",
+        );
+        // Built-in cleaning took utm_source; the list took gad_source.
+        assert_eq!(
+            loaded(&b).as_deref(),
+            Some("https://news.example/a?id=7"),
+            "{kind:?}"
+        );
+        b.core
+            .dispatch(Command::Navigate {
+                tab: t,
+                url: "https://shop.example/item?ref_src=tw".into(),
+            })
+            .unwrap();
+        assert_eq!(loaded(&b).as_deref(), Some("https://shop.example/item"));
+        b.core
+            .submit_address_bar("https://a.example/?gad_source=2", Some(t), false)
+            .unwrap();
+        assert_eq!(loaded(&b).as_deref(), Some("https://a.example/"));
+    }
+}
+
+#[test]
+fn shells_clean_links_the_page_follows() {
+    let b = with_rules(EngineKind::WebKit);
+    assert_eq!(
+        b.core
+            .clean_link(
+                "https://shop.example/x?ref_src=tw&q=1",
+                "https://news.example/"
+            )
+            .as_deref(),
+        Some("https://shop.example/x?q=1")
+    );
+    assert_eq!(
+        b.core
+            .clean_link("https://a.example/?fbclid=1", "")
+            .as_deref(),
+        Some("https://a.example/"),
+        "built-in parameters too"
+    );
+    // Nothing to remove: let the navigation go on, even if the parser
+    // would spell the address differently.
+    assert_eq!(b.core.clean_link("https://A.example/?q=1", ""), None);
+    assert_eq!(b.core.clean_link("https://a.example/", ""), None);
+    assert_eq!(
+        b.core.clean_link("javascript:alert(1)?gad_source=1", ""),
+        None
+    );
+}
+
+#[test]
+fn nothing_is_cleaned_when_the_user_turned_it_off() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    b.core
+        .set_policy(PrivacyPolicy {
+            strip_tracking_params: false,
+            ..PrivacyPolicy::default()
+        })
+        .unwrap();
+    open(&mut b, "https://news.example/?gad_source=1");
+    assert_eq!(
+        loaded(&b).as_deref(),
+        Some("https://news.example/?gad_source=1")
+    );
+    assert_eq!(
+        b.core.clean_link("https://news.example/?gad_source=1", ""),
+        None
+    );
+}
+
+#[test]
+fn list_rules_respect_shields_off_for_the_site() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    b.core
+        .set_site_exceptions(pb_api::SiteExceptions::from_hosts(["shop.example"]).unwrap())
+        .unwrap();
+    open(
+        &mut b,
+        "https://shop.example/item?gad_source=1&utm_source=x",
+    );
+    // Built-in link cleaning is a privacy setting, not part of shields.
+    assert_eq!(
+        loaded(&b).as_deref(),
+        Some("https://shop.example/item?gad_source=1")
+    );
+}
+
+#[test]
+fn without_a_bundle_only_built_in_cleaning_applies() {
+    let mut b = Browser::new(
+        EngineKind::PerRequest,
+        FakeEngine::with_capabilities(caps(EngineKind::PerRequest)),
+    );
+    open(&mut b, "https://news.example/?gad_source=1&utm_source=x");
+    assert_eq!(
+        loaded(&b).as_deref(),
+        Some("https://news.example/?gad_source=1")
+    );
+}

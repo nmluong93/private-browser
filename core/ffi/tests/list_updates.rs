@@ -185,3 +185,21 @@ fn a_per_request_shell_serves_redirect_stand_ins() {
         ResourceKind::Script
     ));
 }
+
+#[test]
+fn a_shell_cleans_links_with_list_parameters() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let bundle = signed(&key, 1, "$removeparam=gad_source\n");
+    let core = core();
+    core.install_rules(core.compile_bundle(bundle, trusted).unwrap())
+        .unwrap();
+    assert_eq!(
+        core.clean_link("https://a.example/?gad_source=1&q=2".into(), String::new()),
+        Some("https://a.example/?q=2".into())
+    );
+    assert_eq!(
+        core.clean_link("https://a.example/?q=2".into(), String::new()),
+        None
+    );
+}

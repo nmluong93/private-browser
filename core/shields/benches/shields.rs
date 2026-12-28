@@ -13,9 +13,9 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
 use pb_shields::{
-    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, Redirects, RequestInfo,
-    ResourceType, Resources, TrustedKeys, bundle_body, bundle_signing_message, compile,
-    verify_bundle,
+    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, ParamRules, Redirects,
+    RequestInfo, ResourceType, Resources, TrustedKeys, bundle_body, bundle_signing_message,
+    compile, verify_bundle,
 };
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
@@ -159,6 +159,27 @@ fn bench(c: &mut Criterion) {
         b.iter(|| scripts.script_for(black_box("https://site42.example/story")));
     });
 
+    // 34k blocking rules plus 1,000 `$removeparam` rules (500 global, 500
+    // scoped to a site), as in the big lists.
+    let with_params = {
+        let mut text = list().text().to_owned();
+        for i in 0..500 {
+            text.push_str(&format!(
+                "$removeparam=trk{i}\n||site{i}.example^$removeparam=ref{i}\n"
+            ));
+        }
+        vec![FilterList::new(text).unwrap()]
+    };
+    let params = ParamRules::new(&with_params);
+    c.bench_function("param_rules_clean_1k_rules", |b| {
+        b.iter(|| {
+            black_box(params.clean(
+                black_box("https://site42.example/story?id=9&trk7=a&ref42=b&utm_campaign=c"),
+                "",
+            ))
+        });
+    });
+
     let mut slow = c.benchmark_group("build");
     slow.sample_size(10);
     slow.bench_function("matcher_new_34k_rules", |b| {
@@ -182,6 +203,9 @@ fn bench(c: &mut Criterion) {
             |r| PageScripts::new(black_box(&scripted), r),
             BatchSize::LargeInput,
         );
+    });
+    slow.bench_function("param_rules_new_35k_lines", |b| {
+        b.iter(|| ParamRules::new(black_box(&with_params)));
     });
     slow.bench_function("verify_bundle_1_2mb", |b| {
         // Fixed test seed: this key signs nothing outside benchmarks.

@@ -17,6 +17,7 @@ mod error;
 mod exceptions;
 mod list;
 mod matcher;
+mod param_rules;
 mod redirect;
 mod request;
 mod scriptlet;
@@ -33,6 +34,7 @@ pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
 pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};
 pub use matcher::Matcher;
+pub use param_rules::{MAX_PARAM_RULES, ParamRules};
 pub use redirect::Redirects;
 pub use request::{Decision, MAX_URL_BYTES, RequestInfo, ResourceType};
 pub use scriptlet::{
