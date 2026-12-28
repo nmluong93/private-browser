@@ -198,6 +198,6 @@ jobs:
             its line; put NITs in the summary only. End with one summary
             comment: the verdict and a count per severity. Do not push.
           claude_args: >-
-            --model ${{ contains(github.event.pull_request.labels.*.name, 'opus-review') && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --model ${{ contains(github.event.pull_request.labels.*.name, 'opus-review') && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --max-turns 25
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
