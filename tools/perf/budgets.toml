@@ -37,6 +37,10 @@ context = "tab search and switch-to-tab rows, per keystroke on the UI thread"
 budget_ns = 80_000                 # measured 26 us (lower-cased lazily, no copies)
 context = "tab search with non-ASCII input, per keystroke on the UI thread"
 
+[benchmarks.address_bar_rows_100_tabs]
+budget_ns = 30_000                 # measured 9.2 us with 8 saved suggestions
+context = "address bar drop-down, per keystroke on the UI thread (ADR 0022)"
+
 [benchmarks.close_others_and_reopen_100_tabs]
 budget_ns = 150_000                # measured 36 us, including both commands
 context = "close other tabs, then undo, from the UI thread"

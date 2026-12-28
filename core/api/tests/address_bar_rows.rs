@@ -1,0 +1,201 @@
+//! The address bar's drop-down (ADR 0022): Enter's row, switch-to-tab
+//! rows, saved pages and the inline completion, merged in the core.
+
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use pb_api::{AddressRow, Command, EngineEvent, MAX_TAB_ROWS, Suggestion, TabId};
+use pb_ports::fakes::FakeEngine;
+use support::{Browser, EngineKind, caps};
+
+fn browser() -> Browser {
+    let kind = EngineKind::PerRequest;
+    Browser::new(kind, FakeEngine::with_capabilities(caps(kind)))
+}
+
+fn open(b: &mut Browser, url: &str, title: &str, private: bool) -> TabId {
+    let tab = b
+        .core
+        .dispatch(Command::OpenTab {
+            url: Some(url.into()),
+            private,
+        })
+        .unwrap()
+        .active()
+        .unwrap();
+    b.core.handle_engine_event(EngineEvent::TitleChanged {
+        tab,
+        title: title.into(),
+    });
+    tab
+}
+
+fn saved(url: &str, bookmarked: bool) -> Suggestion {
+    Suggestion {
+        url: url.into(),
+        title: Some("Saved".into()),
+        bookmarked,
+    }
+}
+
+fn kinds(rows: &[AddressRow]) -> Vec<String> {
+    rows.iter().map(|r| format!("{r:?} {}", r.url())).collect()
+}
+
+#[test]
+fn enter_comes_first_then_open_tabs_then_saved_pages() {
+    let mut b = browser();
+    let docs = open(&mut b, "https://docs.example/rust", "Rust docs", false);
+    let current = open(&mut b, "https://news.example/", "News", false);
+    let rows = b.core.address_bar_rows(
+        "rust",
+        false,
+        Some(current),
+        &[saved("https://rust.example/book", true)],
+        10,
+    );
+    assert_eq!(
+        kinds(&rows.rows),
+        [
+            "Search https://duckduckgo.com/?q=rust",
+            "SwitchToTab https://docs.example/rust",
+            "Page https://rust.example/book",
+        ]
+    );
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == docs));
+    assert!(matches!(
+        rows.rows[2],
+        AddressRow::Page {
+            bookmarked: true,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_typed_address_goes_first_and_is_not_repeated() {
+    let mut b = browser();
+    let current = open(&mut b, "https://news.example/", "News", false);
+    let rows = b.core.address_bar_rows(
+        "shop.example",
+        false,
+        Some(current),
+        &[
+            saved("https://shop.example/", false),
+            saved("https://shop.example/cart", false),
+        ],
+        10,
+    );
+    assert_eq!(
+        kinds(&rows.rows),
+        ["Go https://shop.example/", "Page https://shop.example/cart"]
+    );
+}
+
+#[test]
+fn a_saved_page_open_in_a_tab_becomes_a_switch_row_in_its_own_mode_only() {
+    let mut b = browser();
+    let normal = open(&mut b, "https://mail.example/inbox", "Inbox", false);
+    let private = open(&mut b, "https://mail.example/inbox", "Inbox", true);
+    let s = [saved("https://mail.example/inbox", false)];
+    // The tab search finds the tab by title too, so the saved copy is
+    // not shown again.
+    let rows = b.core.address_bar_rows("inb", false, None, &s, 10);
+    assert_eq!(rows.rows.len(), 2);
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == normal));
+    let rows = b.core.address_bar_rows("inb", true, None, &s, 10);
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == private));
+    // A saved page matched by the store but not by the tab search still
+    // turns into a switch row.
+    let rows = b
+        .core
+        .address_bar_rows("mail ex", false, Some(private), &s, 10);
+    assert!(
+        rows.rows
+            .iter()
+            .any(|r| matches!(r, AddressRow::SwitchToTab { tab, .. } if *tab == normal))
+    );
+}
+
+#[test]
+fn the_current_tab_is_never_offered() {
+    let mut b = browser();
+    let current = open(&mut b, "https://docs.example/", "Docs", false);
+    let rows = b.core.address_bar_rows(
+        "docs",
+        false,
+        Some(current),
+        &[saved("https://docs.example/", false)],
+        10,
+    );
+    assert!(
+        rows.rows
+            .iter()
+            .all(|r| !matches!(r, AddressRow::SwitchToTab { .. }))
+    );
+    assert_eq!(rows.rows.last().unwrap().url(), "https://docs.example/");
+}
+
+#[test]
+fn tab_rows_and_the_total_are_bounded() {
+    let mut b = browser();
+    for i in 0..6 {
+        open(
+            &mut b,
+            &format!("https://t{i}.example/"),
+            "Same topic",
+            false,
+        );
+    }
+    let s: Vec<_> = (0..20)
+        .map(|i| saved(&format!("https://s{i}.example/"), false))
+        .collect();
+    let rows = b.core.address_bar_rows("topic", false, None, &s, 8);
+    let tabs = rows
+        .rows
+        .iter()
+        .filter(|r| matches!(r, AddressRow::SwitchToTab { .. }))
+        .count();
+    assert_eq!(tabs, MAX_TAB_ROWS);
+    assert_eq!(rows.rows.len(), 8);
+    assert!(
+        b.core
+            .address_bar_rows("topic", false, None, &s, 0)
+            .rows
+            .is_empty()
+    );
+}
+
+#[test]
+fn inline_completion_uses_open_and_saved_hosts() {
+    let mut b = browser();
+    open(&mut b, "https://www.github.com/nm", "Code", false);
+    let rows = b.core.address_bar_rows("git", false, None, &[], 10);
+    assert_eq!(rows.completion.as_deref(), Some("github.com/"));
+    let rows = b.core.address_bar_rows(
+        "wik",
+        false,
+        None,
+        &[
+            saved("https://en.wikipedia.org/", false),
+            saved("https://wiki.example/", false),
+        ],
+        10,
+    );
+    assert_eq!(rows.completion.as_deref(), Some("wiki.example/"));
+    let rows = b.core.address_bar_rows("git", true, None, &[], 10);
+    assert_eq!(
+        rows.completion, None,
+        "a private window never completes from normal tabs"
+    );
+}
+
+#[test]
+fn rows_never_print_addresses() {
+    let mut b = browser();
+    open(&mut b, "https://secret.example/", "Secret", false);
+    let rows = b.core.address_bar_rows("secret", false, None, &[], 10);
+    let shown = format!("{rows:?}");
+    assert!(!shown.contains("secret"), "{shown}");
+}
