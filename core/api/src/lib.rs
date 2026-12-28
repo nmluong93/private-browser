@@ -9,7 +9,9 @@
 
 mod core;
 mod error;
+mod fingerprint;
 mod lifecycle;
+mod report;
 mod session;
 mod settings;
 mod shields;
@@ -26,7 +28,7 @@ pub use pb_ports::{
     RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
-pub use pb_privacy::{AddressInput, PrivacyPolicy, SearchEngine};
+pub use pb_privacy::{AddressInput, FingerprintPlan, PrivacyPolicy, SearchEngine};
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
     BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,
@@ -39,6 +41,7 @@ pub use pb_shields::{
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
+pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VERSION};
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};

@@ -5,7 +5,8 @@ use pb_data::HistoryUpdate;
 
 use pb_ports::{EngineEvent, EnginePort, EnginePrivacy, RulePayload, ShieldsTarget, TabId};
 use pb_privacy::{
-    AddressInput, PrivacyPolicy, interpret_input, prepare_navigation, validate_page_url,
+    AddressInput, FingerprintKeys, PrivacyPolicy, interpret_input, prepare_navigation,
+    validate_page_url,
 };
 use pb_shields::{BlockingStrategy, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
@@ -36,6 +37,9 @@ pub struct Core {
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
     /// dropped if the shell falls behind.
     pub(crate) history: VecDeque<HistoryUpdate>,
+    /// Session keys for fingerprinting noise; `None` until
+    /// [`Core::start_fingerprinting`].
+    pub(crate) fingerprint: Option<FingerprintKeys>,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -68,6 +72,7 @@ impl Core {
             rules_cookie_banners: false,
             state: BrowserState::default(),
             history: VecDeque::new(),
+            fingerprint: None,
         })
     }
 
@@ -110,6 +115,10 @@ impl Core {
             cmd,
             Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
         );
+        // Only closing commands can end the private session; skip the scan
+        // for everything else (activate and navigate are per-keystroke hot).
+        let had_private = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs)
+            && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
         if burn {
@@ -129,6 +138,7 @@ impl Core {
             self.run_all(effects)?;
         }
         self.state = next;
+        self.after_private_tabs_closed(had_private);
         Ok(self.snapshot())
     }
 
@@ -151,6 +161,7 @@ impl Core {
         }
         self.state = next;
         self.history = VecDeque::new();
+        self.rotate_fingerprint_keys();
         if let Some(last) = last {
             self.run(last).map_err(|_| Error::BurnIncomplete)?;
         }

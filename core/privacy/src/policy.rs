@@ -17,6 +17,9 @@ pub struct PrivacyPolicy {
     /// Use the cookie-banner filter lists: hide consent pop-ups and block
     /// the scripts that show them, without accepting anything.
     pub hide_cookie_banners: bool,
+    /// Add per-site, per-session noise to values pages use to fingerprint
+    /// the device (canvas, audio, WebGL, CPU count). See ADR 0009.
+    pub block_fingerprinting: bool,
     /// Burn (website data, tabs, history) every time the app exits, and on
     /// the next launch if an exit was missed. Bookmarks and settings stay.
     /// Off by default (ADR 0008): it trades away history and session
@@ -33,6 +36,7 @@ impl Default for PrivacyPolicy {
             strip_tracking_params: true,
             search_engine: SearchEngine::DuckDuckGo,
             hide_cookie_banners: true,
+            block_fingerprinting: true,
             clear_on_exit: false,
         }
     }
@@ -48,6 +52,7 @@ impl PrivacyPolicy {
             || (other.send_gpc && !self.send_gpc)
             || (other.strip_tracking_params && !self.strip_tracking_params)
             || (other.hide_cookie_banners && !self.hide_cookie_banners)
+            || (other.block_fingerprinting && !self.block_fingerprinting)
             || (other.clear_on_exit && !self.clear_on_exit)
     }
 }
@@ -82,6 +87,15 @@ mod tests {
             ..PrivacyPolicy::default()
         };
         assert!(banners_off.is_weaker_than(&PrivacyPolicy::default()));
+    }
+
+    #[test]
+    fn turning_off_fingerprinting_protection_is_weaker() {
+        let off = PrivacyPolicy {
+            block_fingerprinting: false,
+            ..PrivacyPolicy::default()
+        };
+        assert!(off.is_weaker_than(&PrivacyPolicy::default()));
     }
 
     #[test]

@@ -9,7 +9,8 @@ networking, storage, filter lists, FFI, settings or `pb-privacy`.
 - [ ] The change adds no outgoing request, or the request is one of: a page
       load the user started, a signed filter-list update, an opt-in update
       check. Anything else has an ADR and is listed in the published
-      "requests the browser makes" document.
+      "requests the browser makes" document
+      ([`network-requests.md`](network-requests.md)).
 - [ ] Requests made by the browser itself carry no user or device identifier,
       no cookies, and a generic User-Agent.
 - [ ] No new third-party SDK, analytics, ads, attribution or crash-reporting

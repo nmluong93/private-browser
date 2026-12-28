@@ -68,3 +68,9 @@ version bump and a migration note here.
   `hide_cookie_banners` (default on) and `clear_on_exit` (default off).
 - Lifecycle: `Core::on_exit` (`ExitPlan`) and `Core::on_launch`
   (`LaunchPlan`).
+- Fingerprinting protection (ADR 0009): `Core::start_fingerprinting`,
+  `Core::fingerprint_plan` and `FingerprintPlan`. `PrivacyPolicy` gained
+  `block_fingerprinting` (default on). New errors
+  `Error::FingerprintingNotStarted` and `Error::InvalidInput`.
+- Breakage reports (ADR 0009): `Core::breakage_report`, `BreakageKind`,
+  `BreakageReport`, `REPORT_VERSION` and `MAX_APP_VERSION_BYTES`.

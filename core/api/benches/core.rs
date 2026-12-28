@@ -11,7 +11,7 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 use pb_api::{Command, Core, EngineCapabilities, EngineEvent, PrivacyPolicy};
 use pb_ports::RuleFormat;
-use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget};
+use pb_ports::fakes::{FakeEngine, FakePlatform, RecordingShieldsTarget};
 
 const TABS: usize = 100;
 
@@ -71,6 +71,15 @@ fn bench(c: &mut Criterion) {
     });
     c.bench_function("address_bar_classify_search", |b| {
         b.iter(|| black_box(core.classify_address_bar(black_box("private browser benchmarks"))));
+    });
+    core.start_fingerprinting(&FakePlatform::new(1)).unwrap();
+    c.bench_function("fingerprint_plan", |b| {
+        b.iter(|| {
+            black_box(
+                core.fingerprint_plan(tab, black_box("https://www.news.example/world/story?id=7"))
+                    .unwrap(),
+            )
+        });
     });
 }
 

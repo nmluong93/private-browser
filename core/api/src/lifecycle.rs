@@ -68,6 +68,9 @@ impl Core {
         match self.burn() {
             Ok(_) => true,
             Err(Error::BurnIncomplete) => false,
+            // Any other error is the first clear failing (nothing was
+            // closed). The app is leaving, so empty the browser anyway and
+            // report that website data may remain.
             Err(_) => {
                 let mut next = self.state.clone();
                 let effects = next.apply(pb_state::Command::Burn).unwrap_or_default();
@@ -79,6 +82,7 @@ impl Core {
                 }
                 self.state = next;
                 self.history.clear();
+                self.rotate_fingerprint_keys();
                 false
             }
         }
