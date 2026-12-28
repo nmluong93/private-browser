@@ -304,6 +304,13 @@ mod tests {
     }
 
     #[test]
+    fn host_like_input_the_url_parser_rejects_is_searched() {
+        // Looks like host:port, but the port is out of range.
+        assert!(is_search("example.com:99999"));
+        assert!(is_search("[not-an-ip]"));
+    }
+
+    #[test]
     fn script_and_local_schemes_are_rejected() {
         for input in [
             "javascript:alert(1)",
