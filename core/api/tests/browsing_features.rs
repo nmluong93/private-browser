@@ -371,6 +371,7 @@ fn importing_settings_reports_when_they_weaken_privacy() {
             ..PrivacyPolicy::default()
         },
         site_exceptions: pb_api::SiteExceptions::new(),
+        site_permissions: pb_api::SitePermissions::new(),
     };
     let decoded = pb_api::Settings::from_bytes(&lax.to_bytes()).unwrap();
     assert!(decoded.policy.is_weaker_than(browser().core.policy()));

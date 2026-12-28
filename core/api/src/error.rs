@@ -56,4 +56,8 @@ pub enum Error {
     /// A value the shell supplied is malformed (e.g. an app version).
     #[error("invalid input")]
     InvalidInput,
+    /// The tab left the site a permission prompt named; nothing was
+    /// remembered and the request should be refused.
+    #[error("the tab is on another site")]
+    PermissionSiteChanged,
 }

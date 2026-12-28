@@ -13,6 +13,7 @@ mod fingerprint;
 mod https_fallback;
 mod lifecycle;
 mod load_errors;
+mod permissions;
 mod report;
 mod session;
 mod settings;
@@ -33,7 +34,8 @@ pub use pb_ports::{
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
-    AddressInput, FingerprintPlan, HistoryRetention, PrivacyPolicy, SearchEngine,
+    AddressInput, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES, Permission,
+    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
@@ -47,6 +49,7 @@ pub use pb_shields::{
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
+pub use permissions::{PermissionAnswer, PermissionPrompt};
 pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VERSION};
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};

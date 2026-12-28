@@ -15,6 +15,7 @@ mod error;
 mod history;
 mod lifecycle;
 mod load_errors;
+mod permissions;
 mod protection;
 mod requests;
 mod sealed;
@@ -30,6 +31,10 @@ pub use error::{AdapterError, BrowserError};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
+pub use permissions::{
+    PermissionAnswerKind, PermissionChoiceKind, PermissionKind, PermissionPromptInfo,
+    SiteAllowInfo, SitePermissionInfo,
+};
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use requests::RequestDecision;
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};

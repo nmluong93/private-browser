@@ -104,3 +104,12 @@ version bump and a migration note here.
   `Redirects`, `Matcher::with_redirects` and
   `VerifiedBundle::redirects`. The WebKit compiler now keeps `redirect=`
   rules as block rules (they used to be dropped).
+- Site permissions (ADR 0015): `Core::permission_prompt`,
+  `answer_permission`, `permission_sites`, `site_permissions`,
+  `set_site_permission`, `forget_site_permissions`; `PermissionPrompt`,
+  `PermissionAnswer`, and re-exports `Permission`, `PermissionChoice`,
+  `SitePermissions`, `MAX_PERMISSION_SITES`. `Settings` gains
+  `site_permissions` (breaking for struct literals, pre-1.0).
+  `Error::PermissionSiteChanged`; `PrivacyError::TooManySites`. Burn now
+  also forgets remembered permissions; `ExitPlan` and `LaunchPlan` gain
+  `save_settings` (breaking for struct literals, pre-1.0).

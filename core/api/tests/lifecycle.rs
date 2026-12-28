@@ -45,6 +45,7 @@ fn by_default_exit_saves_the_session_and_launch_restores_it() {
         plan,
         LaunchPlan {
             clear_history: false,
+            save_settings: false,
             website_data_cleared: true,
             expire_history_older_than_ms: Some(90 * 24 * 60 * 60 * 1000),
         }

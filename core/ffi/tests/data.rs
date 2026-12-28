@@ -350,9 +350,13 @@ fn clear_on_exit_through_the_bindings() {
     open(&core, "https://a.test/", false);
     let plan = core.on_exit();
     assert!(plan.clear_history && !plan.save_session && plan.website_data_cleared);
+    assert!(
+        plan.save_settings,
+        "the settings file must drop forgotten permissions"
+    );
     assert!(engine.calls().contains(&EngineCall::ClearWebsiteData));
     let launch = core.on_launch(Some(b"{}".to_vec())).unwrap();
-    assert!(launch.clear_history);
+    assert!(launch.clear_history && launch.save_settings);
     assert!(launch.snapshot.tabs.is_empty());
 }
 

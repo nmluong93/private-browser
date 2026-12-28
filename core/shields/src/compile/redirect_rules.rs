@@ -66,24 +66,34 @@ impl Plan {
                 disabled_plain: HashSet::new(),
             };
         }
-        let lines = || {
-            texts
-                .iter()
-                .flat_map(|t| t.lines())
-                .filter_map(|raw| Line::parse(raw).map(|l| (raw, l)))
-        };
-        let badfiltered: HashSet<u64> = lines()
-            .filter(|(_, l)| l.badfilter)
-            .filter_map(|(raw, _)| rule_id(raw))
+        // Parse each relevant line once: `rule_id` runs the full rule
+        // parser, so its result is kept for the three passes below.
+        let lines: Vec<(Line<'_>, Option<u64>)> = texts
+            .iter()
+            .flat_map(|t| t.lines())
+            .filter_map(|raw| {
+                let l = Line::parse(raw)?;
+                (l.badfilter || l.redirect).then(|| {
+                    let id = rule_id(raw);
+                    (l, id)
+                })
+            })
             .collect();
-        let rewritten: HashSet<u64> = lines()
-            .filter(|(_, l)| l.redirect && !l.badfilter && l.keeps_blocking())
-            .filter(|(raw, _)| rule_id(raw).is_none_or(|id| !badfiltered.contains(&id)))
-            .filter_map(|(_, l)| rule_id(&l.rewritten()))
+        let badfiltered: HashSet<u64> = lines
+            .iter()
+            .filter(|(l, _)| l.badfilter)
+            .filter_map(|(_, id)| *id)
             .collect();
-        let disabled_plain = lines()
-            .filter(|(_, l)| l.badfilter && !l.redirect)
-            .filter_map(|(raw, _)| rule_id(raw))
+        let rewritten: HashSet<u64> = lines
+            .iter()
+            .filter(|(l, _)| l.redirect && !l.badfilter && l.keeps_blocking())
+            .filter(|(_, id)| id.is_none_or(|id| !badfiltered.contains(&id)))
+            .filter_map(|(l, _)| rule_id(&l.rewritten()))
+            .collect();
+        let disabled_plain = lines
+            .iter()
+            .filter(|(l, _)| l.badfilter && !l.redirect)
+            .filter_map(|(_, id)| *id)
             .filter(|id| rewritten.contains(id))
             .collect();
         Self {
@@ -269,6 +279,25 @@ news.test##.ad
             "||a.example^$redirect=noop.js,script,badfilter\n".to_owned(),
         ]);
         assert_eq!(out, vec![String::new(), String::new()]);
+    }
+
+    #[test]
+    fn many_lists_with_comments_and_cosmetics_resolve_like_one() {
+        // The plan parses only badfilter and redirect lines; everything
+        // else passes through untouched however many lists there are.
+        let lists = vec![
+            "! title\nnews.test##.ad\n||a.example^$redirect=noop.js\n".to_owned(),
+            "||b.example^\n||b.example^$redirect=noop.js,badfilter\n".to_owned(),
+            "||b.example^$redirect=noop.js\n||c.example^$badfilter\n".to_owned(),
+        ];
+        assert_eq!(
+            redirects_as_blocks(lists),
+            vec![
+                "! title\nnews.test##.ad\n||a.example^\n".to_owned(),
+                "||b.example^\n".to_owned(),
+                "||c.example^$badfilter\n".to_owned(),
+            ]
+        );
     }
 
     #[test]

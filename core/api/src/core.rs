@@ -12,6 +12,7 @@ use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
 use crate::https_fallback::{HttpsFallback, is_http};
+use crate::permissions::Permissions;
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
@@ -44,6 +45,8 @@ pub struct Core {
     pub(crate) fingerprint: Option<FingerprintKeys>,
     /// Upgraded loads and sites allowed over plain HTTP (ADR 0013).
     pub(crate) https: HttpsFallback,
+    /// Site permissions and recent "not now"s (ADR 0015).
+    pub(crate) permissions: Permissions,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -79,6 +82,7 @@ impl Core {
             history: VecDeque::new(),
             fingerprint: None,
             https: HttpsFallback::default(),
+            permissions: Permissions::default(),
         })
     }
 
@@ -125,6 +129,7 @@ impl Core {
             _ => None,
         };
         let burn = matches!(cmd, Command::Burn);
+        let activates = matches!(cmd, Command::ActivateTab(_));
         let bulk_close = matches!(
             cmd,
             Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
@@ -163,6 +168,11 @@ impl Core {
         if closes {
             self.https.prune(&self.state);
         }
+        // A tab that closed or left its site drops its "not now"s.
+        // Switching tabs changes no URL (and is per-keystroke hot).
+        if !activates {
+            self.permissions.prune(&self.state);
+        }
         Ok(self.snapshot())
     }
 
@@ -186,6 +196,7 @@ impl Core {
         self.state = next;
         self.history = VecDeque::new();
         self.https.clear();
+        self.permissions.clear();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
             self.run(last).map_err(|_| Error::BurnIncomplete)?;
@@ -202,7 +213,9 @@ impl Core {
     ///
     /// The shell then clears the history store
     /// ([`pb_data::DataStore::clear_history`]) and deletes the saved
-    /// session. Bookmarks and settings are kept.
+    /// session. Bookmarks and settings are kept, except remembered site
+    /// permissions, which name visited sites: the shell saves the settings
+    /// again afterwards.
     pub fn burn(&mut self) -> Result<BrowserState, Error> {
         self.dispatch(Command::Burn)
     }
@@ -264,7 +277,11 @@ impl Core {
             EngineEvent::TitleChanged { .. } => Some(false),
             _ => None,
         };
+        let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
         let changed = self.state.apply_event(event, validate_page_url);
+        if changed && url_changed {
+            self.permissions.prune(&self.state);
+        }
         if let (true, Some(new_visit)) = (changed, kind) {
             self.queue_history(tab, new_visit);
         }

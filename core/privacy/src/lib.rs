@@ -9,6 +9,7 @@ mod error;
 mod fingerprint;
 mod link_cleaning;
 mod navigation;
+mod permissions;
 mod policy;
 mod retention;
 
@@ -20,5 +21,6 @@ pub use error::Error;
 pub use fingerprint::{FINGERPRINT_KEY_BYTES, FingerprintKeys, FingerprintPlan};
 pub use link_cleaning::{CleanedUrl, clean_url, is_tracking_param};
 pub use navigation::prepare_navigation;
+pub use permissions::{MAX_PERMISSION_SITES, Permission, PermissionChoice, SitePermissions};
 pub use policy::PrivacyPolicy;
 pub use retention::HistoryRetention;

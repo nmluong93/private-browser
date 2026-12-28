@@ -96,6 +96,16 @@ pub enum BrowserError {
     /// A value passed in is malformed.
     #[error("invalid input")]
     InvalidInput,
+    /// Too many sites have remembered permissions.
+    #[error("site limit of {limit} reached")]
+    TooManySites {
+        /// The limit.
+        limit: u64,
+    },
+    /// The tab left the site the permission prompt named: refuse the
+    /// request; nothing was remembered.
+    #[error("the tab is on another site")]
+    PermissionSiteChanged,
 }
 
 impl From<api::Error> for BrowserError {
@@ -117,6 +127,9 @@ impl From<api::Error> for BrowserError {
                 P::DisallowedScheme => Self::DisallowedScheme,
                 P::EmptyInput => Self::EmptyInput,
                 P::InputTooLong => Self::InputTooLong,
+                P::TooManySites => Self::TooManySites {
+                    limit: u64::try_from(api::MAX_PERMISSION_SITES).unwrap_or(u64::MAX),
+                },
             },
             api::Error::Shields(s) => Self::Shields {
                 reason: s.to_string(),
@@ -140,6 +153,7 @@ impl From<api::Error> for BrowserError {
             api::Error::PrivateTab => Self::PrivateTab,
             api::Error::FingerprintingNotStarted => Self::FingerprintingNotStarted,
             api::Error::InvalidInput => Self::InvalidInput,
+            api::Error::PermissionSiteChanged => Self::PermissionSiteChanged,
         }
     }
 }

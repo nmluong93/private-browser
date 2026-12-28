@@ -81,4 +81,6 @@ Two problems before this ADR:
 - A stand-in runs in the page like the script it replaces, so a bad
   resource list could run its own script there. That is the same trust
   as scriptlets: only the signed bundle can supply one, and its content
-  cannot be changed by a rule.
+  cannot be changed by a rule. The same holds for `text/html` stand-ins
+  (served to blocked frames): nothing but the bundle signature guards
+  their content, so the list pipeline reviews them like scriptlets.

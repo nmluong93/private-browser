@@ -331,8 +331,9 @@ pub enum BrowserCommand {
     /// Close every private tab.
     CloseAllPrivateTabs,
     /// Erase everything: website data, every tab, closed tabs. The shell
-    /// then clears history (`BrowserData::clear_history`) and the saved
-    /// session.
+    /// then clears history (`BrowserData::clear_history`), deletes the
+    /// saved session, and saves `export_settings` again (remembered site
+    /// permissions are forgotten).
     Burn,
     /// Drop a background tab's view to save memory.
     DiscardTab {
