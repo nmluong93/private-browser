@@ -29,7 +29,8 @@ puts the choice of zoom, its steps and which tabs follow it in the core.
   `forget_site_zoom(site)` serve the zoom menu and the site settings
   screen.
 - The core sets the right zoom on a view when the tab moves to another
-  site (`UrlChanged`) and when a view is created (new, woken, reopened
+  site (a load the core starts, or the engine's `UrlChanged`), when
+  "Forget this site" removes a zoom, and when a view is created (new, woken, reopened
   or restored tab). It remembers the zoom it last set on each view (only
   views not at 100%), so a move between two unzoomed sites calls nothing.
 - If the engine refuses the zoom for the tab the user zoomed, the change

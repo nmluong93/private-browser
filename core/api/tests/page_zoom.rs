@@ -140,6 +140,8 @@ fn burn_and_forget_this_site_forget_zoom() {
     b.core.zoom_in(c).unwrap();
     let plan = b.core.forget_site("https://a.example/page").unwrap();
     assert!(plan.save_settings, "the settings file names the site");
+    assert_eq!(view_zoom(&b, a), 100, "open tabs on the site reset");
+    assert_eq!(view_zoom(&b, c), 110);
     assert_eq!(b.core.zoomed_sites(), [("c.example".to_owned(), 110)]);
     b.core.burn().unwrap();
     assert!(b.core.zoomed_sites().is_empty());
@@ -197,4 +199,27 @@ fn an_engine_that_cannot_zoom_reports_it_and_keeps_nothing() {
     ));
     assert_eq!(b.core.page_zoom(a).unwrap(), 100);
     assert!(b.core.zoomed_sites().is_empty());
+}
+
+#[test]
+fn regression_navigating_from_the_address_bar_applies_and_removes_zoom() {
+    let mut b = browser();
+    let a = open(&mut b, "https://a.example/", false);
+    b.core.zoom_in(a).unwrap();
+    let t = open(&mut b, "https://b.example/", false);
+    // Navigate sets the URL at once; the engine then reports the same URL.
+    for (url, want) in [("https://a.example/x", 110), ("https://c.example/", 100)] {
+        b.core
+            .dispatch(Command::Navigate {
+                tab: t,
+                url: url.into(),
+            })
+            .unwrap();
+        b.core.handle_engine_event(EngineEvent::UrlChanged {
+            tab: t,
+            url: url.into(),
+        });
+        assert_eq!(view_zoom(&b, t), want, "{url}");
+        assert_eq!(b.core.page_zoom(t).unwrap(), want);
+    }
 }

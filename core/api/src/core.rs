@@ -199,7 +199,13 @@ impl Core {
         let mut wakes = false;
         let mut woken = None;
         let mut views = Vec::new();
+        let mut loads_url = Vec::new();
         for e in &effects {
+            // A load sets the tab's URL now; the engine's `UrlChanged`
+            // for the same URL then changes nothing.
+            if let Effect::LoadUrl(id, _) = e {
+                loads_url.push(*id);
+            }
             if let Effect::OpenTab { id, .. } = e {
                 wakes = true;
                 views.push(*id);
@@ -233,6 +239,9 @@ impl Core {
         for tab in views {
             self.zoom.new_view(tab);
             // Best effort: the page still shows, at 100%.
+            let _ = self.sync_zoom(tab);
+        }
+        for tab in loads_url {
             let _ = self.sync_zoom(tab);
         }
         self.recency.touch(self.state.active());

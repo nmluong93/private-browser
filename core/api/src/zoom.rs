@@ -136,6 +136,15 @@ impl Core {
         Ok(zoom)
     }
 
+    /// Give every live tab its site's zoom, after zoom was forgotten.
+    pub(crate) fn sync_all_zoom(&mut self) {
+        let tabs: Vec<TabId> = self.state.tabs().iter().map(|t| t.id).collect();
+        for tab in tabs {
+            // Best effort: the next page tries again.
+            let _ = self.sync_zoom(tab);
+        }
+    }
+
     /// Set the site's zoom on every live tab of the same kind showing it.
     fn apply_site_zoom(&mut self, site: &str, private: bool) {
         let tabs: Vec<TabId> = self
