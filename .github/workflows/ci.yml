@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: filter
-        name: Did core, scripts or CI change?
+        name: Did core, scripts, tools or CI change?
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -44,7 +44,7 @@ jobs:
           if [[ "$EVENT" != "pull_request" ]]; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           elif git diff --name-only "origin/$BASE_REF"...HEAD \
-              | grep -qE '^(core/|scripts/|\.github/workflows/)'; then
+              | grep -qE '^(core/|scripts/|tools/|\.github/workflows/)'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "No core changes; skipping Rust jobs."
@@ -67,6 +67,8 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Architecture rules
         run: python3 ../scripts/check_architecture.py
+      - name: Script tests
+        run: python3 ../scripts/test_check_bench_budgets.py
       # pb-ffi may not forbid `unsafe` crate-wide because UniFFI generates
       # it (ADR 0005); hand-written code there must still have none.
       - name: No hand-written unsafe in pb-ffi
@@ -127,6 +129,35 @@ jobs:
         run: cargo nextest run --workspace --all-features --profile ci
       - name: Doc tests
         run: cargo test --workspace --all-features --doc
+
+  # Runs every core benchmark briefly and fails if one is over its budget
+  # in tools/perf/budgets.toml (docs/performance.md). Runs beside the other
+  # jobs, so it adds no time to the critical path.
+  perf:
+    name: Performance budgets
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          shared-key: bench
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Benchmarks
+        run: |
+          rm -rf target/criterion
+          cargo bench -q -p pb-api -p pb-data -p pb-shields \
+            --bench core --bench data --bench shields \
+            -- --warm-up-time 1 --measurement-time 2 --noplot > /dev/null
+      - name: Check budgets
+        run: python3 ../scripts/check_bench_budgets.py
 
   # Generates the Swift and Kotlin bindings from the core (ADR 0005) so a
   # change that breaks them fails here, and keeps them as an artifact for
