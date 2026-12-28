@@ -292,3 +292,23 @@ fn a_bundle_with_malformed_resources_is_refused_whole() {
     assert_eq!(b.core.rules_version(), Some(1));
     assert!(blocks(&b, "https://one.example/a.js"));
 }
+
+#[test]
+fn regression_rules_installed_without_a_bundle_drop_the_old_scriptlets() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let bundle = with_resources(
+            &publisher(),
+            1,
+            "news.example##+js(set-constant, adsOn, no)\n",
+            SET_CONSTANT,
+        );
+        b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+        let news = "https://news.example/";
+        assert!(!b.core.page_script(news, news).is_empty(), "{kind:?}");
+        let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+        let compiled = pb_api::compile(b.core.blocking_strategy(), lists).unwrap();
+        b.core.install_rules(compiled).unwrap();
+        assert!(b.core.page_script(news, news).is_empty(), "{kind:?}");
+    }
+}

@@ -153,6 +153,10 @@ impl Core {
         if !compiled.fits(self.shields) {
             return Err(pb_shields::Error::StrategyMismatch.into());
         }
+        // Scriptlets belong to the rules they came with: lists installed
+        // without a bundle bring none, so the old bundle's stop too.
+        // `install_bundle` sets its own after this.
+        self.page_scripts = None;
         match compiled {
             Compiled::Matcher(m) => self.matcher.replace(m),
             Compiled::Rules(payload) => {
