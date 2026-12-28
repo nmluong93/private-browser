@@ -28,6 +28,9 @@ pub enum Error {
     /// A URL or title is longer than the store accepts.
     #[error("value too long")]
     TooLong,
+    /// Bookmarks must be `http(s)` addresses without spaces.
+    #[error("not a web address")]
+    NotWebUrl,
     /// The folder limit is reached.
     #[error("folder limit reached")]
     TooManyFolders,

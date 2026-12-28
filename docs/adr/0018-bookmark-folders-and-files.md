@@ -54,7 +54,11 @@ This is HTML-like text, so reading it means parsing untrusted input.
   - `bookmark_html::parse` is not an HTML parser. It scans only for
     `<DL>`, `</DL>`, `<H3>` and `<A HREF>`, plus the few entities bookmark
     files use.
-  - Files over 8 MB are refused.
+  - Files over 32 MB are refused. Real exports stay far below this; a
+    store filled with 4 KB URLs exports to more and imports in parts.
+  - Each byte is read a bounded number of times: comments are skipped, a
+    quote opens a value only after `=`, and an unclosed quote ends at the
+    next `>`, so a stray apostrophe cannot hide the rest of the file.
   - Nesting tracking is capped at 64 levels.
   - Folders deeper than the depth limit merge into their parent.
   - Entry counts stop at the store limits.
@@ -65,6 +69,14 @@ This is HTML-like text, so reading it means parsing untrusted input.
     a character boundary.
   - Proptests feed it random text and tag soup.
   - Imports run in one transaction and skip pages already bookmarked.
+  - `ADD_DATE` is kept, rounded down to the hour and never later than
+    the import, so moving between browsers keeps dates. The order is the
+    file's order.
+- **Only web addresses.** `add_bookmark`, `add_bookmark_in` and
+  `update_bookmark` refuse anything but an `http(s)` address without
+  spaces or control characters (`NotWebUrl`), the same rule as import, so
+  every stored bookmark is safe to hand to navigation and survives an
+  export and import.
 - **Export** writes the same format, with every value escaped.
   - The file holds URLs and titles in the clear, because that is its
     purpose.

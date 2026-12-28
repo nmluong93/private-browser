@@ -167,6 +167,7 @@ impl From<api::Error> for BrowserError {
                 api::StoreError::TooDeep => Self::FoldersTooDeep,
                 api::StoreError::AlreadyBookmarked => Self::AlreadyBookmarked,
                 api::StoreError::TooLarge => Self::FileTooLarge,
+                api::StoreError::NotWebUrl => Self::NotAWebPage,
                 other => Self::Storage {
                     reason: other.to_string(),
                 },

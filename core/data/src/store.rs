@@ -448,6 +448,24 @@ pub(crate) fn ctx(column: &[u8; 2], key: &[u8; INDEX_LEN]) -> [u8; 2 + INDEX_LEN
     out
 }
 
+/// Whether `url` is an `http(s)` address without spaces or control
+/// characters: the only bookmarks the store keeps, so a stored bookmark is
+/// always safe to hand to the engine's navigation path.
+pub(crate) fn is_web_url(url: &str) -> bool {
+    let scheme = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (scheme.starts_with("https://") || scheme.starts_with("http://"))
+        && url.bytes().all(|b| b > b' ' && b != 0x7f)
+}
+
+/// [`check`] for a bookmark: also refuses anything but a web address.
+pub(crate) fn check_bookmark(url: &str, title: Option<&str>) -> Result<(), Error> {
+    check(url, title)?;
+    if !is_web_url(url) {
+        return Err(Error::NotWebUrl);
+    }
+    Ok(())
+}
+
 pub(crate) fn check(url: &str, title: Option<&str>) -> Result<(), Error> {
     if url.len() > MAX_URL_BYTES || title.is_some_and(|t| t.len() > MAX_TITLE_BYTES) {
         return Err(Error::TooLong);

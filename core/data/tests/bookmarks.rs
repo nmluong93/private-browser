@@ -494,3 +494,76 @@ fn clearing_history_keeps_folders_and_bookmarks() {
     assert_eq!(s.bookmarks_in(Some(f), 10, 0).unwrap().len(), 1);
     assert_eq!(s.folders().unwrap().len(), 1);
 }
+
+#[test]
+fn only_web_addresses_can_be_bookmarked() {
+    let (mut s, _) = store();
+    for bad in [
+        "javascript:alert(1)",
+        "example.com",
+        "file:///etc/passwd",
+        "https://a.test/with space",
+        "data:text/html,x",
+    ] {
+        assert_eq!(s.add_bookmark(bad, None), Err(Error::NotWebUrl), "{bad}");
+    }
+    s.add_bookmark("HTTPS://Upper.test/", None).unwrap();
+    assert_eq!(
+        s.update_bookmark("HTTPS://Upper.test/", "javascript:x", None),
+        Err(Error::NotWebUrl)
+    );
+    assert!(s.is_bookmarked("HTTPS://Upper.test/").unwrap());
+}
+
+#[test]
+fn the_folder_limit_holds_for_new_folders_and_imports() {
+    let (mut s, _) = store();
+    for n in 0..pb_data::MAX_FOLDERS - 1 {
+        s.create_folder(&n.to_string(), None).unwrap();
+    }
+    // One folder of room: the second folder in the file merges into it.
+    let html = "<DT><H3>One</H3><DL><DT><H3>Two</H3><DL>\
+                <DT><A HREF=\"https://in-two.test/\">x</A></DL></DL>";
+    let summary = s.import_bookmarks_html(html, None).unwrap();
+    assert_eq!(
+        (summary.folders, summary.bookmarks, summary.skipped),
+        (1, 1, 1)
+    );
+    let one = s.folders().unwrap().last().unwrap().id;
+    assert_eq!(s.bookmarks_in(Some(one), 10, 0).unwrap().len(), 1);
+    assert_eq!(s.create_folder("more", None), Err(Error::TooManyFolders));
+}
+
+#[test]
+fn imports_stop_at_the_bookmark_limit() {
+    let (mut s, _) = store();
+    let html: String = (0..pb_data::MAX_BOOKMARKS + 5)
+        .map(|n| format!("<DT><A HREF=\"https://{n}.test/\">{n}</A>\n"))
+        .collect();
+    let summary = s.import_bookmarks_html(&html, None).unwrap();
+    assert_eq!(summary.bookmarks as usize, pb_data::MAX_BOOKMARKS);
+    assert_eq!(summary.skipped, 5);
+    assert_eq!(
+        s.add_bookmark("https://one-more.test/", None),
+        Err(Error::TooManyBookmarks)
+    );
+}
+
+#[test]
+fn imported_bookmarks_keep_their_dates_to_the_hour() {
+    let (mut s, _) = store();
+    let html = "<DT><A HREF=\"https://old.test/\" ADD_DATE=\"1600000123\">Old</A>\
+                <DT><A HREF=\"https://future.test/\" ADD_DATE=\"99999999999\">F</A>\
+                <DT><A HREF=\"https://undated.test/\">U</A>";
+    s.import_bookmarks_html(html, None).unwrap();
+    let all = s.bookmarks().unwrap();
+    let date = |url: &str| all.iter().find(|b| b.url == url).unwrap().created_ms;
+    assert_eq!(
+        date("https://old.test/"),
+        1_600_000_123_000 - 1_600_000_123_000 % HOUR
+    );
+    assert_eq!(date("https://future.test/"), START - START % HOUR);
+    assert_eq!(date("https://undated.test/"), START - START % HOUR);
+    // The order is the file's order, whatever the dates say.
+    assert_eq!(all[2].url, "https://old.test/");
+}

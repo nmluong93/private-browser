@@ -5,10 +5,13 @@
 //! (XChaCha20-Poly1305) under a key kept in the platform secure store
 //! (ADR 0006). Private tabs never reach this crate.
 
-mod bookmark_html;
+mod bookmark_io;
+mod bookmark_read;
+mod bookmark_write;
 mod bookmarks;
 mod crypto;
 mod error;
+mod folders;
 mod history;
 mod marks;
 mod schema;
@@ -18,7 +21,7 @@ mod suggest;
 mod types;
 mod visits;
 
-pub use bookmark_html::MAX_IMPORT_BYTES;
+pub use bookmark_read::MAX_IMPORT_BYTES;
 pub use crypto::KEY_NAME;
 pub use error::Error;
 pub use history::HistoryRange;

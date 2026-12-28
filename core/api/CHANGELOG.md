@@ -13,8 +13,9 @@ version bump and a migration note here.
   `bookmark_count`, `create_folder`, `rename_folder`, `move_folder`,
   `remove_folder`, `folders`, `export_bookmarks_html` and
   `import_bookmarks_html`. `StoreError` gained `TooManyFolders`,
-  `UnknownFolder`, `FolderCycle`, `TooDeep`, `AlreadyBookmarked` and
-  `TooLarge`. Breaking: `Bookmark` gained `folder`, and
+  `UnknownFolder`, `FolderCycle`, `TooDeep`, `AlreadyBookmarked`,
+  `TooLarge` and `NotWebUrl`. Breaking: bookmarks must be `http(s)`
+  addresses (`add_bookmark` now refuses others with `NotWebUrl`); `Bookmark` gained `folder`, and
   `DataStore::bookmarks` takes `&mut self`. Migration: construct
   `Bookmark` with `folder: None`, and hold the store mutably, as
   `history` already needs. The database moves to schema version 4 on

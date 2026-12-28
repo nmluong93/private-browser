@@ -405,6 +405,52 @@ mod tests {
         assert_eq!(all, [3, 2]);
     }
 
+    /// A store whose file holds a validly sealed folder loop and a bookmark
+    /// in a folder that does not exist: only a tampered file (or a bug)
+    /// could, so loading must still give a usable tree.
+    #[test]
+    fn loading_breaks_folder_loops_and_files_orphans_at_the_top() {
+        use std::sync::Arc;
+
+        use pb_ports::fakes::{FakePlatform, InMemorySecureStore};
+
+        use crate::DataStore;
+
+        let p = Arc::new(FakePlatform::new(0));
+        let mut s = DataStore::open_in_memory(&InMemorySecureStore::default(), p.clone()).unwrap();
+        let a = s.create_folder("A", None).unwrap().0;
+        let b = s.create_folder("B", Some(crate::FolderId(a))).unwrap().0;
+        s.add_bookmark("https://orphan.test/", None).unwrap();
+        // A's parent becomes B: a loop.
+        let looped = seal_folder(&s.keys, p.as_ref(), a, FolderMeta { parent: b, seq: 1 }).unwrap();
+        s.conn
+            .execute(
+                "UPDATE bookmark_folders SET meta = ?1 WHERE id = ?2",
+                rusqlite::params![looped, &folder_key(a)[..]],
+            )
+            .unwrap();
+        let key = s.keys.index("https://orphan.test/").unwrap();
+        let lost = BookmarkMeta {
+            created_ms: 0,
+            seq: 7,
+            folder: 999,
+        };
+        let orphan = seal_bookmark(&s.keys, p.as_ref(), &key, lost).unwrap();
+        s.conn
+            .execute(
+                "UPDATE bookmarks SET meta = ?1 WHERE url_key = ?2",
+                rusqlite::params![orphan, &key[..]],
+            )
+            .unwrap();
+        let m = Marks::load(&s.conn, &s.keys).unwrap();
+        assert!(
+            m.depth(a).is_some() && m.depth(b).is_some(),
+            "the loop is broken"
+        );
+        assert_eq!(m.get(&key).map(|b| (b.folder, b.seq)), Some((ROOT, 7)));
+        assert_eq!(m.newest_in(ROOT, 0, 10).count(), 1);
+    }
+
     #[test]
     fn depth_height_and_nesting_follow_parents() {
         let mut m = Marks::default();
