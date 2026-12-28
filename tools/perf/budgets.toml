@@ -69,6 +69,10 @@ context = "opening the history screen, background thread"
 budget_ns = 9_000                  # measured 3.0 µs (rules, exceptions, skips)
 context = "each navigation and followed link (ADR 0017)"
 
+[benchmarks.param_rules_new_35k_lines]
+budget_ns = 6_000_000              # measured 2.0 ms
+context = "building the $removeparam engines with each list update, background only"
+
 [benchmarks.page_cosmetics_23k_rules]
 budget_ns = 2_000_000              # measured 0.65 ms
 context = "once per navigation on per-request engines, off the UI thread"
