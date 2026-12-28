@@ -312,3 +312,46 @@ fn regression_rules_installed_without_a_bundle_drop_the_old_scriptlets() {
         assert!(b.core.page_script(news, news).is_empty(), "{kind:?}");
     }
 }
+
+/// A WebKit rule store that accepts the first rule set, then refuses.
+struct FailsAfterFirst(std::sync::atomic::AtomicBool);
+
+impl pb_api::ShieldsTarget for FailsAfterFirst {
+    fn accepted_formats(&self) -> Vec<pb_ports::RuleFormat> {
+        vec![pb_ports::RuleFormat::WebKitContentRules]
+    }
+    fn apply(&self, _: &pb_ports::RulePayload) -> Result<(), pb_api::PortError> {
+        if self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err(pb_api::PortError::Unsupported);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn regression_a_failed_install_keeps_the_old_scriptlets_with_the_old_rules() {
+    let target = std::sync::Arc::new(FailsAfterFirst(Default::default()));
+    let mut core = pb_api::Core::new(
+        std::sync::Arc::new(FakeEngine::with_capabilities(caps(EngineKind::WebKit))),
+        target,
+        pb_api::PrivacyPolicy::default(),
+    )
+    .unwrap();
+    let request = core.bundle_request();
+    let bundle = with_resources(
+        &publisher(),
+        1,
+        "news.example##+js(set-constant, adsOn, no)\n",
+        SET_CONSTANT,
+    );
+    core.install_bundle(compile_bundle(&request, &bundle, &keys()).unwrap())
+        .unwrap();
+    let news = "https://news.example/";
+    assert!(!core.page_script(news, news).is_empty());
+
+    let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+    let compiled = pb_api::compile(core.blocking_strategy(), lists).unwrap();
+    assert!(core.install_rules(compiled).is_err());
+    assert!(!core.page_script(news, news).is_empty());
+    assert_eq!(core.rules_version(), Some(1));
+}
