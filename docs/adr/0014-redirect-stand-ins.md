@@ -46,13 +46,18 @@ Two problems before this ADR:
   - `redirect=` rules and their `rewrite=abp-resource:` alias (used by
     EasyList) lose the option and stay block rules, `$important` ones
     included (they are repeated after the exceptions like any other);
-  - `redirect-rule=` block rules are dropped (they never block alone);
+  - `redirect-rule=` block rules are dropped (they never block alone),
+    unless `important`;
   - redirect exceptions of any kind lose the option and stay exceptions,
     as `adblock-rust` also treats them as network exceptions;
-  - a `badfilter` line for a redirect rule is dropped together with the
-    rule it disables.
+  - `badfilter` is resolved before the rewrite, across all lists (a fix
+    list usually disables another list's rule): a `badfilter` for a
+    redirect rule disables exactly that rule, resource included, and a
+    plain `badfilter` whose target matches a rewritten redirect rule
+    disables only the plain rules, as it does per request.
   The property test that checks the per-request matcher and WebKit rules
-  block the same requests now generates all of these, and the browsing
+  block the same requests now generates all of these, split over two
+  lists (20,000 cases run once locally; 256 in CI), and the browsing
   simulation has a redirect rule.
 
 ## Consequences

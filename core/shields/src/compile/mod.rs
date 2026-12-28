@@ -1,6 +1,7 @@
 //! One compiler per [`RuleFormat`]. Adding a format means adding a module
 //! here and one arm in [`compile`]; nothing else in the crate changes.
 
+mod redirect_rules;
 mod webkit;
 
 use pb_ports::{RuleFormat, RulePayload};

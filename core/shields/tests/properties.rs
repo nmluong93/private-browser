@@ -84,6 +84,10 @@ fn rule() -> impl Strategy<Value = String> {
         "$script,rewrite=abp-resource:blank-js",
         "$redirect-rule=noop.js",
         "$redirect=noop.js,badfilter",
+        "$redirect-rule=noop.js,important",
+        "$redirect=other.js",
+        "$redirect=other.js,badfilter",
+        "$badfilter",
     ]);
     let exception = prop::sample::select(vec![
         "/ok",
@@ -136,14 +140,21 @@ proptest! {
     #[test]
     fn matcher_and_webkit_rules_block_the_same_requests(
         rules in prop::collection::vec(rule(), 1..8),
+        split in 0..8usize,
         requests in prop::collection::vec(request(), 1..20),
     ) {
-        let text = rules.join("\n");
-        let matcher = Matcher::new(vec![FilterList::new(text.clone()).unwrap()]).unwrap();
+        // Two lists, as with a list and the fix list that disables some of
+        // its rules.
+        let (first, second) = rules.split_at(split.min(rules.len()));
+        let lists = || {
+            vec![
+                FilterList::new(first.join("\n")).unwrap(),
+                FilterList::new(second.join("\n")).unwrap(),
+            ]
+        };
+        let matcher = Matcher::new(lists()).unwrap();
         let webkit = BlockingStrategy::Declarative(RuleFormat::WebKitContentRules);
-        let Compiled::Rules(payload) =
-            compile(webkit, vec![FilterList::new(text).unwrap()]).unwrap()
-        else {
+        let Compiled::Rules(payload) = compile(webkit, lists()).unwrap() else {
             panic!("expected WebKit rules");
         };
         let target = SimulatedWebKitTarget::default();

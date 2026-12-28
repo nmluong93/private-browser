@@ -5,6 +5,7 @@ use adblock::lists::{FilterSet, ParseOptions};
 use pb_ports::{RuleFormat, RulePayload};
 use serde_json::Value;
 
+use super::redirect_rules::redirects_as_blocks;
 use crate::list::check_count;
 use crate::{Error, FilterList, SiteExceptions};
 
@@ -25,10 +26,7 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
     check_count(&lists)?;
     // Rewrite redirect rules first, so the important rules repeated
     // below are the rewritten ones too.
-    let texts: Vec<String> = lists
-        .into_iter()
-        .map(|l| redirects_as_blocks(l.into_text()))
-        .collect();
+    let texts = redirects_as_blocks(lists.into_iter().map(FilterList::into_text).collect());
     let important = important_rules(&texts);
     let mut rules = to_content_blocking(texts.into_iter())?;
     // WebKit has no `$important`, and `adblock-rust` puts every exception
@@ -103,109 +101,6 @@ fn to_content_blocking(texts: impl Iterator<Item = String>) -> Result<Vec<CbRule
         .into_content_blocking()
         .map_err(|()| Error::CompileFailed)?;
     Ok(rules)
-}
-
-/// WebKit cannot serve a stand-in, and the converter drops every rule
-/// with a `redirect=` option (or its `rewrite=` alias), which would let
-/// those requests through. Rewrite them to mean what they mean for
-/// blocking (ADR 0014):
-/// - `redirect=` / `rewrite=` rules lose the option and stay block rules;
-/// - `redirect-rule=` block rules are dropped: they never block alone;
-/// - redirect exceptions of any kind lose the option and stay exceptions
-///   (`adblock-rust` treats them as network exceptions too);
-/// - a `badfilter` line for a redirect rule is dropped together with the
-///   rule it disables (rewritten, it would disable a plain block rule).
-fn redirects_as_blocks(text: String) -> String {
-    if !(text.contains("redirect") || text.contains("rewrite=")) {
-        return text;
-    }
-    let disabled: std::collections::HashSet<String> = text
-        .lines()
-        .filter_map(|l| {
-            let r = RedirectLine::parse(l)?;
-            r.badfilter.then(|| r.key())
-        })
-        .collect();
-    let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        let Some(r) = RedirectLine::parse(line) else {
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        };
-        let exception = r.pattern.starts_with("@@");
-        if r.badfilter || (r.rule_only && !exception) || disabled.contains(&r.key()) {
-            continue;
-        }
-        out.push_str(&r.rewritten());
-        out.push('\n');
-    }
-    out
-}
-
-/// A network rule with a redirect option, split up.
-struct RedirectLine<'a> {
-    /// Everything before the options, `@@` included.
-    pattern: &'a str,
-    /// The other options, in their order, without `badfilter`.
-    others: Vec<&'a str>,
-    /// It has `badfilter`.
-    badfilter: bool,
-    /// Its redirect is a `redirect-rule=` (applies only if another rule
-    /// blocks).
-    rule_only: bool,
-}
-
-impl<'a> RedirectLine<'a> {
-    /// `None` for lines without a redirect option (kept as they are).
-    fn parse(line: &'a str) -> Option<Self> {
-        let is_cosmetic = ["##", "#@#", "#$#", "#?#", "#%#", "$$"]
-            .iter()
-            .any(|m| line.contains(m));
-        if is_cosmetic || line.starts_with(['!', '[']) {
-            return None;
-        }
-        let (pattern, opts) = line.rsplit_once('$')?;
-        let mut redirect = false;
-        let mut rule_only = false;
-        let mut badfilter = false;
-        let mut others = Vec::new();
-        for o in opts.split(',') {
-            let name = o.trim().split('=').next().unwrap_or_default();
-            match name {
-                "redirect" | "rewrite" => redirect = true,
-                "redirect-rule" => {
-                    redirect = true;
-                    rule_only = true;
-                }
-                "badfilter" => badfilter = true,
-                _ => others.push(o),
-            }
-        }
-        redirect.then_some(Self {
-            pattern,
-            others,
-            badfilter,
-            rule_only,
-        })
-    }
-
-    /// The rule as WebKit gets it: the pattern with the other options.
-    fn rewritten(&self) -> String {
-        if self.others.is_empty() {
-            self.pattern.to_owned()
-        } else {
-            format!("{}${}", self.pattern, self.others.join(","))
-        }
-    }
-
-    /// Identifies the rule a `badfilter` line disables: the same pattern
-    /// and options, in any order.
-    fn key(&self) -> String {
-        let mut opts = self.others.clone();
-        opts.sort_unstable();
-        format!("{}${}|{}", self.pattern, opts.join(","), self.rule_only)
-    }
 }
 
 /// Network block rules carrying the `important` option, one per line.
@@ -419,37 +314,6 @@ mod tests {
             "{filters:?}"
         );
         assert!(filters.iter().any(|f| f.contains("pixel")), "{filters:?}");
-    }
-
-    #[test]
-    fn redirect_lines_are_rewritten_for_blocking() {
-        let out = redirects_as_blocks(
-            "||cdn.test/a.js$redirect-rule=noop.js
-@@||ok.test^$redirect=noop.js,domain=a.test
-@@||ok2.test^$redirect-rule=noop.js
-||ads.example^$script,redirect=noop.js,third-party
-||ads.example^$redirect=noop.js
-||rw.example^$script,rewrite=abp-resource:blank-js
-||bad.example^$redirect=noop.js,script
-||bad.example^$script,redirect=noop.js,badfilter
-||bad.example^
-news.test##.ad
-! redirect=noop.js
-"
-            .to_owned(),
-        );
-        assert_eq!(
-            out,
-            "@@||ok.test^$domain=a.test
-@@||ok2.test^
-||ads.example^$script,third-party
-||ads.example^
-||rw.example^$script
-||bad.example^
-news.test##.ad
-! redirect=noop.js
-"
-        );
     }
 
     #[test]
