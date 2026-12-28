@@ -117,3 +117,6 @@ version bump and a migration note here.
   the history file. New `DataStore::compact`, which shells run once a day
   in the background. `DataStore::history` now takes `&mut self`, so it
   can cache the visit order (breaking, pre-1.0).
+- Link cleaning from filter lists (ADR 0017): `Core::clean_link`; page
+  addresses the core loads lose the lists' `$removeparam` parameters.
+  `pb-shields` adds `ParamRules` and `MAX_PARAM_RULES`.

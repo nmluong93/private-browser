@@ -109,6 +109,7 @@ impl Core {
                 self.history.clear();
                 self.https.clear();
                 self.permissions.clear();
+                self.cleaned_links.clear();
                 self.rotate_fingerprint_keys();
                 false
             }

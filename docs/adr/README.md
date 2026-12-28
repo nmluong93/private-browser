@@ -27,3 +27,4 @@ privacy default.
 | [0014](0014-redirect-stand-ins.md) | Redirect stand-ins from signed bundles | Accepted |
 | [0015](0015-site-permissions.md) | Site permissions for camera, microphone, location and notifications | Accepted |
 | [0016](0016-sealed-visit-counts-and-order.md) | Sealed visit counts and visit order in history | Accepted |
+| [0017](0017-list-driven-link-cleaning.md) | Link cleaning from filter lists (`$removeparam`) | Accepted |

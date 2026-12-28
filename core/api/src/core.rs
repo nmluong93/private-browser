@@ -7,7 +7,7 @@ use pb_ports::{EngineEvent, EnginePort, EnginePrivacy, RulePayload, ShieldsTarge
 use pb_privacy::{
     AddressInput, FingerprintKeys, PrivacyPolicy, interpret_input, validate_page_url,
 };
-use pb_shields::{BlockingStrategy, PageScripts, SharedMatcher, SiteExceptions};
+use pb_shields::{BlockingStrategy, PageScripts, ParamRules, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
@@ -35,6 +35,12 @@ pub struct Core {
     pub(crate) rules_cookie_banners: bool,
     /// Scriptlets from the installed bundle; `None` until one is installed.
     pub(crate) page_scripts: Option<PageScripts>,
+    /// `$removeparam` rules from the installed bundle (ADR 0017).
+    pub(crate) param_rules: Option<ParamRules>,
+    /// The clean address `clean_link` sent each tab to, until that load
+    /// ends, so a site that redirects back is let through instead of
+    /// looping. Memory only.
+    pub(crate) cleaned_links: VecDeque<(TabId, String)>,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -78,6 +84,8 @@ impl Core {
             rules_floor: 0,
             rules_cookie_banners: false,
             page_scripts: None,
+            param_rules: None,
+            cleaned_links: VecDeque::new(),
             state: BrowserState::default(),
             history: VecDeque::new(),
             fingerprint: None,
@@ -119,6 +127,18 @@ impl Core {
     /// best effort: a tab the engine fails to close is still gone from the
     /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
+        if !self.cleaned_links.is_empty() {
+            // Any other navigation in the tab ends the pending clean
+            // address; the shell's own `Navigate` to it does not. Compared as
+            // the shell sent it, before the core rewrites it.
+            match &cmd {
+                Command::Navigate { tab, url } => self.end_link_cleaning(*tab, Some(url)),
+                Command::GoBack(tab) | Command::GoForward(tab) | Command::Reload(tab) => {
+                    self.end_link_cleaning(*tab, None);
+                }
+                _ => {}
+            }
+        }
         let (cmd, upgraded) = self.sanitize(cmd)?;
         // Which tab's load to track: the new tab's id is known once the
         // command is applied.
@@ -167,6 +187,10 @@ impl Core {
         }
         if closes {
             self.https.prune(&self.state);
+            if !self.cleaned_links.is_empty() {
+                let state = &self.state;
+                self.cleaned_links.retain(|(t, _)| state.tab(*t).is_some());
+            }
         }
         // A tab that closed or left its site drops its "not now"s.
         // Switching tabs changes no URL (and is per-keystroke hot).
@@ -197,6 +221,7 @@ impl Core {
         self.history = VecDeque::new();
         self.https.clear();
         self.permissions.clear();
+        self.cleaned_links = VecDeque::new();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
             self.run(last).map_err(|_| Error::BurnIncomplete)?;
@@ -278,6 +303,14 @@ impl Core {
             _ => None,
         };
         let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
+        if !self.cleaned_links.is_empty()
+            && matches!(
+                event,
+                EngineEvent::LoadFinished(_) | EngineEvent::LoadFailed { .. }
+            )
+        {
+            self.end_link_cleaning(tab, None);
+        }
         let changed = self.state.apply_event(event, validate_page_url);
         if changed && url_changed {
             self.permissions.prune(&self.state);

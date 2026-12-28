@@ -3,8 +3,8 @@
 use pb_ports::TabId;
 use pb_privacy::site_host;
 use pb_shields::{
-    BlockingStrategy, Compiled, Decision, PageScripts, RequestInfo, SharedMatcher, SiteExceptions,
-    TrustedKeys, compile, verify_bundle, with_site_exceptions,
+    BlockingStrategy, Compiled, Decision, PageScripts, ParamRules, RequestInfo, SharedMatcher,
+    SiteExceptions, TrustedKeys, compile, verify_bundle, with_site_exceptions,
 };
 
 use crate::{Core, Error};
@@ -39,6 +39,7 @@ pub struct CompiledBundle {
     cookie_banners: bool,
     compiled: Compiled,
     page_scripts: PageScripts,
+    param_rules: ParamRules,
 }
 
 impl CompiledBundle {
@@ -78,6 +79,9 @@ pub fn compile_bundle(
     // Scriptlets work the same for every strategy: declarative engines
     // cannot express them as rules, so the core answers for them too.
     let page_scripts = PageScripts::new(&lists, resources);
+    // So are `$removeparam` rules: the core cleans page addresses for
+    // every engine (ADR 0017).
+    let param_rules = ParamRules::new(&lists);
     let compiled = match compile(request.strategy, lists)? {
         // Only the core answers per-request engines, so only they can
         // serve redirect stand-ins (ADR 0014); declarative rules block.
@@ -92,6 +96,7 @@ pub fn compile_bundle(
         cookie_banners: request.cookie_banners,
         compiled,
         page_scripts,
+        param_rules,
     })
 }
 
@@ -112,6 +117,7 @@ impl Core {
         self.rules_version = Some(bundle.version);
         self.rules_cookie_banners = bundle.cookie_banners;
         self.page_scripts = Some(bundle.page_scripts);
+        self.param_rules = Some(bundle.param_rules);
         Ok(())
     }
 
@@ -174,11 +180,13 @@ impl Core {
                 self.base_rules = Some(payload);
             }
         }
-        // Scriptlets belong to the rules they came with: lists installed
-        // without a bundle bring none, so the old bundle's stop too.
+        // Scriptlets and `$removeparam` rules belong to the rules they came
+        // with: lists installed without a bundle bring none, so the old
+        // bundle's stop too.
         // `install_bundle` sets its own after this. Only on success: a
         // failed install keeps the old rules and their scriptlets.
         self.page_scripts = None;
+        self.param_rules = None;
         Ok(())
     }
 
