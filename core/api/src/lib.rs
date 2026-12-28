@@ -57,7 +57,7 @@ pub use pb_shields::{
     bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
-pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
+pub use pb_state::{BrowserState, Command, MAX_CLOSED_TABS, MAX_TABS, RestoredTab, Tab};
 pub use permissions::{PermissionAnswer, PermissionPrompt};
 pub use recency::DEFAULT_LIVE_TABS;
 pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VERSION};

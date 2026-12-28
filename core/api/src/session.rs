@@ -93,6 +93,8 @@ impl Core {
                 self.tab_use.set(t.id, day);
             }
         }
+        // The shown tab is in use now, whatever its saved day.
+        self.tab_use.touch(snap.active(), self.stats.today());
         Ok(snap)
     }
 }

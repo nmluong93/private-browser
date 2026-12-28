@@ -186,3 +186,87 @@ fn the_setting_round_trips_through_settings_files_and_defaults_off() {
     assert!(!PrivacyPolicy::default().is_weaker_than(&on));
     assert!(!on.is_weaker_than(&PrivacyPolicy::default()));
 }
+
+#[test]
+fn a_large_clean_up_closes_only_what_one_undo_brings_back_oldest_first() {
+    let mut b = browser(TabRetention::OneDay);
+    let n = pb_api::MAX_CLOSED_TABS + 10;
+    for i in 0..n {
+        open(&mut b, i, false);
+    }
+    let shown = open(&mut b, 999, false);
+    b.core.set_stats_day(DAY + 5);
+    let (snap, closed) = b.core.close_inactive_tabs().unwrap();
+    assert_eq!(closed, pb_api::MAX_CLOSED_TABS);
+    assert_eq!(snap.tabs().len(), 11);
+    let snap = b.core.dispatch(Command::ReopenClosedTab).unwrap();
+    assert_eq!(snap.tabs().len(), n + 1, "the whole batch comes back");
+    assert!(snap.tab(shown).is_some());
+    // The rest go on the next call; the tabs the user brought back
+    // count as used today.
+    let (_, closed) = b.core.close_inactive_tabs().unwrap();
+    assert_eq!(closed, 10);
+    let (_, closed) = b.core.close_inactive_tabs().unwrap();
+    assert_eq!(closed, 0);
+}
+
+#[test]
+fn closing_the_last_private_tabs_together_ends_the_private_session() {
+    use pb_api::{EngineEvent, LoadError};
+    let mut b = browser(TabRetention::Never);
+    let normal = open(&mut b, 0, false);
+    let p1 = b
+        .core
+        .dispatch(Command::OpenTab {
+            url: Some("http://old.example/".into()),
+            private: true,
+        })
+        .unwrap()
+        .active()
+        .unwrap();
+    b.core.handle_engine_event(EngineEvent::LoadStarted(p1));
+    b.core.handle_engine_event(EngineEvent::LoadFailed {
+        tab: p1,
+        error: LoadError::ConnectionFailed,
+    });
+    b.core.continue_over_http(p1).unwrap();
+    let p2 = open(&mut b, 2, true);
+    b.core.dispatch(Command::ActivateTab(normal)).unwrap();
+    b.core.dispatch(Command::CloseTabs(vec![p1, p2])).unwrap();
+    // The session's plain-HTTP allowance ended with it.
+    let snap = b
+        .core
+        .dispatch(Command::OpenTab {
+            url: Some("http://old.example/".into()),
+            private: true,
+        })
+        .unwrap();
+    let t = snap.active().unwrap();
+    assert_eq!(b.engine.tab(t).unwrap().url(), Some("https://old.example/"));
+}
+
+#[test]
+fn saved_days_follow_their_tabs_past_skipped_entries_and_open_tabs() {
+    let mut b = browser(TabRetention::OneWeek);
+    open(&mut b, 100, false);
+    b.core.set_stats_day(DAY + 10);
+    let session = format!(
+        r#"{{"version":1,"active":3,"tabs":[
+            {{"url":"https://pinned.example/","pinned":true,"used":{old}}},
+            {{"url":"javascript:alert(1)","used":{new}}},
+            {{"url":"https://old.example/","used":{old}}},
+            {{"url":"https://new.example/","used":{new}}}]}}"#,
+        old = DAY,
+        new = DAY + 9
+    );
+    b.core.restore_session(session.as_bytes()).unwrap();
+    let (snap, n) = b.core.close_inactive_tabs().unwrap();
+    assert_eq!(n, 1);
+    let urls: Vec<_> = snap.tabs().iter().map(|t| t.url.clone().unwrap()).collect();
+    assert!(
+        !urls.contains(&"https://old.example/".to_owned()),
+        "{urls:?}"
+    );
+    assert!(urls.contains(&"https://pinned.example/".to_owned()));
+    assert!(urls.contains(&"https://new.example/".to_owned()));
+}

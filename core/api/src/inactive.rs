@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use pb_ports::TabId;
-use pb_state::{BrowserState, Command};
+use pb_state::{BrowserState, Command, MAX_CLOSED_TABS};
 
 use crate::{Core, Error};
 
@@ -46,7 +46,10 @@ impl TabUse {
 impl Core {
     /// Close the normal tabs left unused for longer than the policy's
     /// [`close_inactive_tabs`](pb_privacy::PrivacyPolicy::close_inactive_tabs)
-    /// allows, as one batch that [`Command::ReopenClosedTab`] undoes.
+    /// allows, as one batch that [`Command::ReopenClosedTab`] undoes. At
+    /// most [`MAX_CLOSED_TABS`] close per call, the longest unused first,
+    /// so the whole batch can always be undone; the rest close on later
+    /// calls.
     /// Pinned tabs, private tabs and the active tab are never closed. A
     /// tab whose last use is unknown counts as used today. Does nothing
     /// when the setting is off or the day was never set.
@@ -77,9 +80,13 @@ impl Core {
                 }
             };
             if today.saturating_sub(last) >= days {
-                stale.push(t.id);
+                stale.push((last, t.id));
             }
         }
+        // Oldest first; only as many as one undo can bring back.
+        stale.sort_unstable_by_key(|(day, _)| *day);
+        stale.truncate(MAX_CLOSED_TABS);
+        let stale: Vec<TabId> = stale.into_iter().map(|(_, t)| t).collect();
         let n = stale.len();
         if n == 0 {
             return Ok((self.snapshot(), 0));

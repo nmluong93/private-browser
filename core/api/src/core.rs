@@ -138,6 +138,7 @@ impl Core {
     ///
     /// Commands that close many tabs at once ([`Command::CloseAllPrivateTabs`],
     /// [`Command::CloseOtherTabs`], [`Command::CloseTabsToRight`],
+    /// [`Command::CloseTabs`],
     /// [`Command::DiscardBackgroundTabs`]) first run the effects that can
     /// fail the command (showing the newly focused tab), then close tabs
     /// best effort: a tab the engine fails to close is still gone from the

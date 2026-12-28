@@ -84,7 +84,9 @@ pub enum BrowserCommand {
         tab: u64,
     },
     /// Close these tabs (a multi-selection), undone in one step by
-    /// `ReopenClosedTab`. At most `MAX_TABS` ids are read.
+    /// `ReopenClosedTab`. Only the last 25 closed tabs can be reopened, so
+    /// confirm before closing more at once. At most `MAX_TABS` ids are
+    /// read.
     CloseTabs {
         /// Tabs.
         tabs: Vec<u64>,
