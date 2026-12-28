@@ -6,6 +6,15 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Find in page (ADR 0025). New `Command::FindInPage`, `FindNext`,
+  `FindPrevious` and `StopFinding`, `Tab::find` (`FindInPage`),
+  `MAX_FIND_QUERY_CHARS`, `EngineEvent::FindResult` and `FindRequest`.
+  FFI: the same `BrowserCommand` variants, `TabInfo::find` (`FindInfo`),
+  `EngineEventInfo::FindResult`, `FindRequestInfo` and
+  `max_find_query_chars`. **Breaking:** `EnginePort` and
+  `EngineAdapter` gain `find` (adapters must implement it), and
+  exhaustive matches on `Command`, `Effect` and `EngineEvent` need the new
+  variants.
 - Closing inactive tabs and chosen tabs (ADR 0024). New
   `Command::CloseTabs`, `Core::close_inactive_tabs`, `TabRetention` and
   `PrivacyPolicy::close_inactive_tabs` (default `Never`; settings key

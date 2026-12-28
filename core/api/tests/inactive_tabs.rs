@@ -270,3 +270,17 @@ fn saved_days_follow_their_tabs_past_skipped_entries_and_open_tabs() {
     assert!(urls.contains(&"https://pinned.example/".to_owned()));
     assert!(urls.contains(&"https://new.example/".to_owned()));
 }
+
+#[test]
+fn tabs_last_used_the_same_day_close_in_a_fixed_order() {
+    let mut b = browser(TabRetention::OneDay);
+    let n = pb_api::MAX_CLOSED_TABS + 10;
+    let opened: Vec<TabId> = (0..n).map(|i| open(&mut b, i, false)).collect();
+    open(&mut b, 999, false);
+    b.core.set_stats_day(DAY + 5);
+    let (snap, _) = b.core.close_inactive_tabs().unwrap();
+    let left: Vec<TabId> = ids(&b).into_iter().filter(|t| opened.contains(t)).collect();
+    assert_eq!(snap.tabs().len(), 11);
+    // Same day: the lower ids (opened first) close first.
+    assert_eq!(left, opened[pb_api::MAX_CLOSED_TABS..]);
+}

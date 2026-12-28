@@ -32,6 +32,7 @@ impl BrowserState {
                     && current.progress == 0
                     && current.blocked_count == 0
                     && current.load_error.is_none()
+                    && current.find.is_none()
                 {
                     return false;
                 }
@@ -100,6 +101,23 @@ impl BrowserState {
                 let tab = self.tab_mut(i);
                 tab.can_go_back = can_go_back;
                 tab.can_go_forward = can_go_forward;
+            }
+            EngineEvent::FindResult {
+                current: at, total, ..
+            } => {
+                // Only for a search in progress; the engine's numbers are
+                // untrusted, so the current match never passes the total.
+                let Some(find) = &current.find else {
+                    return false;
+                };
+                let at = at.min(total);
+                if find.current == at && find.total == total {
+                    return false;
+                }
+                if let Some(f) = &mut self.tab_mut(i).find {
+                    f.current = at;
+                    f.total = total;
+                }
             }
             EngineEvent::RequestsBlocked { count, .. } => {
                 if count == 0 {

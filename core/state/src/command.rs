@@ -77,6 +77,20 @@ pub enum Command {
     /// before closing more at once. If the active tab closes, the tab that
     /// slid into its place is focused.
     CloseTabs(Vec<TabId>),
+    /// Find text in the tab's page (ADR 0025). An empty query ends the
+    /// search; a longer one than [`crate::MAX_FIND_QUERY_CHARS`] is cut.
+    FindInPage {
+        /// Tab.
+        tab: TabId,
+        /// What the user typed.
+        query: String,
+    },
+    /// Highlight the next match of the tab's search.
+    FindNext(TabId),
+    /// Highlight the previous match of the tab's search.
+    FindPrevious(TabId),
+    /// End the tab's search and remove the highlights.
+    StopFinding(TabId),
     /// Close every private tab at once ("leave private browsing").
     CloseAllPrivateTabs,
     /// Drop a background tab's engine view to save memory, keeping it as a
@@ -127,6 +141,8 @@ pub enum Effect {
     Reload(TabId),
     /// Stop loading.
     Stop(TabId),
+    /// A find-in-page step.
+    Find(TabId, pb_ports::FindRequest),
 }
 
 // URLs and titles are user data: Debug output shows ids only.
@@ -158,6 +174,10 @@ impl std::fmt::Debug for Command {
             Self::CloseOtherTabs(t) => write!(f, "CloseOtherTabs({})", t.0),
             Self::CloseTabsToRight(t) => write!(f, "CloseTabsToRight({})", t.0),
             Self::CloseTabs(t) => write!(f, "CloseTabs({} tabs)", t.len()),
+            Self::FindInPage { tab, .. } => write!(f, "FindInPage({})", tab.0),
+            Self::FindNext(t) => write!(f, "FindNext({})", t.0),
+            Self::FindPrevious(t) => write!(f, "FindPrevious({})", t.0),
+            Self::StopFinding(t) => write!(f, "StopFinding({})", t.0),
             Self::CloseAllPrivateTabs => f.write_str("CloseAllPrivateTabs"),
             Self::DiscardTab(t) => write!(f, "DiscardTab({})", t.0),
             Self::DiscardBackgroundTabs => f.write_str("DiscardBackgroundTabs"),
@@ -180,6 +200,7 @@ impl std::fmt::Debug for Effect {
             Self::GoForward(t) => write!(f, "GoForward({})", t.0),
             Self::Reload(t) => write!(f, "Reload({})", t.0),
             Self::Stop(t) => write!(f, "Stop({})", t.0),
+            Self::Find(t, r) => write!(f, "Find({}, {r:?})", t.0),
         }
     }
 }

@@ -128,3 +128,49 @@ fn a_shell_can_close_selected_tabs_and_inactive_tabs() {
     assert_eq!(core.close_inactive_tabs().unwrap(), 2);
     assert_eq!(core.snapshot().tabs.len(), 1);
 }
+
+#[test]
+fn a_shell_can_find_in_page_and_show_the_matches() {
+    use pb_api::FindRequest;
+    use pb_ports::fakes::EngineCall;
+    let (engine, core) = new_core();
+    let tab = open(&core, "https://a.example/", false);
+    core.dispatch(BrowserCommand::FindInPage {
+        tab,
+        query: "privacy".into(),
+    })
+    .unwrap();
+    core.handle_engine_event(EngineEventInfo::FindResult {
+        tab,
+        current: 2,
+        total: 4,
+    });
+    let find = core.snapshot().tabs[0].find.clone().unwrap();
+    assert_eq!(
+        (find.query.as_str(), find.current, find.total),
+        ("privacy", 2, 4)
+    );
+    assert!(!format!("{find:?}").contains("privacy"));
+    core.dispatch(BrowserCommand::FindNext { tab }).unwrap();
+    core.dispatch(BrowserCommand::FindPrevious { tab }).unwrap();
+    let snap = core.dispatch(BrowserCommand::StopFinding { tab }).unwrap();
+    assert!(snap.tabs[0].find.is_none());
+    let steps: Vec<_> = engine
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            EngineCall::Find(_, r) => Some(r),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            FindRequest::Start("privacy".into()),
+            FindRequest::Next,
+            FindRequest::Previous,
+            FindRequest::Stop,
+        ]
+    );
+    assert_eq!(pb_ffi::max_find_query_chars(), 256);
+}

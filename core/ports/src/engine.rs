@@ -99,6 +99,41 @@ pub enum EngineEvent {
         /// Number of requests blocked since the last report.
         count: u32,
     },
+    /// Find-in-page matches after a [`FindRequest`] (ADR 0025).
+    FindResult {
+        /// Tab.
+        tab: TabId,
+        /// The highlighted match, from 1; `0` when there is none.
+        current: u32,
+        /// Matches on the page (an engine that cannot count reports `1`
+        /// when the match it found is the only one it knows of).
+        total: u32,
+    },
+}
+
+/// A find-in-page step for [`EnginePort::find`] (ADR 0025).
+#[derive(Clone, PartialEq, Eq)]
+pub enum FindRequest {
+    /// Find `query` (case-insensitive) and highlight the first match.
+    Start(String),
+    /// Highlight the next match, wrapping at the end.
+    Next,
+    /// Highlight the previous match, wrapping at the start.
+    Previous,
+    /// Remove the highlights.
+    Stop,
+}
+
+// The query is what the user typed: never print it.
+impl std::fmt::Debug for FindRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Start(_) => "Start",
+            Self::Next => "Next",
+            Self::Previous => "Previous",
+            Self::Stop => "Stop",
+        })
+    }
 }
 
 // URLs and titles are user data: never print them.
@@ -123,6 +158,11 @@ impl std::fmt::Debug for EngineEvent {
             Self::RequestsBlocked { tab, count } => {
                 write!(f, "RequestsBlocked({}, {count})", tab.0)
             }
+            Self::FindResult {
+                tab,
+                current,
+                total,
+            } => write!(f, "FindResult({}, {current}/{total})", tab.0),
         }
     }
 }
@@ -137,7 +177,8 @@ impl EngineEvent {
             | Self::UrlChanged { tab, .. }
             | Self::TitleChanged { tab, .. }
             | Self::HistoryChanged { tab, .. }
-            | Self::RequestsBlocked { tab, .. } => *tab,
+            | Self::RequestsBlocked { tab, .. }
+            | Self::FindResult { tab, .. } => *tab,
         }
     }
 }
@@ -176,6 +217,11 @@ impl EngineEvent {
 ///   clears the error page), not when it reverts its URL to the previous
 ///   page after a failed provisional load, and never for its own error
 ///   pages.
+/// - `find` searches the tab's current page, case-insensitive, and
+///   reports [`EngineEvent::FindResult`] after each `Start`, `Next` and
+///   `Previous`. `Next`, `Previous` and `Stop` with no search active
+///   return `Ok(())` and change nothing. A new page load ends the search.
+///   Adapters must not log the query.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
@@ -201,6 +247,8 @@ pub trait EnginePort: Send + Sync {
     fn clear_website_data(&self) -> Result<(), PortError>;
     /// Delete one site's website data ("Forget this site").
     fn clear_site_data(&self, site: &str) -> Result<(), PortError>;
+    /// Find text in the tab's page (ADR 0025).
+    fn find(&self, id: TabId, request: &FindRequest) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

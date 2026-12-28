@@ -258,6 +258,9 @@ impl pb_api::EnginePort for ClearFailsLate {
     fn clear_site_data(&self, site: &str) -> Result<(), pb_api::PortError> {
         self.inner.clear_site_data(site)
     }
+    fn find(&self, id: TabId, request: &pb_api::FindRequest) -> Result<(), pb_api::PortError> {
+        self.inner.find(id, request)
+    }
     fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
         let n = self
             .clears

@@ -87,6 +87,7 @@ pub fn engine(engine: &dyn EnginePort) {
         ("go_forward", engine.go_forward(id)),
         ("reload", engine.reload(id)),
         ("stop", engine.stop(id)),
+        ("find", engine.find(id, &crate::FindRequest::Next)),
     ] {
         assert_eq!(r, Err(PortError::UnknownTab(1)), "{name} on an unknown tab");
     }
@@ -103,11 +104,25 @@ pub fn engine(engine: &dyn EnginePort) {
     engine
         .stop(id)
         .expect("stop with nothing loading must be a no-op");
+    for request in [
+        crate::FindRequest::Next,
+        crate::FindRequest::Previous,
+        crate::FindRequest::Stop,
+    ] {
+        engine
+            .find(id, &request)
+            .expect("find steps with no search active must be no-ops");
+    }
     engine.load_url(id, "https://example.org/a").unwrap();
     engine.load_url(id, "https://example.org/b").unwrap();
     engine.go_back(id).unwrap();
     engine.go_forward(id).unwrap();
     engine.reload(id).unwrap();
+    engine
+        .find(id, &crate::FindRequest::Start("example".into()))
+        .expect("find must accept a search on an open tab");
+    engine.find(id, &crate::FindRequest::Next).unwrap();
+    engine.find(id, &crate::FindRequest::Stop).unwrap();
     engine.close_tab(id).unwrap();
 
     let settings = crate::EnginePrivacy {

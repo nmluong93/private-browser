@@ -95,3 +95,24 @@ fn the_fake_engine_records_and_can_fail_site_clears() {
     let failing = FakeEngine::with_failing_clears(EngineCapabilities::default());
     assert!(failing.clear_site_data("a.example").is_err());
 }
+
+#[test]
+fn the_fake_engine_records_find_steps_and_rejects_unknown_tabs() {
+    use pb_ports::fakes::EngineCall;
+    use pb_ports::{EnginePort, FindRequest, PortError, TabId};
+    let engine = FakeEngine::default();
+    assert!(matches!(
+        engine.find(TabId(1), &FindRequest::Next),
+        Err(PortError::UnknownTab(1))
+    ));
+    engine.open_tab(TabId(1), false).unwrap();
+    engine
+        .find(TabId(1), &FindRequest::Start("a".into()))
+        .unwrap();
+    engine.find(TabId(1), &FindRequest::Stop).unwrap();
+    assert!(engine.calls().ends_with(&[
+        EngineCall::Find(TabId(1), FindRequest::Start("a".into())),
+        EngineCall::Find(TabId(1), FindRequest::Stop),
+    ]));
+    assert!(!format!("{:?}", FindRequest::Start("secret".into())).contains("secret"));
+}

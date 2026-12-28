@@ -33,6 +33,29 @@ pub struct Tab {
     /// Why the last page load failed, until the next load starts. The UI
     /// shows an error page for it (see `pb_api::ErrorPage`).
     pub load_error: Option<LoadError>,
+    /// The page search in progress, if any (ADR 0025). Memory only.
+    pub find: Option<FindInPage>,
+}
+
+/// Longest find-in-page query kept, in characters.
+pub const MAX_FIND_QUERY_CHARS: usize = 256;
+
+/// A find-in-page search and what the engine reported for it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FindInPage {
+    /// What the user is looking for.
+    pub query: String,
+    /// The highlighted match, from 1; `0` when there is none (yet).
+    pub current: u32,
+    /// Matches on the page.
+    pub total: u32,
+}
+
+// The query is what the user typed: never print it.
+impl std::fmt::Debug for FindInPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FindInPage({}/{})", self.current, self.total)
+    }
 }
 
 impl Tab {
@@ -50,6 +73,7 @@ impl Tab {
             blocked_count: 0,
             discarded: false,
             load_error: None,
+            find: None,
         }
     }
 
@@ -61,6 +85,7 @@ impl Tab {
         self.can_go_back = false;
         self.can_go_forward = false;
         self.load_error = None;
+        self.find = None;
     }
 
     /// Reset per-page load state when a new load starts.
@@ -69,6 +94,8 @@ impl Tab {
         self.progress = 0;
         self.blocked_count = 0;
         self.load_error = None;
+        // A new page ends the search on the old one.
+        self.find = None;
     }
 }
 
@@ -83,6 +110,7 @@ impl std::fmt::Debug for Tab {
             .field("loading", &self.loading)
             .field("discarded", &self.discarded)
             .field("load_error", &self.load_error)
+            .field("find", &self.find)
             .finish_non_exhaustive()
     }
 }

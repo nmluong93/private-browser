@@ -12,7 +12,9 @@ use pb_api::{
     ShieldsTarget, TabId,
 };
 
-use crate::{AdapterError, EngineCapabilitiesInfo, EnginePrivacyInfo, RuleFormatKind};
+use crate::{
+    AdapterError, EngineCapabilitiesInfo, EnginePrivacyInfo, FindRequestInfo, RuleFormatKind,
+};
 
 /// The web engine (WKWebView, GeckoView, ...), implemented by the shell.
 /// Same contract as the core's `EnginePort`. Report what happens in the
@@ -50,6 +52,12 @@ pub trait EngineAdapter: Send + Sync {
     /// `StorageController.clearDataFromBaseDomain` with the base domain of
     /// `site`.
     fn clear_site_data(&self, site: String) -> Result<(), AdapterError>;
+    /// A find-in-page step (ADR 0025). Report the matches with
+    /// `EngineEventInfo::FindResult`. WebKit: `WKWebView.find(_:configuration:)`
+    /// (or the find interaction); GeckoView: `SessionFinder.find`/`clear`.
+    /// Next, previous and stop are no-ops when no search is active. Do not
+    /// log the query.
+    fn find(&self, id: u64, request: FindRequestInfo) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -109,6 +117,9 @@ impl EnginePort for EngineBridge {
 
     fn clear_site_data(&self, site: &str) -> Result<(), PortError> {
         Ok(self.0.clear_site_data(site.to_owned())?)
+    }
+    fn find(&self, id: TabId, request: &pb_api::FindRequest) -> Result<(), PortError> {
+        Ok(self.0.find(id.0, request.into())?)
     }
 }
 
@@ -194,6 +205,9 @@ mod tests {
         }
         fn clear_site_data(&self, site: String) -> Result<(), AdapterError> {
             self.0.clear_site_data(&site).map_err(err)
+        }
+        fn find(&self, id: u64, request: FindRequestInfo) -> Result<(), AdapterError> {
+            self.0.find(TabId(id), &request.into()).map_err(err)
         }
     }
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pb_ports::TabId;
+use pb_ports::{FindRequest, TabId};
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
 use closed::ClosedTab;
@@ -70,6 +70,10 @@ impl BrowserState {
             Command::CloseOtherTabs(id) => self.close_others(id),
             Command::CloseTabsToRight(id) => self.close_to_right(id),
             Command::CloseTabs(ids) => self.close_tabs(&ids),
+            Command::FindInPage { tab, query } => self.find_in_page(tab, &query),
+            Command::FindNext(tab) => self.find_step(tab, FindRequest::Next),
+            Command::FindPrevious(tab) => self.find_step(tab, FindRequest::Previous),
+            Command::StopFinding(tab) => self.find_step(tab, FindRequest::Stop),
             Command::CloseAllPrivateTabs => self.close_all_private(),
             Command::DiscardTab(id) => self.discard(id),
             Command::DiscardBackgroundTabs => Ok(self.discard_background()),
@@ -348,6 +352,7 @@ impl BrowserState {
 
 mod arrange;
 mod closed;
+mod find;
 mod search;
 #[cfg(test)]
 mod tests;
