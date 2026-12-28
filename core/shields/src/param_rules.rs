@@ -8,6 +8,8 @@
 //! blocking strategy can use them: WebKit content rules cannot rewrite a
 //! URL, so the core cleans page addresses itself before they load.
 
+use std::collections::HashSet;
+
 use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
@@ -164,22 +166,21 @@ fn query(url: &str) -> &str {
 
 /// Keys whose `key=value` pairs (non-empty value) are in `before` and not
 /// in `after`: what a removal took out, the way `adblock-rust` removes.
-fn removed_keys<'a>(before: &'a str, after: &str) -> Vec<&'a str> {
-    let after = query(after);
-    let mut keys: Vec<&str> = query(before)
+/// Linear in the query: one set of `after`'s pairs, one pass over
+/// `before`.
+fn removed_keys<'a>(before: &'a str, after: &str) -> HashSet<&'a str> {
+    let kept: HashSet<&str> = query(after).split('&').collect();
+    query(before)
         .split('&')
+        .filter(|p| !kept.contains(p))
         .filter_map(|p| p.split_once('='))
         .filter(|(_, v)| !v.is_empty())
-        .filter(|(k, v)| !after.split('&').any(|p| p.split_once('=') == Some((k, v))))
         .map(|(k, _)| k)
-        .collect();
-    keys.sort_unstable();
-    keys.dedup();
-    keys
+        .collect()
 }
 
 /// `url` without the `key=value` pairs (non-empty value) for `keys`.
-fn without_keys(url: &str, query_at: usize, keys: &[&str]) -> String {
+fn without_keys(url: &str, query_at: usize, keys: &HashSet<&str>) -> String {
     let rest = &url[query_at + 1..];
     let (q, fragment) = match rest.find('#') {
         Some(h) => (&rest[..h], &rest[h..]),
@@ -188,7 +189,7 @@ fn without_keys(url: &str, query_at: usize, keys: &[&str]) -> String {
     let kept: Vec<&str> = q
         .split('&')
         .filter(|p| match p.split_once('=') {
-            Some((k, v)) => v.is_empty() || !keys.contains(&k),
+            Some((k, v)) => v.is_empty() || !keys.contains(k),
             None => true,
         })
         .collect();

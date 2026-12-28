@@ -37,8 +37,9 @@ pub struct Core {
     pub(crate) page_scripts: Option<PageScripts>,
     /// `$removeparam` rules from the installed bundle (ADR 0017).
     pub(crate) param_rules: Option<ParamRules>,
-    /// Addresses `clean_link` cleaned recently, per tab, so a site that
-    /// redirects back is let through instead of looping. Memory only.
+    /// The clean address `clean_link` sent each tab to, until that load
+    /// ends, so a site that redirects back is let through instead of
+    /// looping. Memory only.
     pub(crate) cleaned_links: VecDeque<(TabId, String)>,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
@@ -127,6 +128,17 @@ impl Core {
     /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
         let (cmd, upgraded) = self.sanitize(cmd)?;
+        if !self.cleaned_links.is_empty() {
+            // Any other navigation in the tab ends the pending clean
+            // address; the shell's own `Navigate` to it does not.
+            match &cmd {
+                Command::Navigate { tab, url } => self.end_link_cleaning(*tab, Some(url)),
+                Command::GoBack(tab) | Command::GoForward(tab) | Command::Reload(tab) => {
+                    self.end_link_cleaning(*tab, None);
+                }
+                _ => {}
+            }
+        }
         // Which tab's load to track: the new tab's id is known once the
         // command is applied.
         let loads = match &cmd {
@@ -290,6 +302,14 @@ impl Core {
             _ => None,
         };
         let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
+        if !self.cleaned_links.is_empty()
+            && matches!(
+                event,
+                EngineEvent::LoadFinished(_) | EngineEvent::LoadFailed { .. }
+            )
+        {
+            self.end_link_cleaning(tab, None);
+        }
         let changed = self.state.apply_event(event, validate_page_url);
         if changed && url_changed {
             self.permissions.prune(&self.state);

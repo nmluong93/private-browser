@@ -51,10 +51,13 @@ all, so even the built-in list did not apply to them.
   cancels and dispatches `Navigate` with the clean address in the same
   tab. It returns `None` unless a parameter was actually removed, so a
   differently spelled but equal address never causes a reload. A site
-  that redirects back to the address with its parameters is let through
-  the second time: the core remembers the last 16 addresses it cleaned
-  (per tab, in memory, dropped when the tab closes and on Burn), so
-  cleaning never loops.
+  that answers the clean address by redirecting back to one with the
+  parameters (even a fresh value each time) is let through: until that
+  load finishes or fails, or the tab navigates elsewhere, the core
+  remembers the clean address it sent the tab to (one per tab, at most
+  16 tabs, in memory, dropped on close and Burn) and does not clean
+  towards it again. So cleaning never loops, and a later tap on the same
+  link is cleaned again. Links over `MAX_URL_BYTES` are left alone.
 - Only `http(s)` addresses up to `MAX_URL_BYTES` are cleaned. A longer
   one is left whole rather than cut. Rules only remove parameters; they
   cannot add, change or redirect, and only a signed bundle can supply

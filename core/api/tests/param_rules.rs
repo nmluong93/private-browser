@@ -156,22 +156,91 @@ fn without_a_bundle_only_built_in_cleaning_applies() {
     );
 }
 
+/// What a shell does with `clean_link`'s answer: cancel, then load the
+/// clean address in the same tab.
+fn follow(b: &mut Browser, tab: TabId, url: &str) -> Option<String> {
+    let clean = b.core.clean_link(tab, url, "")?;
+    b.core
+        .dispatch(Command::Navigate {
+            tab,
+            url: clean.clone(),
+        })
+        .unwrap();
+    Some(clean)
+}
+
 #[test]
 fn a_site_that_redirects_back_is_let_through_instead_of_looping() {
     let mut b = with_rules(EngineKind::PerRequest);
     let t = open(&mut b, "https://news.example/");
     let dirty = "https://shop.example/x?ref_src=tw";
     assert_eq!(
+        follow(&mut b, t, dirty).as_deref(),
+        Some("https://shop.example/x")
+    );
+    // The server answers the clean address with a redirect back to the
+    // parameter: it goes through.
+    assert_eq!(b.core.clean_link(t, dirty, ""), None);
+    // Other tabs are not affected.
+    let other = open(&mut b, "https://news.example/");
+    assert!(b.core.clean_link(other, dirty, "").is_some());
+}
+
+#[test]
+fn a_redirect_back_with_a_fresh_value_each_time_stops_too() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://news.example/");
+    assert!(follow(&mut b, t, "https://shop.example/x?ref_src=n1").is_some());
+    assert_eq!(
+        b.core
+            .clean_link(t, "https://shop.example/x?ref_src=n2", ""),
+        None
+    );
+}
+
+#[test]
+fn the_same_link_tapped_again_later_is_cleaned_again() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://news.example/");
+    let dirty = "https://shop.example/x?ref_src=tw";
+    assert!(follow(&mut b, t, dirty).is_some());
+    // The clean page loads; later the user taps the same link again.
+    b.core
+        .handle_engine_event(pb_api::EngineEvent::LoadFinished(t));
+    assert_eq!(
         b.core.clean_link(t, dirty, "").as_deref(),
         Some("https://shop.example/x")
     );
-    // The server sends the browser back to the address with the
-    // parameter: the second time it goes through.
-    assert_eq!(b.core.clean_link(t, dirty, ""), None);
-    // Other tabs are not affected, and later links are cleaned again.
-    let other = open(&mut b, "https://news.example/");
-    assert!(b.core.clean_link(other, dirty, "").is_some());
+    // A failed load ends it too, as does another navigation.
+    b.core
+        .dispatch(Command::Navigate {
+            tab: t,
+            url: "https://shop.example/x".into(),
+        })
+        .unwrap();
+    b.core.handle_engine_event(pb_api::EngineEvent::LoadFailed {
+        tab: t,
+        error: pb_api::LoadError::Offline,
+    });
     assert!(b.core.clean_link(t, dirty, "").is_some());
+    b.core
+        .dispatch(Command::Navigate {
+            tab: t,
+            url: "https://elsewhere.example/".into(),
+        })
+        .unwrap();
+    assert!(b.core.clean_link(t, dirty, "").is_some());
+}
+
+#[test]
+fn very_long_links_are_left_alone() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://news.example/");
+    let long = format!(
+        "https://shop.example/x?ref_src=tw&p={}",
+        "x".repeat(64 * 1024)
+    );
+    assert_eq!(b.core.clean_link(t, &long, ""), None);
 }
 
 #[test]

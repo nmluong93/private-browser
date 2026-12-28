@@ -3,10 +3,11 @@
 
 use pb_ports::TabId;
 use pb_privacy::clean_url;
+use pb_shields::MAX_URL_BYTES;
 
 use crate::Core;
 
-/// Most recently cleaned addresses remembered, over all tabs.
+/// Most tabs with a clean address pending (the oldest is forgotten).
 pub(crate) const MAX_CLEANED_LINKS: usize = 16;
 
 impl Core {
@@ -40,23 +41,17 @@ impl Core {
     /// cancels the navigation and dispatches [`Command::Navigate`] for the
     /// clean address in the same tab.
     ///
-    /// A site that redirects back to the address with its parameters is
-    /// let through the second time, so cleaning never loops: the core
-    /// remembers the last few addresses it cleaned per tab, in memory
-    /// only. Fast (microseconds), no I/O.
+    /// A site that answers the clean address by redirecting back to an
+    /// address with the parameters (even a fresh value each time) is let
+    /// through, so cleaning never loops: until that load finishes, the
+    /// core remembers the clean address it sent the tab to, and does not
+    /// clean towards it again. Memory only, one address per tab. Fast
+    /// (microseconds), no I/O. Addresses over [`MAX_URL_BYTES`] are left
+    /// alone.
     ///
     /// [`Command::Navigate`]: pb_state::Command::Navigate
     pub fn clean_link(&mut self, tab: TabId, url: &str, source_url: &str) -> Option<String> {
-        if !self.policy.strip_tracking_params || !is_web(url) {
-            return None;
-        }
-        if let Some(i) = self
-            .cleaned_links
-            .iter()
-            .position(|(t, u)| *t == tab && u == url)
-        {
-            // It came back: the site wants it. Let it through once.
-            self.cleaned_links.remove(i);
+        if !self.policy.strip_tracking_params || url.len() > MAX_URL_BYTES || !is_web(url) {
             return None;
         }
         let built_in = clean_url(url).ok()?;
@@ -71,11 +66,29 @@ impl Core {
         if clean == url {
             return None;
         }
+        if let Some(i) = self.cleaned_links.iter().position(|(t, _)| *t == tab) {
+            let (_, pending) = self.cleaned_links.remove(i)?;
+            if pending == clean {
+                // The site sent the tab back with the parameters: let it.
+                return None;
+            }
+        }
         if self.cleaned_links.len() >= MAX_CLEANED_LINKS {
             self.cleaned_links.pop_front();
         }
-        self.cleaned_links.push_back((tab, url.to_owned()));
+        self.cleaned_links.push_back((tab, clean.clone()));
         Some(clean)
+    }
+
+    /// The tab finished (or failed) a load, or the user started another
+    /// navigation in it: a later link to the same address is cleaned
+    /// again.
+    pub(crate) fn end_link_cleaning(&mut self, tab: TabId, unless_to: Option<&str>) {
+        if let Some(i) = self.cleaned_links.iter().position(|(t, _)| *t == tab)
+            && unless_to != Some(self.cleaned_links[i].1.as_str())
+        {
+            self.cleaned_links.remove(i);
+        }
     }
 }
 
