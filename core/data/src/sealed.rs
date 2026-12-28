@@ -60,7 +60,10 @@ impl FileSealer {
     /// A sealer using the store's master key from `secrets` (created on
     /// first use, as [`DataStore::open`](crate::DataStore::open) does).
     /// After [`DataStore::erase`](crate::DataStore::erase) removes the key,
-    /// files sealed before can never be opened again.
+    /// files sealed before can never be opened again. A sealer opened
+    /// before the erase still holds the old key: drop it and open a new one
+    /// (which creates a new key), then seal the settings again, or the next
+    /// launch cannot read them.
     pub fn open(secrets: &dyn SecureStore, platform: Arc<dyn PlatformPort>) -> Result<Self, Error> {
         let master = load_or_create_master(secrets, platform.as_ref())?;
         let key = derive_key(&master, b"pb-data/files/v1")?;

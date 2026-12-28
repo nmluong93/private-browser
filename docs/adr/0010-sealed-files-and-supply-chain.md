@@ -27,12 +27,18 @@ opens a crafted database and WAL file pair.
 - The key is derived from the `pb-data` master key (ADR 0006) with its own
   label (`pb-data/files/v1`), so it is never the history key.
 - The header is authenticated, so a session cannot be read as settings.
-  A changed, truncated, swapped or foreign file is refused; the shell treats
-  it as missing, which falls back to the most private defaults.
+  A changed, truncated, swapped or foreign file is refused, and the shell
+  treats it as missing. Missing settings fall back to the defaults, which
+  are the most private except `clear_on_exit` (off, ADR 0008), so the shell
+  tells the user their settings were reset instead of failing silently.
 - Opening the sealer reads the key from the secure store but does not open
   the database, so settings can be read at launch cheaply.
 - Erasing the store deletes the master key, so sealed files written before
-  can never be read again.
+  can never be read again. A sealer opened before the erase keeps the old
+  key, so shells drop it, open a new one and re-seal the settings.
+- Creating the master key is serialized in-process, so the store and the
+  sealer opening together on first launch cannot each create a different
+  key.
 - Plaintext is limited to 8 MiB.
 - `FileSealer::is_sealed` lets a shell recognize a plain file from before
   this change and rewrite it sealed once. No release has shipped plain
@@ -66,6 +72,7 @@ opens a crafted database and WAL file pair.
 - Visit times and counts in the history table stay in clear, because
   ordering by time happens in SQL. They are listed as an open item in the
   threat model.
-- CI runs `cargo deny check` (added in a separate workflow PR). A new
+- CI will run `cargo deny check`; the job lands in a separate workflow PR
+  so this one keeps its automated review. A new
   advisory can fail an unrelated PR; the fix is to update or to document
   an ignore.

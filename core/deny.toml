@@ -13,7 +13,7 @@ ignore = [
     # AVX-512 backend bug. We build on stable without
     # `curve25519_dalek_backend="unstable_avx512"`, so 4.1.4 uses the
     # serial/AVX2 backends, which are not affected. Drop when ed25519-dalek
-    # moves to curve25519-dalek 5.0.1+.
+    # moves to curve25519-dalek 5.1.0+.
     { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not compiled in (stable toolchain, no cfg)" },
     # basic-toml is unmaintained. It is only used by UniFFI's binding
     # generator at build time (askama templates), never shipped in the app.
