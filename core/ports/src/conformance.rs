@@ -6,7 +6,9 @@
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
-use crate::{EnginePort, PortError, RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId};
+use crate::{
+    EnginePort, PlatformPort, PortError, RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
+};
 
 /// Check the [`SecureStore`] contract. `store` must start empty.
 pub fn secure_store(store: &dyn SecureStore) {
@@ -24,6 +26,27 @@ pub fn secure_store(store: &dyn SecureStore) {
     store
         .delete("k")
         .expect("deleting a missing key must succeed");
+}
+
+/// Check the [`PlatformPort`] contract.
+pub fn platform(platform: &dyn PlatformPort) {
+    let mut a = [0u8; 32];
+    let mut b = [0u8; 32];
+    platform
+        .fill_random(&mut a)
+        .expect("fill_random must succeed");
+    platform
+        .fill_random(&mut b)
+        .expect("fill_random must succeed");
+    assert_ne!(a, [0u8; 32], "random bytes must not be all zero");
+    assert_ne!(a, b, "two random draws must differ");
+    let mut odd = [0u8; 13];
+    platform
+        .fill_random(&mut odd)
+        .expect("fill_random must fill buffers of any length");
+    let t1 = platform.now_unix_ms();
+    let t2 = platform.now_unix_ms();
+    assert!(t2 >= t1, "time must not go backwards");
 }
 
 /// Check the [`EnginePort`] contract. `engine` must have no open tabs.
@@ -85,6 +108,9 @@ pub fn engine(engine: &dyn EnginePort) {
     engine
         .apply_privacy(settings)
         .expect("apply_privacy must accept the most private settings");
+    engine
+        .clear_website_data()
+        .expect("clear_website_data must succeed, even with nothing to clear");
 
     let private = engine.open_tab(TabId(2), true);
     if caps.private_sessions {

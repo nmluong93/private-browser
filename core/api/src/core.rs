@@ -1,4 +1,7 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
+
+use pb_data::HistoryUpdate;
 
 use pb_ports::{EngineEvent, EnginePort, EnginePrivacy, RulePayload, ShieldsTarget, TabId};
 use pb_privacy::{
@@ -23,7 +26,14 @@ pub struct Core {
     pub(crate) base_rules: Option<RulePayload>,
     pub(crate) exceptions: SiteExceptions,
     pub(crate) state: BrowserState,
+    /// Visits from non-private tabs waiting for the shell to store them
+    /// (see [`Core::take_history_updates`]). Bounded: the oldest are
+    /// dropped if the shell falls behind.
+    pub(crate) history: VecDeque<HistoryUpdate>,
 }
+
+/// Most history updates kept until the shell takes them.
+pub const MAX_PENDING_HISTORY: usize = 256;
 
 impl Core {
     /// Create a core for an engine and its shields target, and give the
@@ -48,6 +58,7 @@ impl Core {
             base_rules: None,
             exceptions: SiteExceptions::new(),
             state: BrowserState::default(),
+            history: VecDeque::new(),
         })
     }
 
@@ -85,10 +96,12 @@ impl Core {
     /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
         let cmd = self.sanitize(cmd)?;
-        let bulk_close = matches!(
-            cmd,
-            Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
-        );
+        let burn = matches!(cmd, Command::Burn);
+        let bulk_close = burn
+            || matches!(
+                cmd,
+                Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
+            );
         let mut next = self.state.clone();
         let effects = next.apply(cmd)?;
         if bulk_close {
@@ -105,7 +118,30 @@ impl Core {
             self.run_all(effects)?;
         }
         self.state = next;
+        if burn {
+            self.history = VecDeque::new();
+        }
         Ok(self.snapshot())
+    }
+
+    /// Erase everything ("Burn"): delete the engine's website data, close
+    /// every tab and drop pending history. Website data is deleted first;
+    /// if that fails nothing changes and the error is returned, so the user
+    /// is never told data is gone when it is not.
+    ///
+    /// The shell then clears the history store
+    /// ([`pb_data::DataStore::clear_history`]) and deletes the saved
+    /// session. Bookmarks and settings are kept.
+    pub fn burn(&mut self) -> Result<BrowserState, Error> {
+        self.dispatch(Command::Burn)
+    }
+
+    /// Visits and late titles from non-private tabs since the last call,
+    /// oldest first, for the shell to pass to
+    /// [`pb_data::DataStore::record`] on a background thread. Private tabs
+    /// never produce any.
+    pub fn take_history_updates(&mut self) -> Vec<HistoryUpdate> {
+        self.history.drain(..).collect()
     }
 
     /// Handle what the user typed in the address bar: load it in `tab`, or
@@ -141,8 +177,42 @@ impl Core {
     /// Event data is untrusted: URLs are checked with
     /// [`validate_page_url`] and titles are sanitized. Events for tabs that
     /// are gone are ignored.
+    ///
+    /// A finished load in a non-private tab queues a history visit; a
+    /// title that arrives after the load queues a title update.
     pub fn handle_engine_event(&mut self, event: EngineEvent) -> bool {
-        self.state.apply_event(event, validate_page_url)
+        let tab = event.tab();
+        let kind = match &event {
+            EngineEvent::LoadFinished(_) => Some(true),
+            EngineEvent::TitleChanged { .. } => Some(false),
+            _ => None,
+        };
+        let changed = self.state.apply_event(event, validate_page_url);
+        if let (true, Some(new_visit)) = (changed, kind) {
+            self.queue_history(tab, new_visit);
+        }
+        changed
+    }
+
+    fn queue_history(&mut self, tab: TabId, new_visit: bool) {
+        let Some(t) = self.state.tab(tab) else {
+            return;
+        };
+        // A title while loading belongs to the visit queued at the end.
+        if t.private || (!new_visit && t.loading) {
+            return;
+        }
+        let Some(url) = &t.url else {
+            return;
+        };
+        if self.history.len() == MAX_PENDING_HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(HistoryUpdate {
+            url: url.clone(),
+            title: t.title.clone(),
+            new_visit,
+        });
     }
 
     /// Free memory: drop the engine view of every background tab that is
@@ -200,6 +270,7 @@ impl Core {
     fn run(&self, effect: Effect) -> Result<(), Error> {
         let engine = &self.engine;
         match effect {
+            Effect::ClearWebsiteData => engine.clear_website_data()?,
             Effect::OpenTab { id, private } => engine.open_tab(id, private)?,
             Effect::CloseTab(id) => engine.close_tab(id)?,
             Effect::LoadUrl(id, url) => engine.load_url(id, &url)?,

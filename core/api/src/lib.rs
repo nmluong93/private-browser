@@ -13,11 +13,15 @@ mod session;
 mod settings;
 mod shields;
 
-pub use crate::core::Core;
+pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
+pub use pb_data::Error as StoreError;
+pub use pb_data::{
+    Bookmark, DataStore, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY, Suggestion,
+};
 pub use pb_ports::{
-    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PortError, RuleFormat, RulePayload,
-    ShieldsTarget, TabId,
+    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PlatformPort, PortError,
+    RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{AddressInput, PrivacyPolicy, SearchEngine};

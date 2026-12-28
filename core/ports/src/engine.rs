@@ -118,6 +118,9 @@ impl EngineEvent {
 ///   loading, return `Ok(())` and change nothing.
 /// - `apply_privacy` applies to all tabs, open and future, and replaces the
 ///   previous settings.
+/// - `clear_website_data` deletes cookies, caches and site storage of the
+///   persistent data store, for all sites; open tabs stay open. It returns
+///   `Ok(())` when there is nothing to delete.
 /// - URLs passed in have already been cleaned by the core; adapters must not log them.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
@@ -140,6 +143,8 @@ pub trait EnginePort: Send + Sync {
     fn stop(&self, id: TabId) -> Result<(), PortError>;
     /// Enforce these privacy settings in the engine.
     fn apply_privacy(&self, settings: EnginePrivacy) -> Result<(), PortError>;
+    /// Delete all website data of the persistent store ("Burn").
+    fn clear_website_data(&self) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

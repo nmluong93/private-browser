@@ -10,7 +10,8 @@ use pb_api::{self as api, BlockingStrategy, Core, FilterList, RequestInfo, TabId
 use crate::adapters::{EngineBridge, ShieldsBridge};
 use crate::{
     AddressKind, BlockingKind, BrowserCommand, BrowserError, BrowserSnapshot, EngineAdapter,
-    EngineEventInfo, PolicyInfo, ResourceKind, ShieldsAdapter, ShieldsStatusInfo,
+    EngineEventInfo, HistoryUpdateInfo, PolicyInfo, ResourceKind, ShieldsAdapter,
+    ShieldsStatusInfo,
 };
 
 /// Engine events kept while the core is busy, at most. Older ones are
@@ -53,6 +54,17 @@ impl BrowserCore {
             core: Mutex::new(core),
             inbox: Mutex::new(VecDeque::new()),
         }))
+    }
+
+    /// Visits from normal tabs since the last call, for
+    /// `BrowserData::record` on a background thread. Call after load
+    /// events; private tabs never produce any.
+    pub fn take_history_updates(&self) -> Vec<HistoryUpdateInfo> {
+        self.lock()
+            .take_history_updates()
+            .into_iter()
+            .map(Into::into)
+            .collect()
     }
 
     /// The state to render.

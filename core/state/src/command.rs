@@ -50,6 +50,11 @@ pub enum Command {
     /// pressure). Private tabs keep their view: reloading them would lose
     /// their session.
     DiscardBackgroundTabs,
+    /// Erase everything ("Burn"): delete the engine's website data
+    /// (cookies, caches, site storage), close every tab and forget the
+    /// closed-tab list. Nothing can be reopened afterwards. The shell also
+    /// clears history and the saved session (see `pb-api`).
+    Burn,
     /// Append tabs from a saved session as placeholders and focus one of
     /// them; only the focused tab is loaded.
     RestoreTabs {
@@ -63,6 +68,9 @@ pub enum Command {
 /// Work the engine must do after a command is applied, in order.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Effect {
+    /// Delete the engine's persistent website data. Comes before any other
+    /// effect of the same command.
+    ClearWebsiteData,
     /// Create the tab in the engine.
     OpenTab {
         /// Tab id.
@@ -108,6 +116,7 @@ impl std::fmt::Debug for Command {
             Self::CloseAllPrivateTabs => f.write_str("CloseAllPrivateTabs"),
             Self::DiscardTab(t) => write!(f, "DiscardTab({})", t.0),
             Self::DiscardBackgroundTabs => f.write_str("DiscardBackgroundTabs"),
+            Self::Burn => f.write_str("Burn"),
             Self::RestoreTabs { tabs, active } => {
                 write!(f, "RestoreTabs({} tabs, active: {active:?})", tabs.len())
             }
@@ -118,6 +127,7 @@ impl std::fmt::Debug for Command {
 impl std::fmt::Debug for Effect {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ClearWebsiteData => f.write_str("ClearWebsiteData"),
             Self::OpenTab { id, private } => write!(f, "OpenTab({}, private: {private})", id.0),
             Self::CloseTab(t) => write!(f, "CloseTab({})", t.0),
             Self::LoadUrl(t, _) => write!(f, "LoadUrl({})", t.0),

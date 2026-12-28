@@ -4,7 +4,7 @@
 #![cfg(feature = "fakes")]
 
 use pb_ports::fakes::{
-    FakeEngine, InMemorySecureStore, RecordingShieldsTarget, SimulatedWebKitTarget,
+    FakeEngine, FakePlatform, InMemorySecureStore, RecordingShieldsTarget, SimulatedWebKitTarget,
 };
 use pb_ports::{EngineCapabilities, RuleFormat, conformance};
 
@@ -37,4 +37,9 @@ fn recording_shields_target_conforms() {
 #[test]
 fn simulated_webkit_target_conforms() {
     conformance::shields_target(&SimulatedWebKitTarget::default());
+}
+
+#[test]
+fn fake_platform_conforms() {
+    conformance::platform(&FakePlatform::new(1_000));
 }

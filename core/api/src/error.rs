@@ -32,6 +32,9 @@ pub enum Error {
     /// Saved settings or session data could not be read.
     #[error(transparent)]
     Data(#[from] DataError),
+    /// The encrypted history and bookmarks store failed.
+    #[error(transparent)]
+    Store(#[from] pb_data::Error),
     /// The tab shows no web page, so it has no site to configure.
     #[error("tab is not showing a web page")]
     NotAWebPage,
