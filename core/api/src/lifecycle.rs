@@ -36,8 +36,9 @@ pub struct LaunchPlan {
     /// remain and that Burn retries it.
     pub website_data_cleared: bool,
     /// Call `DataStore::expire_history` with this age, on the store's
-    /// background queue, after `warm_up`. `None` when history is kept
-    /// until the limit or cleared anyway.
+    /// background queue, after `warm_up`, then `DataStore::compact` if it
+    /// has not run in the past day. `None` when history is kept until the
+    /// limit or cleared anyway.
     pub expire_history_older_than_ms: Option<u64>,
 }
 

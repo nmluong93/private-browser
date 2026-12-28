@@ -314,7 +314,8 @@ fn a_moved_visit_count_is_skipped_not_shown() {
     }
     let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     assert_eq!(s.history(10, 0).unwrap().len(), 1);
-    // Recording again repairs nothing silently but keeps working.
+    // Recording keeps working, and the damaged pages stay hidden until
+    // they are visited again (which seals a fresh count).
     s.record(&[visit("https://c.test/", None)]).unwrap();
     assert_eq!(s.history(10, 0).unwrap()[0].url, "https://c.test/");
 }

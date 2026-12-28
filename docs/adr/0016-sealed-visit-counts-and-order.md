@@ -22,7 +22,7 @@ page, opened 300 times, right before that one") without the key.
 ## Decision
 
 - **Schema 3.** The history table has no row id (`WITHOUT ROWID`, keyed
-  by the keyed URL hash), so rows are stored in hash order. Visit count
+  by the keyed URL hash), so no stored value carries first-visit order. Visit count
   and visit order move into one sealed `meta` column: 12 bytes (count,
   place) under XChaCha20-Poly1305, with the column tag and the row's key
   as associated data, so a value cannot be moved to another row. Every
@@ -41,6 +41,16 @@ page, opened 300 times, right before that one") without the key.
   pages too. An interrupted cleanup runs again on the next open.
 - Rows whose `meta` does not open (tampered with or damaged) are not
   shown, sort oldest, and are evicted first.
+- **Physical layout (residual).** SQLite places a new or grown row's cell
+  inside its page in write order, and the write-ahead log keeps frames
+  in commit order until a checkpoint. So a copy of the file can still
+  hint at which rows were written recently, and in which order, even
+  though no value says so. `DataStore::compact` (VACUUM, then a log
+  truncate) rewrites the file in key order and removes that trace;
+  shells run it on the store's background queue at most once a day
+  (after the launch expiry), so the window is at most a day of browsing.
+  The upgrade compacts too. Hiding placement fully would need a
+  different storage engine, which is out of scope.
 
 ## Alternatives considered
 
@@ -58,7 +68,12 @@ page, opened 300 times, right before that one") without the key.
   index for every write. A new page with full history takes 27 µs.
 - Listing the first 50 pages takes 280 µs instead of 143 µs (each row is
   read by key, and one more value is opened). This is the history screen,
-  on a background thread, far below the 100 ms feedback limit.
+  on a background thread, far below the 100 ms feedback limit. Before
+  `warm_up` (which shells already call after launch for suggestions),
+  each `history()` call reads the whole order: about 26 ms with full
+  history. `warm_up` itself reads the order once, about the same.
+- `compact` rewrites the whole file (tens of MB at most), so it runs at
+  most once a day, in the background.
 - About 2 MB more memory when history is full and the store is warm.
 - Bookmarks keep their clear creation hour and row id: bookmarks are an
   explicit list the user made, and their order is shown to them anyway.

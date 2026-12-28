@@ -11,10 +11,11 @@ pub(crate) const VISIT_TIME_PRECISION_MS: u64 = 60 * 60 * 1000;
 
 const SCHEMA_VERSION: i64 = 3;
 
-/// The current history table. No row id: rows are kept in `url_key`
-/// (keyed hash) order, so the file does not show which page was first
-/// visited first. Visit count and visit order are sealed in `meta`
-/// (threat model T8, ADR 0016).
+/// The current history table. No row id: rows are indexed by `url_key`
+/// (keyed hash), so no stored value shows which page was first visited
+/// first. Visit count and visit order are sealed in `meta` (threat model
+/// T8, ADR 0016). Cell placement within pages still follows write order
+/// until `DataStore::compact` rewrites the file.
 const HISTORY_V3: &str = "
     CREATE TABLE history (
         url_key BLOB PRIMARY KEY,
@@ -121,7 +122,7 @@ fn to_v3(conn: &Connection, seal: SealMeta<'_>) -> Result<(), Error> {
             let key: Vec<u8> = r.get(0)?;
             let url: Vec<u8> = r.get(1)?;
             let title: Option<Vec<u8>> = r.get(2)?;
-            let visits = u32::try_from(r.get::<_, i64>(3)?).unwrap_or(1);
+            let visits = u32::try_from(r.get::<_, i64>(3)?.max(0)).unwrap_or(u32::MAX);
             let last: i64 = r.get(4)?;
             let seq = u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0);
             let meta = seal(&key, visits, seq)?;
@@ -175,6 +176,59 @@ mod tests {
         assert_eq!(
             coarse(3 * VISIT_TIME_PRECISION_MS + 59_000),
             3 * VISIT_TIME_PRECISION_MS
+        );
+    }
+
+    #[test]
+    fn a_failed_seal_leaves_a_version_2_file_as_it_was() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE history (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+                 url BLOB NOT NULL, title BLOB, visits INTEGER NOT NULL,
+                 last_visit INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0);
+             CREATE INDEX history_by_time ON history(last_visit);
+             CREATE INDEX history_by_seq ON history(seq);
+             CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+                 url BLOB NOT NULL, title BLOB, created INTEGER NOT NULL);
+             INSERT INTO history (url_key, url, visits, last_visit, seq) VALUES
+                 (x'01', x'00', 3, 0, 1), (x'02', x'00', 5, 0, 2), (x'03', x'00', 9, 0, 3);
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+        let calls = std::cell::Cell::new(0);
+        let failing = |_: &[u8], _: u32, _: u64| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                Err(Error::Corrupt)
+            } else {
+                Ok(vec![0])
+            }
+        };
+        assert!(migrate(&conn, &failing).is_err());
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        let visits: Vec<i64> = conn
+            .prepare("SELECT visits FROM history ORDER BY seq")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(visits, [3, 5, 9], "the old table is intact");
+        let seal = |_: &[u8], visits: u32, _: u64| Ok(visits.to_be_bytes().to_vec());
+        assert_eq!(migrate(&conn, &seal).unwrap(), Migration::Upgraded);
+        let sealed: Vec<Vec<u8>> = conn
+            .prepare("SELECT meta FROM history ORDER BY url_key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            sealed,
+            [vec![0, 0, 0, 3], vec![0, 0, 0, 5], vec![0, 0, 0, 9]]
         );
     }
 

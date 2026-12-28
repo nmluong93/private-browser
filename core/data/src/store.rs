@@ -24,8 +24,10 @@ pub const MAX_TITLE_BYTES: usize = 1024;
 /// Encrypted history and bookmarks in one SQLite file.
 ///
 /// URLs, titles, visit counts and visit order are encrypted per field
-/// (ADR 0006, ADR 0016); the file holds only ciphertext, keyed URL hashes
-/// and times rounded to the hour. Every method does disk I/O: shells call the store from a
+/// (ADR 0006, ADR 0016); the values in the file are only ciphertext,
+/// keyed URL hashes and times rounded to the hour. Where SQLite places
+/// new rows, and its write-ahead log, still follow write order until
+/// [`compact`](Self::compact) rewrites the file. Every method does disk I/O: shells call the store from a
 /// background thread, never the UI thread.
 /// Private tabs never reach it: the core only reports normal tabs.
 pub struct DataStore {
@@ -276,6 +278,17 @@ impl DataStore {
         if self.order.is_some() {
             self.order = Some(VisitOrder::default());
         }
+        self.scrub_wal()
+    }
+
+    /// Rewrite the file in key order and truncate its log, so where rows
+    /// sit in the file and which log frames changed say nothing about
+    /// when pages were visited (ADR 0016). New rows are placed in write
+    /// order until the next compaction. Rewrites the whole file: shells
+    /// call it on the store's background queue at most once a day, e.g.
+    /// after `expire_history` at launch, never on the UI thread.
+    pub fn compact(&mut self) -> Result<(), Error> {
+        self.conn.execute_batch("VACUUM")?;
         self.scrub_wal()
     }
 

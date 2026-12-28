@@ -2,9 +2,11 @@
 //! ADR 0016).
 //!
 //! A history row's `meta` column holds its visit count and its place in
-//! the visit order, encrypted and bound to the row's `url_key`. The file
-//! shows neither how often a page was opened nor which page came after
-//! which; it keeps only the hour of the last visit, for expiry. The order
+//! the visit order, encrypted and bound to the row's `url_key`. No value
+//! in the file says how often a page was opened or which page came after
+//! which; only the hour of the last visit stays, for expiry. (Where SQLite
+//! puts new rows, and its log, follow write order until
+//! `DataStore::compact`.) The order
 //! lives in memory instead ([`VisitOrder`]), read once from the file per
 //! store, bounded by `MAX_HISTORY`.
 
