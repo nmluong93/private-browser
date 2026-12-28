@@ -5,10 +5,11 @@ use pb_ports::{PlatformPort, SecureStore};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::crypto::{INDEX_LEN, KEY_NAME, Keys};
-use crate::schema::{self, coarse};
+use crate::marks::{self, BookmarkMeta, Marks, ROOT};
+use crate::schema::{self, Sealers, coarse};
 use crate::suggest::{Key, SuggestIndex};
 use crate::visits::{self, Meta, VisitOrder};
-use crate::{Bookmark, Error, HistoryEntry, HistoryUpdate, Suggestion};
+use crate::{Error, HistoryEntry, HistoryUpdate, Suggestion};
 
 /// Most pages kept in history; the least recently visited go first.
 pub const MAX_HISTORY: usize = 10_000;
@@ -43,6 +44,8 @@ pub struct DataStore {
     /// The visit order, once read (it is sealed in the file, so reading
     /// it opens every row once). Loaded by `warm_up` and the first write.
     order: Option<VisitOrder>,
+    /// Bookmark and folder metadata, once read (it is sealed too).
+    pub(crate) marks: Option<Marks>,
 }
 
 impl DataStore {
@@ -81,10 +84,24 @@ impl DataStore {
         // to recover from the file.
         conn.pragma_update(None, "secure_delete", "ON")?;
         let keys = Keys::load_or_create(secrets, platform.as_ref())?;
-        let seal = |key: &[u8], visits: u32, seq: u64| {
+        let visit = |key: &[u8], visits: u32, seq: u64| {
             visits::seal_meta(&keys, platform.as_ref(), key, Meta { visits, seq })
         };
-        schema::migrate(&conn, &seal)?;
+        let bookmark = |key: &[u8], created_ms: u64, seq: u64| {
+            let meta = BookmarkMeta {
+                created_ms,
+                seq,
+                folder: ROOT,
+            };
+            marks::seal_bookmark(&keys, platform.as_ref(), key, meta)
+        };
+        schema::migrate(
+            &conn,
+            &Sealers {
+                visit: &visit,
+                bookmark: &bookmark,
+            },
+        )?;
         Ok(Self {
             conn,
             path: None,
@@ -92,6 +109,7 @@ impl DataStore {
             platform,
             index: None,
             order: None,
+            marks: None,
         })
     }
 
@@ -341,58 +359,6 @@ impl DataStore {
         Ok(())
     }
 
-    /// Bookmark a page, or update its title if already bookmarked.
-    pub fn add_bookmark(&mut self, url: &str, title: Option<&str>) -> Result<(), Error> {
-        check(url, title)?;
-        let key = self.keys.index(url)?;
-        let exists = self.is_bookmarked_key(&key)?;
-        if !exists && count(&self.conn, "SELECT COUNT(*) FROM bookmarks")? >= MAX_BOOKMARKS {
-            return Err(Error::TooManyBookmarks);
-        }
-        let p = self.platform.as_ref();
-        let sealed_url = self.keys.seal(p, url.as_bytes(), &ctx(b"bu", &key))?;
-        let sealed_title = title
-            .map(|t| self.keys.seal(p, t.as_bytes(), &ctx(b"bt", &key)))
-            .transpose()?;
-        self.conn.execute(
-            "INSERT INTO bookmarks (url_key, url, title, created) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(url_key) DO UPDATE SET title = excluded.title",
-            params![
-                &key[..],
-                sealed_url,
-                sealed_title,
-                now_i64(coarse(p.now_unix_ms()))
-            ],
-        )?;
-        if let Some(index) = self.index.as_mut() {
-            index.set_bookmarked(key, url, title, true);
-        }
-        Ok(())
-    }
-
-    /// Remove a bookmark. Returns whether it existed.
-    pub fn remove_bookmark(&mut self, url: &str) -> Result<bool, Error> {
-        let key = self.keys.index(url)?;
-        let n = self.conn.execute(
-            "DELETE FROM bookmarks WHERE url_key = ?1",
-            params![&key[..]],
-        )?;
-        if let Some(index) = self.index.as_mut() {
-            index.set_bookmarked(key, url, None, false);
-        }
-        Ok(n > 0)
-    }
-
-    /// Whether `url` is bookmarked (for the star in the address bar).
-    pub fn is_bookmarked(&self, url: &str) -> Result<bool, Error> {
-        self.is_bookmarked_key(&self.keys.index(url)?)
-    }
-
-    /// All bookmarks, newest first.
-    pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
-        Ok(self.bookmark_rows()?.into_iter().map(|(_, b)| b).collect())
-    }
-
     /// Address-bar suggestions for `input`, best first. Builds the index on
     /// first use if [`warm_up`](Self::warm_up) has not run.
     pub fn suggest(&mut self, input: &str, limit: usize) -> Result<Vec<Suggestion>, Error> {
@@ -403,18 +369,6 @@ impl DataStore {
             .as_ref()
             .map(|i| i.search(input, limit, now))
             .unwrap_or_default())
-    }
-
-    fn is_bookmarked_key(&self, key: &Key) -> Result<bool, Error> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT 1 FROM bookmarks WHERE url_key = ?1",
-                params![&key[..]],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
     }
 
     fn history_row(&self, key: &Key) -> Result<Option<HistoryEntry>, Error> {
@@ -477,42 +431,6 @@ impl DataStore {
             last_visit_ms: u64::try_from(last).unwrap_or(0),
         })
     }
-
-    fn bookmark_rows(&self) -> Result<Vec<(Key, Bookmark)>, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT url_key, url, title, created FROM bookmarks ORDER BY created DESC, id DESC",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, Vec<u8>>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Option<Vec<u8>>>(2)?,
-                r.get::<_, i64>(3)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (key, url, title, created) = row?;
-            let Ok(key) = <Key>::try_from(key.as_slice()) else {
-                continue;
-            };
-            let url = self.keys.open_string(&url, &ctx(b"bu", &key));
-            let title = title
-                .map(|t| self.keys.open_string(&t, &ctx(b"bt", &key)))
-                .transpose();
-            if let (Ok(url), Ok(title)) = (url, title) {
-                out.push((
-                    key,
-                    Bookmark {
-                        url,
-                        title,
-                        created_ms: u64::try_from(created).unwrap_or(0),
-                    },
-                ));
-            }
-        }
-        Ok(out)
-    }
 }
 
 impl std::fmt::Debug for DataStore {
@@ -523,21 +441,21 @@ impl std::fmt::Debug for DataStore {
 
 /// Associated data binding a ciphertext to its column and row, so values
 /// cannot be swapped between rows or columns.
-fn ctx(column: &[u8; 2], key: &[u8; INDEX_LEN]) -> [u8; 2 + INDEX_LEN] {
+pub(crate) fn ctx(column: &[u8; 2], key: &[u8; INDEX_LEN]) -> [u8; 2 + INDEX_LEN] {
     let mut out = [0u8; 2 + INDEX_LEN];
     out[..2].copy_from_slice(column);
     out[2..].copy_from_slice(key);
     out
 }
 
-fn check(url: &str, title: Option<&str>) -> Result<(), Error> {
+pub(crate) fn check(url: &str, title: Option<&str>) -> Result<(), Error> {
     if url.len() > MAX_URL_BYTES || title.is_some_and(|t| t.len() > MAX_TITLE_BYTES) {
         return Err(Error::TooLong);
     }
     Ok(())
 }
 
-fn count(conn: &Connection, sql: &str) -> Result<usize, Error> {
+pub(crate) fn count(conn: &Connection, sql: &str) -> Result<usize, Error> {
     let n: i64 = conn.query_row(sql, [], |r| r.get(0))?;
     Ok(usize::try_from(n).unwrap_or(0))
 }

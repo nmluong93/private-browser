@@ -34,6 +34,38 @@ pub struct Bookmark {
     /// When it was added, in milliseconds since the Unix epoch, rounded
     /// down to the hour.
     pub created_ms: u64,
+    /// The folder it is in; `None` for the top level.
+    pub folder: Option<FolderId>,
+}
+
+/// A bookmark folder's id: random, so ids say nothing about when or in
+/// which order folders were made. Never 0 (0 stands for the top level in
+/// the file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FolderId(pub u64);
+
+/// A bookmark folder.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BookmarkFolder {
+    /// Its id.
+    pub id: FolderId,
+    /// Name shown in the bookmark list.
+    pub name: String,
+    /// The folder it is in; `None` for the top level.
+    pub parent: Option<FolderId>,
+}
+
+/// What [`DataStore::import_bookmarks_html`](crate::DataStore::import_bookmarks_html)
+/// did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportSummary {
+    /// Bookmarks added.
+    pub bookmarks: u32,
+    /// Folders added.
+    pub folders: u32,
+    /// Entries left out: already bookmarked, not an `http(s)` link, too
+    /// long, or over a limit.
+    pub skipped: u32,
 }
 
 /// An address-bar suggestion.
@@ -57,7 +89,13 @@ macro_rules! opaque_debug {
         }
     )*};
 }
-opaque_debug!(HistoryUpdate, HistoryEntry, Bookmark, Suggestion);
+opaque_debug!(
+    HistoryUpdate,
+    HistoryEntry,
+    Bookmark,
+    BookmarkFolder,
+    Suggestion
+);
 
 #[cfg(test)]
 mod tests {

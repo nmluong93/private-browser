@@ -6,6 +6,19 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Bookmark folders and bookmark files (ADR 0018). New re-exports
+  `BookmarkFolder`, `FolderId`, `ImportSummary`, `MAX_FOLDERS`,
+  `MAX_FOLDER_DEPTH` and `MAX_IMPORT_BYTES`. New `DataStore` methods:
+  `add_bookmark_in`, `update_bookmark`, `move_bookmark`, `bookmarks_in`,
+  `bookmark_count`, `create_folder`, `rename_folder`, `move_folder`,
+  `remove_folder`, `folders`, `export_bookmarks_html` and
+  `import_bookmarks_html`. `StoreError` gained `TooManyFolders`,
+  `UnknownFolder`, `FolderCycle`, `TooDeep`, `AlreadyBookmarked` and
+  `TooLarge`. Breaking: `Bookmark` gained `folder`, and
+  `DataStore::bookmarks` takes `&mut self`. Migration: construct
+  `Bookmark` with `folder: None`, and hold the store mutably, as
+  `history` already needs. The database moves to schema version 4 on
+  open; it seals bookmark times and order.
 - Initial `Core` facade: `new`, `dispatch`, `snapshot`, `blocking_strategy`.
 - `dispatch` is atomic: on any error the state is unchanged and tabs opened
   for the failed command are closed.

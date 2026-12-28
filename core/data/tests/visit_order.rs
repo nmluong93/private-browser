@@ -139,6 +139,10 @@ fn regression_a_version_2_file_upgrades_with_its_real_counts_and_order() {
              ALTER TABLE old RENAME TO history;
              CREATE INDEX history_by_time ON history(last_visit);
              CREATE INDEX history_by_seq ON history(seq);
+             DROP TABLE bookmarks;
+             DROP TABLE bookmark_folders;
+             CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+                 url BLOB NOT NULL, title BLOB, created INTEGER NOT NULL);
              PRAGMA user_version = 2;",
         )
         .unwrap();

@@ -28,6 +28,24 @@ pub enum Error {
     /// A URL or title is longer than the store accepts.
     #[error("value too long")]
     TooLong,
+    /// The folder limit is reached.
+    #[error("folder limit reached")]
+    TooManyFolders,
+    /// No folder has this id (it was removed, or never existed).
+    #[error("no such folder")]
+    UnknownFolder,
+    /// The move would put a folder inside itself.
+    #[error("a folder cannot go inside itself")]
+    FolderCycle,
+    /// Folders would nest deeper than `MAX_FOLDER_DEPTH`.
+    #[error("folders nested too deep")]
+    TooDeep,
+    /// Another bookmark already has this URL.
+    #[error("already bookmarked")]
+    AlreadyBookmarked,
+    /// An imported file is larger than `MAX_IMPORT_BYTES`.
+    #[error("file too large")]
+    TooLarge,
 }
 
 impl From<rusqlite::Error> for Error {

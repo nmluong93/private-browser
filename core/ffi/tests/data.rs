@@ -407,3 +407,74 @@ fn breakage_reports_through_the_bindings() {
         Err(BrowserError::PrivateTab)
     );
 }
+
+#[test]
+fn a_shell_files_bookmarks_in_folders_and_moves_them_between_browsers() {
+    let db = TempDb::new("folders");
+    let data = BrowserData::open(
+        db.path(),
+        Arc::new(Keychain::default()),
+        Arc::new(Device::new(false)),
+    )
+    .unwrap();
+    let work = data.create_folder("Work".into(), None).unwrap();
+    let docs = data.create_folder("Docs".into(), Some(work)).unwrap();
+    data.add_bookmark_in("https://wiki.test/".into(), Some("Wiki".into()), Some(docs))
+        .unwrap();
+    data.add_bookmark("https://top.test/".into(), None).unwrap();
+    assert_eq!(data.bookmark_count().unwrap(), 2);
+    let inside = data.bookmarks_in(Some(docs), 10, 0).unwrap();
+    assert_eq!(inside[0].folder, Some(docs));
+    assert!(
+        data.move_bookmark("https://top.test/".into(), Some(work))
+            .unwrap()
+    );
+    assert!(
+        data.update_bookmark(
+            "https://wiki.test/".into(),
+            "https://wiki2.test/".into(),
+            Some("Wiki 2".into())
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        data.move_folder(work, Some(docs)).unwrap_err(),
+        BrowserError::FolderCycle
+    );
+    assert_eq!(
+        data.update_bookmark(
+            "https://wiki2.test/".into(),
+            "https://top.test/".into(),
+            None
+        )
+        .unwrap_err(),
+        BrowserError::AlreadyBookmarked
+    );
+    assert!(data.rename_folder(docs, "Documents".into()).unwrap());
+    let html = data.export_bookmarks_html().unwrap();
+    assert!(html.contains("Documents") && html.contains("https://wiki2.test/"));
+    assert!(data.remove_folder(work).unwrap());
+    assert_eq!(
+        data.bookmarks_in(Some(work), 10, 0).unwrap_err(),
+        BrowserError::FolderNotFound
+    );
+    let folders = data.folders().unwrap();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].parent, None, "Docs moved up to the top level");
+    // The exported file brings everything into a fresh store.
+    let other_db = TempDb::new("folders-import");
+    let other = BrowserData::open(
+        other_db.path(),
+        Arc::new(Keychain::default()),
+        Arc::new(Device::new(false)),
+    )
+    .unwrap();
+    let summary = other.import_bookmarks_html(html, None).unwrap();
+    assert_eq!((summary.bookmarks, summary.folders), (2, 2));
+    assert_eq!(
+        other
+            .import_bookmarks_html("x".repeat(pb_api::MAX_IMPORT_BYTES + 1), None)
+            .unwrap_err(),
+        BrowserError::FileTooLarge
+    );
+}

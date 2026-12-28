@@ -114,8 +114,10 @@ pub struct BookmarkInfo {
     pub url: String,
     /// Title, if any.
     pub title: Option<String>,
-    /// When it was added, milliseconds since the Unix epoch.
+    /// When it was added, milliseconds since the Unix epoch, to the hour.
     pub created_ms: u64,
+    /// Its folder's id, `None` at the top level.
+    pub folder: Option<u64>,
 }
 
 /// An address-bar suggestion.
@@ -272,16 +274,13 @@ impl BrowserData {
         self.call(|s| s.is_bookmarked(&url))
     }
 
-    /// All bookmarks, newest first.
+    /// All bookmarks in every folder, newest first. Decrypts every
+    /// bookmark: for folder views use `bookmarks_in`.
     pub fn bookmarks(&self) -> Result<Vec<BookmarkInfo>, BrowserError> {
         let marks = self.call(|s| s.bookmarks())?;
         Ok(marks
             .into_iter()
-            .map(|b| BookmarkInfo {
-                url: b.url,
-                title: b.title,
-                created_ms: b.created_ms,
-            })
+            .map(crate::bookmarks::bookmark_info)
             .collect())
     }
 

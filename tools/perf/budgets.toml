@@ -65,6 +65,22 @@ context = "every new page once history is full, background thread"
 budget_ns = 900_000                # measured 280 µs for 50 pages
 context = "opening the history screen, background thread"
 
+[benchmarks.bookmarks_in_folder_first_page_10k]
+budget_ns = 900_000                # measured 272 µs for 50 bookmarks
+context = "opening a bookmark folder, background thread"
+
+[benchmarks.add_and_remove_bookmark_10k]
+budget_ns = 60_000                 # measured 15 µs for both, full bookmark list
+context = "tapping the star, background thread"
+
+[benchmarks.bookmark_import_10k]
+budget_ns = 320_000_000            # measured 105 ms for 10,000 bookmarks in 100 folders
+context = "importing another browser's bookmark file, background thread, rare"
+
+[benchmarks.bookmark_export_10k]
+budget_ns = 200_000_000            # measured 61 ms for 10,000 bookmarks
+context = "exporting bookmarks, background thread, rare"
+
 [benchmarks.param_rules_clean_1k_rules]
 budget_ns = 9_000                  # measured 3.0 µs (rules, exceptions, skips)
 context = "each navigation and followed link (ADR 0017)"

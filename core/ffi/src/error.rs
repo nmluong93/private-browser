@@ -83,6 +83,24 @@ pub enum BrowserError {
     /// A URL or title is too long to store.
     #[error("too long to store")]
     TooLongToStore,
+    /// The folder limit is reached.
+    #[error("folder limit reached")]
+    TooManyFolders,
+    /// The folder no longer exists (another window removed it).
+    #[error("no such folder")]
+    FolderNotFound,
+    /// A folder cannot move inside itself.
+    #[error("a folder cannot go inside itself")]
+    FolderCycle,
+    /// Folders would nest deeper than allowed.
+    #[error("folders nested too deep")]
+    FoldersTooDeep,
+    /// Another bookmark already has this URL.
+    #[error("already bookmarked")]
+    AlreadyBookmarked,
+    /// The file is too large to import.
+    #[error("file too large")]
+    FileTooLarge,
     /// Burn closed every tab but could not finish deleting website data;
     /// ask the user to burn again.
     #[error("burn did not finish")]
@@ -143,6 +161,12 @@ impl From<api::Error> for BrowserError {
             api::Error::Store(d) => match d {
                 api::StoreError::TooManyBookmarks => Self::TooManyBookmarks,
                 api::StoreError::TooLong => Self::TooLongToStore,
+                api::StoreError::TooManyFolders => Self::TooManyFolders,
+                api::StoreError::UnknownFolder => Self::FolderNotFound,
+                api::StoreError::FolderCycle => Self::FolderCycle,
+                api::StoreError::TooDeep => Self::FoldersTooDeep,
+                api::StoreError::AlreadyBookmarked => Self::AlreadyBookmarked,
+                api::StoreError::TooLarge => Self::FileTooLarge,
                 other => Self::Storage {
                     reason: other.to_string(),
                 },

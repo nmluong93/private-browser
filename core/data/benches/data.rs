@@ -1,5 +1,6 @@
 //! Benchmarks: address-bar suggestions (per keystroke) over a full history,
-//! recording a page load, and listing history.
+//! recording a page load, listing history, and bookmark folders, import
+//! and export with a full bookmark list.
 //!
 //! Run with `cargo bench -p pb-data`.
 
@@ -8,8 +9,8 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use pb_data::{DataStore, HistoryUpdate, MAX_HISTORY};
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use pb_data::{DataStore, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY};
 use pb_ports::fakes::{FakePlatform, InMemorySecureStore};
 
 fn full_store() -> DataStore {
@@ -69,5 +70,62 @@ fn bench(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench);
+/// A bookmark file with `MAX_BOOKMARKS` links in 100 folders.
+fn full_bookmark_file() -> String {
+    let mut html = String::from("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n");
+    let per = MAX_BOOKMARKS / 100;
+    for f in 0..100 {
+        html.push_str(&format!("<DT><H3>Folder {f}</H3>\n<DL><p>\n"));
+        for n in 0..per {
+            html.push_str(&format!(
+                "<DT><A HREF=\"https://site{f}-{n}.example.com/articles/{n}\">Saved page {n} &amp; more</A>\n"
+            ));
+        }
+        html.push_str("</DL><p>\n");
+    }
+    html.push_str("</DL><p>\n");
+    html
+}
+
+fn empty_store() -> DataStore {
+    let p = Arc::new(FakePlatform::new(1_700_000_000_000));
+    DataStore::open_in_memory(&InMemorySecureStore::default(), p).unwrap()
+}
+
+fn bench_bookmarks(c: &mut Criterion) {
+    let html = full_bookmark_file();
+    let mut s = empty_store();
+    s.import_bookmarks_html(&html, None).unwrap();
+    let folder = s.folders().unwrap()[50].id;
+    c.bench_function("bookmarks_in_folder_first_page_10k", |b| {
+        b.iter(|| black_box(s.bookmarks_in(Some(folder), black_box(50), 0).unwrap()));
+    });
+    c.bench_function("add_and_remove_bookmark_10k", |b| {
+        b.iter(|| {
+            s.remove_bookmark("https://site0-0.example.com/articles/0")
+                .unwrap();
+            s.add_bookmark_in(
+                black_box("https://site0-0.example.com/articles/0"),
+                Some("Saved"),
+                Some(folder),
+            )
+            .unwrap();
+        });
+    });
+    let mut g = c.benchmark_group("slow");
+    g.sample_size(10);
+    g.bench_function("bookmark_import_10k", |b| {
+        b.iter_batched(
+            empty_store,
+            |mut t| black_box(t.import_bookmarks_html(&html, None).unwrap()),
+            BatchSize::PerIteration,
+        );
+    });
+    g.bench_function("bookmark_export_10k", |b| {
+        b.iter(|| black_box(s.export_bookmarks_html().unwrap()));
+    });
+    g.finish();
+}
+
+criterion_group!(benches, bench, bench_bookmarks);
 criterion_main!(benches);

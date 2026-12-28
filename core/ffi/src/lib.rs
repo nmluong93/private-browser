@@ -9,6 +9,7 @@
 uniffi::setup_scaffolding!();
 
 mod adapters;
+mod bookmarks;
 mod browser;
 mod data;
 mod error;
@@ -22,6 +23,7 @@ mod sealed;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
+pub use bookmarks::{BookmarkFolderInfo, ImportSummaryInfo};
 pub use browser::{BrowserCore, CompiledRules, PageCosmetics, RequestMatcher};
 pub use data::{
     BookmarkInfo, BrowserData, HistoryEntryInfo, HistoryUpdateInfo, PlatformAdapter,
