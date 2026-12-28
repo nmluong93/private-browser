@@ -129,15 +129,11 @@ impl HttpsFallback {
         }
     }
 
-    /// Whether any tab's load is being tracked.
-    pub(crate) fn tracks_any(&self) -> bool {
-        !self.upgraded.is_empty()
-    }
-
     /// Drop entries for tabs that are gone, so no closed tab's URL stays
     /// in memory. The map is small: only tabs whose current load was
     /// upgraded and has not finished.
-    fn prune(&mut self, state: &BrowserState) {
+    #[inline(never)] // cold: keep `dispatch` small
+    pub(crate) fn prune(&mut self, state: &BrowserState) {
         if !self.upgraded.is_empty() {
             self.upgraded.retain(|id, _| state.tab(*id).is_some());
         }
@@ -260,6 +256,7 @@ impl Core {
     /// without the user's choice. Each upgrade is remembered at once: if
     /// the command then fails, the entry is harmless (it only matches
     /// while the tab shows that URL) and is pruned with the tab.
+    #[inline(never)] // cold: keep `dispatch` small
     pub(crate) fn upgrade_loads(
         &mut self,
         next: &mut BrowserState,
@@ -291,17 +288,16 @@ impl Core {
     }
 
     /// After a command succeeded: remember whether the page `tab` now
-    /// loads was upgraded, and drop entries for closed tabs.
+    /// loads was upgraded.
+    #[inline(never)] // cold: keep `dispatch` small
     pub(crate) fn track_upgrade(&mut self, tab: Option<TabId>, upgraded: bool) {
-        if let Some(tab) = tab {
-            let url = if upgraded {
-                self.state.tab(tab).and_then(|t| t.url.clone())
-            } else {
-                None
-            };
-            self.https.note_load(tab, url);
-        }
-        self.https.prune(&self.state);
+        let Some(tab) = tab else { return };
+        let url = if upgraded {
+            self.state.tab(tab).and_then(|t| t.url.clone())
+        } else {
+            None
+        };
+        self.https.note_load(tab, url);
     }
 
     /// Turn a connection failure of a page the core upgraded into

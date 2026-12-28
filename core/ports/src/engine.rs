@@ -160,7 +160,12 @@ impl EngineEvent {
 ///   the core upgrades to HTTPS itself and only passes `http` once the user
 ///   chose it for that site (ADR 0013).
 /// - A main-page load that fails is reported as [`EngineEvent::LoadFailed`]
-///   with a [`LoadError`] code, never with the engine's message.
+///   with a [`LoadError`] code, never with the engine's message. Report any
+///   redirect's `UrlChanged` before `LoadFailed`. After it, send
+///   `UrlChanged` only when the engine really shows a different page (it
+///   clears the error page), not when it reverts its URL to the previous
+///   page after a failed provisional load, and never for its own error
+///   pages.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {

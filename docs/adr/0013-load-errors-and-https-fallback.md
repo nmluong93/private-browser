@@ -83,9 +83,11 @@ could not design its error states (UX rule 7).
   exhaustive matches and struct literals, pre-1.0).
 - `dispatch` looks up the tab only for plain-HTTP URLs and checks loads
   with a 5-byte prefix test, so the navigation benchmark is unchanged
-  (2.53 µs before and after, 100 tabs). Switching tabs went from 123 to
-  about 140 ns (100 tabs, budget 400 ns): `Tab` is one field larger and
-  every command now does a few constant checks; none of it scales with
-  tabs.
+  (2.55 µs before and after, 100 tabs). `Tab` is one field larger, which
+  made switching tabs slower through more cache misses in the tab scan;
+  switching now scans the tabs once instead of twice, so it went from
+  122 to 106 ns (100 tabs, budget 400 ns). Closing commands also drop
+  tracked entries for closed tabs (entries x tabs, with entries rarely
+  more than one).
 - The core remembers the upgraded URL of a tab only until its load
   succeeds or the tab closes; nothing about a closed tab stays in memory.

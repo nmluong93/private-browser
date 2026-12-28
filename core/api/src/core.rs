@@ -131,8 +131,8 @@ impl Core {
         );
         // Only closing commands can end the private session; skip the scan
         // for everything else (activate and navigate are per-keystroke hot).
-        let had_private = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs)
-            && self.state.tabs().iter().any(|t| t.private);
+        let closes = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs);
+        let had_private = closes && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
         // Stored URLs (reopened, woken, restored tabs) are upgraded here.
@@ -157,9 +157,11 @@ impl Core {
         }
         self.state = next;
         self.after_private_tabs_closed(had_private);
-        if loads.is_some() || self.https.tracks_any() {
-            let tab = loads.map(|t| t.or(self.state.active()));
-            self.track_upgrade(tab.flatten(), upgraded);
+        if let Some(tab) = loads.map(|t| t.or(self.state.active())) {
+            self.track_upgrade(tab, upgraded);
+        }
+        if closes {
+            self.https.prune(&self.state);
         }
         Ok(self.snapshot())
     }

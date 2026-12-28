@@ -149,9 +149,13 @@ impl BrowserState {
     }
 
     fn activate(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
-        self.index_of(id)?;
+        // One scan for the hot tab switch (wake_active would scan again).
+        let i = self.index_of(id)?;
         self.active = Some(id);
-        self.wake_active()
+        if !self.tabs[i].discarded {
+            return Ok(Vec::new());
+        }
+        Ok(self.reopen_in_engine(i))
     }
 
     /// Reopen the active tab in the engine if it is discarded, so the
