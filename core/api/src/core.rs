@@ -162,7 +162,8 @@ impl Core {
         }
         // Muting needs an engine that can (ADR 0027): never show a muted
         // tab that still plays sound.
-        if matches!(cmd, Command::SetTabMuted { muted: true, .. })
+        if let Command::SetTabMuted { tab, muted: true } = &cmd
+            && self.state.tab(*tab).is_some()
             && !self.engine.capabilities().tab_audio
         {
             return Err(pb_ports::PortError::Unsupported.into());

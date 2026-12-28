@@ -34,7 +34,9 @@ background tab that was playing music.
 - Up to `MAX_AUDIBLE_SPARED` (4) tabs playing sound the user can hear
   (`Tab::audible`: playing and not muted) are spared by
   `DiscardBackgroundTabs` and by the live-tab budget, so pages cannot
-  keep every tab alive by reporting sound. The OS may still end the app under real memory
+  keep every tab alive by reporting sound. The active tab never uses a
+  slot. The budget spares the most recently used audible tabs; memory
+  pressure, which has no recency, spares the first ones in tab order. The OS may still end the app under real memory
   pressure; this only stops the browser from cutting the music itself.
 
 ## Privacy

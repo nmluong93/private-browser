@@ -122,3 +122,32 @@ fn the_live_tab_budget_spares_tabs_playing_sound() {
     );
     assert!(snap.tabs().iter().filter(|t| t.discarded).count() >= 2);
 }
+
+#[test]
+fn the_budget_spares_the_four_most_recent_audible_background_tabs() {
+    let mut b = browser();
+    let mut audible = Vec::new();
+    for i in 0..5 {
+        let t = open(&mut b, &format!("https://{i}.example/"));
+        b.core.handle_engine_event(EngineEvent::AudioChanged {
+            tab: t,
+            playing: true,
+        });
+        audible.push(t);
+    }
+    let front = open(&mut b, "https://front.example/");
+    b.core.handle_engine_event(EngineEvent::AudioChanged {
+        tab: front,
+        playing: true,
+    });
+    b.core.set_live_tab_limit(1);
+    let snap = b.core.snapshot();
+    let live: Vec<TabId> = audible
+        .iter()
+        .copied()
+        .filter(|&t| !snap.tab(t).unwrap().discarded)
+        .collect();
+    // The active tab does not use up a slot; the oldest one sleeps.
+    assert_eq!(live, audible[1..]);
+    assert!(!snap.tab(front).unwrap().discarded);
+}

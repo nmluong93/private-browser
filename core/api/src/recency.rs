@@ -103,35 +103,39 @@ impl Recency {
             .enumerate()
             .map(|(i, t)| (*t, i))
             .collect();
-        // Up to MAX_AUDIBLE_SPARED tabs playing sound keep their view
-        // (ADR 0027).
-        let mut spared = 0;
-        let mut candidates: Vec<(usize, TabId)> = state
+        let mut candidates: Vec<(usize, TabId, bool)> = state
             .tabs()
             .iter()
             .filter(|t| {
-                if t.audible()
-                    && !t.discarded
-                    && !t.private
-                    && spared < pb_state::MAX_AUDIBLE_SPARED
-                {
-                    spared += 1;
-                    return false;
-                }
                 !t.discarded
                     && !t.private
                     && !t.loading
                     && Some(t.id) != active
                     && Some(t.id) != woken
             })
-            .map(|t| (rank.get(&t.id).copied().unwrap_or(usize::MAX), t.id))
+            .map(|t| {
+                let rank = rank.get(&t.id).copied().unwrap_or(usize::MAX);
+                (rank, t.id, t.audible())
+            })
             .collect();
         // Oldest (highest rank) first.
         candidates.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
+        // The most recent MAX_AUDIBLE_SPARED tabs playing sound keep their
+        // view (ADR 0027).
+        let spared: Vec<TabId> = candidates
+            .iter()
+            .rev()
+            .filter(|c| c.2)
+            .take(pb_state::MAX_AUDIBLE_SPARED)
+            .map(|c| c.1)
+            .collect();
+        if !spared.is_empty() {
+            candidates.retain(|c| !spared.contains(&c.1));
+        }
         candidates
             .into_iter()
             .take(live - limit)
-            .map(|(_, t)| t)
+            .map(|(_, t, _)| t)
             .collect()
     }
 }
