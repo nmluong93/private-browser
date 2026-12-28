@@ -9,12 +9,14 @@
 
 mod core;
 mod error;
+mod lifecycle;
 mod session;
 mod settings;
 mod shields;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
+pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use pb_data::Error as StoreError;
 pub use pb_data::{
     Bookmark, DataStore, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY, Suggestion,
@@ -31,11 +33,12 @@ pub use pb_shields::{
     SharedMatcher, SiteExceptions, compile,
 };
 pub use pb_shields::{
-    MAX_BUNDLE_BYTES, MAX_LIST_BYTES, MAX_LISTS, MAX_TRUSTED_KEYS, TrustedKeys, VerifiedBundle,
-    bundle_body, bundle_signing_message, verify_bundle,
+    ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_LIST_BYTES,
+    MAX_LISTS, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys, VerifiedBundle, bundle_body,
+    bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
-pub use shields::{CompiledBundle, ShieldsStatus, compile_bundle};
+pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};

@@ -1,6 +1,6 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::{Decision, Matcher, RequestInfo, SiteExceptions};
+use crate::{Decision, Matcher, PageCosmetics, RequestInfo, SiteExceptions};
 
 #[derive(Default)]
 struct Rules {
@@ -35,6 +35,36 @@ impl SharedMatcher {
             return Decision::Allow;
         }
         matcher.decide(request)
+    }
+
+    /// Hiding CSS for the page at `page_url` (see
+    /// [`Matcher::page_cosmetics`]). Empty until rules are installed and on
+    /// sites with shields turned off.
+    pub fn page_cosmetics(&self, page_url: &str) -> PageCosmetics {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        match current.matcher.as_deref() {
+            Some(m) if !current.exceptions.covers_url(page_url) => m.page_cosmetics(page_url),
+            _ => PageCosmetics::default(),
+        }
+    }
+
+    /// Generic hiding CSS for the names found on a page (see
+    /// [`Matcher::generic_cosmetics`]). `page` must come from
+    /// [`page_cosmetics`](Self::page_cosmetics) for the same page.
+    pub fn generic_cosmetics(
+        &self,
+        page_url: &str,
+        page: &PageCosmetics,
+        classes: &[String],
+        ids: &[String],
+    ) -> String {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        match current.matcher.as_deref() {
+            Some(m) if !current.exceptions.covers_url(page_url) => {
+                m.generic_cosmetics(page, classes, ids)
+            }
+            _ => String::new(),
+        }
     }
 
     /// Whether rules are installed.
@@ -118,6 +148,30 @@ mod tests {
             .join()
             .unwrap();
         assert_eq!(d, Decision::Block);
+    }
+
+    #[test]
+    fn cosmetics_are_empty_before_rules_and_on_excepted_sites() {
+        let shared = SharedMatcher::default();
+        let url = "https://news.example/";
+        assert!(shared.page_cosmetics(url).hide_css.is_empty());
+        shared.replace(matcher("news.example##.promo\n##.ad\n"));
+        let page = shared.page_cosmetics(url);
+        assert!(!page.hide_css.is_empty());
+        assert!(
+            !shared
+                .generic_cosmetics(url, &page, &["ad".into()], &[])
+                .is_empty()
+        );
+        let mut off = SiteExceptions::new();
+        off.insert("news.example").unwrap();
+        shared.set_exceptions(off);
+        assert!(shared.page_cosmetics(url).hide_css.is_empty());
+        assert!(
+            shared
+                .generic_cosmetics(url, &page, &["ad".into()], &[])
+                .is_empty()
+        );
     }
 
     #[test]

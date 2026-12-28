@@ -1,0 +1,105 @@
+//! Clear-on-exit and launch handling, end to end against fakes.
+
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use pb_api::{Command, LaunchPlan, PrivacyPolicy};
+use pb_ports::fakes::{EngineCall, FakeEngine};
+use support::{Browser, EngineKind, caps};
+
+fn browser(clear_on_exit: bool) -> Browser {
+    let mut b = Browser::new(
+        EngineKind::PerRequest,
+        FakeEngine::with_capabilities(caps(EngineKind::PerRequest)),
+    );
+    b.core
+        .set_policy(PrivacyPolicy {
+            clear_on_exit,
+            ..PrivacyPolicy::default()
+        })
+        .unwrap();
+    b
+}
+
+fn open(b: &mut Browser, url: &str) {
+    b.core
+        .dispatch(Command::OpenTab {
+            url: Some(url.into()),
+            private: false,
+        })
+        .unwrap();
+}
+
+#[test]
+fn by_default_exit_saves_the_session_and_launch_restores_it() {
+    let mut b = browser(false);
+    open(&mut b, "https://a.test/");
+    let plan = b.core.on_exit();
+    assert!(plan.save_session && !plan.clear_history);
+    let saved = b.core.export_session();
+
+    let mut next = browser(false);
+    let (snap, plan) = next.core.on_launch(Some(&saved)).unwrap();
+    assert_eq!(
+        plan,
+        LaunchPlan {
+            clear_history: false,
+            website_data_cleared: true
+        }
+    );
+    assert_eq!(snap.tabs().len(), 1);
+    assert!(!next.engine.calls().contains(&EngineCall::ClearWebsiteData));
+}
+
+#[test]
+fn clear_on_exit_burns_and_tells_the_shell_to_drop_its_files() {
+    let mut b = browser(true);
+    open(&mut b, "https://a.test/");
+    let plan = b.core.on_exit();
+    assert!(!plan.save_session && plan.clear_history);
+    assert!(b.core.snapshot().tabs().is_empty());
+    assert!(b.engine.calls().contains(&EngineCall::ClearWebsiteData));
+}
+
+#[test]
+fn regression_a_missed_exit_is_burned_at_the_next_launch() {
+    // The app was killed with clear-on-exit on: a session file and website
+    // data are still there.
+    let mut old = browser(false);
+    open(&mut old, "https://secret.test/");
+    let leftover = old.core.export_session();
+
+    let mut b = browser(true);
+    let (snap, plan) = b.core.on_launch(Some(&leftover)).unwrap();
+    assert!(snap.tabs().is_empty(), "nothing is restored");
+    assert!(plan.clear_history);
+    assert!(b.engine.calls().contains(&EngineCall::ClearWebsiteData));
+}
+
+#[test]
+fn regression_a_failed_website_data_clear_on_exit_still_drops_tabs_and_files() {
+    let mut b = Browser::new(
+        EngineKind::PerRequest,
+        FakeEngine::with_failing_clears(caps(EngineKind::PerRequest)),
+    );
+    b.core
+        .set_policy(PrivacyPolicy {
+            clear_on_exit: true,
+            ..PrivacyPolicy::default()
+        })
+        .unwrap();
+    b.core
+        .dispatch(Command::OpenTab {
+            url: Some("https://a.test/".into()),
+            private: true,
+        })
+        .unwrap();
+    let plan = b.core.on_exit();
+    // Files still go, tabs still close; the shell is told data may remain.
+    assert!(plan.clear_history && !plan.save_session);
+    assert!(!plan.website_data_cleared);
+    assert!(b.core.snapshot().tabs().is_empty());
+    let (_, launch) = b.core.on_launch(None).unwrap();
+    assert!(launch.clear_history && !launch.website_data_cleared);
+}

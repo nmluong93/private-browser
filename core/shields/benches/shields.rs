@@ -13,8 +13,8 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
 use pb_shields::{
-    BlockingStrategy, FilterList, Matcher, RequestInfo, ResourceType, TrustedKeys, bundle_body,
-    bundle_signing_message, compile, verify_bundle,
+    BlockingStrategy, FilterList, ListCategory, Matcher, RequestInfo, ResourceType, TrustedKeys,
+    bundle_body, bundle_signing_message, compile, verify_bundle,
 };
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
@@ -73,6 +73,23 @@ fn bench(c: &mut Criterion) {
         });
     });
 
+    // 10k generic and 10k site-specific cosmetic rules, as in EasyList.
+    let mut cosmetic_text = String::with_capacity(600_000);
+    for i in 0..10_000 {
+        cosmetic_text.push_str(&format!("##.ad-slot-{i}\n"));
+        cosmetic_text.push_str(&format!("site{i}.example##.promo-{i}\n"));
+    }
+    let cosmetic = Matcher::new(vec![FilterList::new(cosmetic_text).unwrap()]).unwrap();
+    let classes: Vec<String> = (0..200).map(|i| format!("ad-slot-{}", i * 37)).collect();
+    let ids: Vec<String> = (0..50).map(|i| format!("el{i}")).collect();
+    c.bench_function("page_cosmetics_20k_rules", |b| {
+        b.iter(|| cosmetic.page_cosmetics(black_box("https://site42.example/story")));
+    });
+    let page = cosmetic.page_cosmetics("https://site42.example/story");
+    c.bench_function("generic_cosmetics_250_names", |b| {
+        b.iter(|| cosmetic.generic_cosmetics(&page, black_box(&classes), black_box(&ids)));
+    });
+
     let mut slow = c.benchmark_group("build");
     slow.sample_size(10);
     slow.bench_function("matcher_new_34k_rules", |b| {
@@ -94,7 +111,7 @@ fn bench(c: &mut Criterion) {
         // Fixed test seed: this key signs nothing outside benchmarks.
         let key = SigningKey::from_bytes(&[42; 32]);
         let keys = TrustedKeys::new(&[key.verifying_key().to_bytes()]).unwrap();
-        let mut bundle = bundle_body(1, &[list().text()]).unwrap();
+        let mut bundle = bundle_body(1, &[(ListCategory::AdsAndTrackers, list().text())]).unwrap();
         let sig = key.sign(&bundle_signing_message(&bundle));
         bundle.extend_from_slice(&sig.to_bytes());
         b.iter(|| verify_bundle(black_box(&bundle), &keys, None).unwrap());

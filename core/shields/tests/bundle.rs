@@ -8,7 +8,7 @@
 
 use ed25519_dalek::{Signer, SigningKey};
 use pb_shields::{
-    BlockingStrategy, Error, MAX_BUNDLE_BYTES, MAX_LISTS, TrustedKeys, bundle_body,
+    BlockingStrategy, Error, ListCategory, MAX_BUNDLE_BYTES, MAX_LISTS, TrustedKeys, bundle_body,
     bundle_signing_message, compile, verify_bundle,
 };
 use proptest::prelude::*;
@@ -29,8 +29,15 @@ fn sign(k: &SigningKey, body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn bundle(k: &SigningKey, version: u64, lists: &[&str]) -> Vec<u8> {
-    sign(k, &bundle_body(version, lists).unwrap())
+fn ads(lists: &[&'static str]) -> Vec<(ListCategory, &'static str)> {
+    lists
+        .iter()
+        .map(|l| (ListCategory::AdsAndTrackers, *l))
+        .collect()
+}
+
+fn bundle(k: &SigningKey, version: u64, lists: &[&'static str]) -> Vec<u8> {
+    sign(k, &bundle_body(version, &ads(lists)).unwrap())
 }
 
 #[test]
@@ -40,8 +47,8 @@ fn a_signed_bundle_unpacks_and_compiles() {
     let v = verify_bundle(&b, &trusted(&[&k]), Some(6)).unwrap();
     assert_eq!(v.version, 7);
     assert_eq!(v.lists.len(), 2);
-    assert_eq!(v.lists[0].text(), "||ads.example^\n");
-    compile(BlockingStrategy::PerRequest, v.lists).unwrap();
+    assert_eq!(v.lists[0].1.text(), "||ads.example^\n");
+    compile(BlockingStrategy::PerRequest, v.select(true)).unwrap();
 }
 
 #[test]
@@ -120,7 +127,7 @@ fn oversized_and_truncated_bundles_are_rejected_before_parsing() {
 fn signed_but_malformed_bodies_are_rejected() {
     let k = key(1);
     let keys = trusted(&[&k]);
-    let good = bundle_body(1, &["||a.example^\n"]).unwrap();
+    let good = bundle_body(1, &ads(&["||a.example^\n"])).unwrap();
 
     let mut extra = good.clone();
     extra.push(0);
@@ -136,7 +143,7 @@ fn signed_but_malformed_bodies_are_rejected() {
         Some(Error::BundleMalformed)
     );
 
-    let mut bad_utf8 = bundle_body(1, &["ab"]).unwrap();
+    let mut bad_utf8 = bundle_body(1, &ads(&["ab"])).unwrap();
     let last = bad_utf8.len() - 1;
     bad_utf8[last] = 0xFF;
     assert_eq!(
@@ -152,8 +159,8 @@ fn signed_but_malformed_bodies_are_rejected() {
         Err(Error::TooManyLists { .. })
     ));
 
-    let mut lying_len = bundle_body(1, &["ab"]).unwrap();
-    lying_len[18..22].copy_from_slice(&u32::MAX.to_be_bytes());
+    let mut lying_len = bundle_body(1, &ads(&["ab"])).unwrap();
+    lying_len[19..23].copy_from_slice(&u32::MAX.to_be_bytes());
     assert!(verify_bundle(&sign(&k, &lying_len), &keys, None).is_err());
 }
 
@@ -189,10 +196,47 @@ proptest! {
         lists in proptest::collection::vec("\\PC{0,64}", 0..MAX_LISTS),
     ) {
         let k = key(9);
-        let texts: Vec<&str> = lists.iter().map(String::as_str).collect();
-        let v = verify_bundle(&bundle(&k, version, &texts), &trusted(&[&k]), None).unwrap();
+        let texts: Vec<(ListCategory, &str)> =
+            lists.iter().map(|l| (ListCategory::CookieBanners, l.as_str())).collect();
+        let b = sign(&k, &bundle_body(version, &texts).unwrap());
+        let v = verify_bundle(&b, &trusted(&[&k]), None).unwrap();
         prop_assert_eq!(v.version, version);
-        let got: Vec<&str> = v.lists.iter().map(|l| l.text()).collect();
+        prop_assert!(v.lists.iter().all(|(c, _)| *c == ListCategory::CookieBanners));
+        let got: Vec<&str> = v.lists.iter().map(|(_, l)| l.text()).collect();
+        let texts: Vec<&str> = lists.iter().map(String::as_str).collect();
         prop_assert_eq!(got, texts);
     }
+}
+
+#[test]
+fn cookie_banner_lists_are_left_out_when_the_setting_is_off() {
+    let k = key(1);
+    let body = bundle_body(
+        1,
+        &[
+            (ListCategory::AdsAndTrackers, "||ads.example^\n"),
+            (ListCategory::CookieBanners, "##.cookie-banner\n"),
+        ],
+    )
+    .unwrap();
+    let keys = trusted(&[&k]);
+    let all = verify_bundle(&sign(&k, &body), &keys, None)
+        .unwrap()
+        .select(true);
+    assert_eq!(all.len(), 2);
+    let ads_only = verify_bundle(&sign(&k, &body), &keys, None)
+        .unwrap()
+        .select(false);
+    assert_eq!(ads_only.len(), 1);
+    assert_eq!(ads_only[0].text(), "||ads.example^\n");
+}
+
+#[test]
+fn lists_of_an_unknown_category_are_skipped_not_rejected() {
+    let k = key(1);
+    let mut body = bundle_body(1, &ads(&["||a.example^\n", "##.x\n"])).unwrap();
+    // Second list's category byte: header 18, first list 1 + 4 + 13 bytes.
+    body[18 + 1 + 4 + 13] = 9;
+    let v = verify_bundle(&sign(&k, &body), &trusted(&[&k]), None).unwrap();
+    assert_eq!(v.lists.len(), 1);
 }

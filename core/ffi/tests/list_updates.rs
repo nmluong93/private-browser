@@ -8,13 +8,13 @@ mod support;
 use std::sync::Arc;
 
 use ed25519_dalek::{Signer, SigningKey};
-use pb_api::{bundle_body, bundle_signing_message};
+use pb_api::{ListCategory, bundle_body, bundle_signing_message};
 use pb_ffi::{BrowserCore, BrowserError, ResourceKind, default_policy};
 use pb_ports::fakes::FakeEngine;
 use support::{EngineFake, PerRequestFake, caps};
 
 fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
-    let mut b = bundle_body(version, &[list]).unwrap();
+    let mut b = bundle_body(version, &[(ListCategory::AdsAndTrackers, list)]).unwrap();
     b.extend_from_slice(&key.sign(&bundle_signing_message(&b)).to_bytes());
     b
 }
@@ -90,4 +90,24 @@ fn a_restored_version_refuses_older_bundles_after_a_restart() {
     let saved = core.compile_bundle(signed(&key, 5, ""), trusted).unwrap();
     core.install_rules(saved).unwrap();
     assert_eq!(core.rules_version(), Some(5));
+}
+
+#[test]
+fn a_shell_gets_hiding_css_for_a_page_and_its_elements() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let core = core();
+    let rules = core
+        .compile_bundle(
+            signed(&key, 1, "news.example##.promo\n##.ad-banner\n"),
+            trusted,
+        )
+        .unwrap();
+    core.install_rules(rules).unwrap();
+    let matcher = core.request_matcher().unwrap();
+    let page = matcher.page_cosmetics("https://news.example/".into());
+    assert_eq!(page.hide_css(), ".promo{display:none!important}");
+    assert!(!page.generic_hide_off());
+    let css = matcher.generic_cosmetics(page, vec!["ad-banner".into()], vec![]);
+    assert_eq!(css, ".ad-banner{display:none!important}");
 }

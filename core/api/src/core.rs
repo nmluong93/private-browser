@@ -29,6 +29,8 @@ pub struct Core {
     pub(crate) rules_version: Option<u64>,
     /// Lowest bundle version accepted, restored from the shell's records.
     pub(crate) rules_floor: u64,
+    /// The installed bundle includes the cookie-banner lists.
+    pub(crate) rules_cookie_banners: bool,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -63,6 +65,7 @@ impl Core {
             exceptions: SiteExceptions::new(),
             rules_version: None,
             rules_floor: 0,
+            rules_cookie_banners: false,
             state: BrowserState::default(),
             history: VecDeque::new(),
         })

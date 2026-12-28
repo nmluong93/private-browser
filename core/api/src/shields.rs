@@ -20,10 +20,23 @@ pub struct ShieldsStatus {
     pub can_toggle: bool,
 }
 
+/// What [`compile_bundle`] needs to know about the core, taken with
+/// [`Core::bundle_request`] so compiling can run on another thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BundleRequest {
+    /// How rules reach this engine.
+    pub strategy: BlockingStrategy,
+    /// Lowest bundle version the core accepts now.
+    pub min_version: u64,
+    /// Include cookie-banner lists (the user's setting).
+    pub cookie_banners: bool,
+}
+
 /// Rules from a signed filter-list bundle, verified and compiled for one
 /// blocking strategy by [`compile_bundle`].
 pub struct CompiledBundle {
     version: u64,
+    cookie_banners: bool,
     compiled: Compiled,
 }
 
@@ -40,23 +53,24 @@ impl std::fmt::Debug for CompiledBundle {
     }
 }
 
-/// Verify a downloaded filter-list bundle and compile its lists.
+/// Verify a downloaded filter-list bundle and compile the lists the user's
+/// settings call for.
 ///
 /// Rejects the bundle unless a key in `keys` signed it and its version is
-/// at least `min_version` (pass [`Core::min_bundle_version`]). Slow (hashing and compiling
-/// megabytes): run it on a background thread, then hand the result to
+/// at least `request.min_version`. Slow (hashing and compiling megabytes):
+/// run it on a background thread, then hand the result to
 /// [`Core::install_bundle`]. Nothing changes on failure, so the rules in
 /// force stay.
 pub fn compile_bundle(
-    strategy: BlockingStrategy,
+    request: &BundleRequest,
     bytes: &[u8],
     keys: &TrustedKeys,
-    min_version: u64,
 ) -> Result<CompiledBundle, Error> {
-    let bundle = verify_bundle(bytes, keys, min_version.checked_sub(1))?;
+    let bundle = verify_bundle(bytes, keys, request.min_version.checked_sub(1))?;
     Ok(CompiledBundle {
         version: bundle.version,
-        compiled: compile(strategy, bundle.lists)?,
+        cookie_banners: request.cookie_banners,
+        compiled: compile(request.strategy, bundle.select(request.cookie_banners))?,
     })
 }
 
@@ -75,7 +89,25 @@ impl Core {
         }
         self.install_rules(bundle.compiled)?;
         self.rules_version = Some(bundle.version);
+        self.rules_cookie_banners = bundle.cookie_banners;
         Ok(())
+    }
+
+    /// Everything [`compile_bundle`] needs, to take to a background thread.
+    pub fn bundle_request(&self) -> BundleRequest {
+        BundleRequest {
+            strategy: self.shields,
+            min_version: self.min_bundle_version(),
+            cookie_banners: self.policy.hide_cookie_banners,
+        }
+    }
+
+    /// The installed bundle was compiled for other settings (the user
+    /// turned cookie-banner hiding on or off): compile the saved bundle
+    /// again with [`bundle_request`](Self::bundle_request) and install it.
+    /// The same version is accepted for this rebuild.
+    pub fn rules_need_rebuild(&self) -> bool {
+        self.rules_version.is_some() && self.rules_cookie_banners != self.policy.hide_cookie_banners
     }
 
     /// Version of the signed bundle in force, if one was installed.
@@ -93,10 +125,12 @@ impl Core {
     }
 
     /// The lowest bundle version [`install_bundle`](Self::install_bundle)
-    /// accepts now: newer than the installed one, and not below the
-    /// restored version.
+    /// accepts now: newer than the installed one (or the same one, for a
+    /// [rebuild](Self::rules_need_rebuild)), and not below the restored
+    /// version.
     pub fn min_bundle_version(&self) -> u64 {
-        let after_installed = self.rules_version.map_or(0, |v| v.saturating_add(1));
+        let step = u64::from(!self.rules_need_rebuild());
+        let after_installed = self.rules_version.map_or(0, |v| v.saturating_add(step));
         after_installed.max(self.rules_floor)
     }
 
@@ -137,6 +171,17 @@ impl Core {
     /// seen by every handle. `None` for declarative engines.
     pub fn request_matcher(&self) -> Option<SharedMatcher> {
         (self.shields == BlockingStrategy::PerRequest).then(|| self.matcher.clone())
+    }
+
+    /// Hiding CSS for a page, for per-request engines (declarative engines
+    /// get cosmetic rules inside their compiled rules). Empty on sites with
+    /// shields off. Network threads use
+    /// [`request_matcher`](Self::request_matcher) for the same answers.
+    pub fn page_cosmetics(&self, page_url: &str) -> pb_shields::PageCosmetics {
+        if self.shields != BlockingStrategy::PerRequest {
+            return pb_shields::PageCosmetics::default();
+        }
+        self.matcher.page_cosmetics(page_url)
     }
 
     /// The blocking strategy chosen for this engine.

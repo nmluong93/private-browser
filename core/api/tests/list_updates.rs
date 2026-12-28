@@ -10,8 +10,8 @@ mod support;
 
 use ed25519_dalek::{Signer, SigningKey};
 use pb_api::{
-    CompiledBundle, Decision, Error, RequestInfo, ResourceType, ShieldsError, TrustedKeys,
-    bundle_body, bundle_signing_message, compile_bundle,
+    CompiledBundle, Decision, Error, ListCategory, RequestInfo, ResourceType, ShieldsError,
+    TrustedKeys, bundle_body, bundle_signing_message, compile_bundle,
 };
 use pb_ports::fakes::FakeEngine;
 use support::{Browser, EngineKind, caps};
@@ -27,7 +27,7 @@ fn keys() -> TrustedKeys {
 }
 
 fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
-    let mut b = bundle_body(version, &[list]).unwrap();
+    let mut b = bundle_body(version, &[(ListCategory::AdsAndTrackers, list)]).unwrap();
     let sig = key.sign(&bundle_signing_message(&b));
     b.extend_from_slice(&sig.to_bytes());
     b
@@ -35,9 +35,8 @@ fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
 
 /// What a shell does on its background thread after downloading.
 fn prepare(b: &Browser, bytes: Vec<u8>) -> Result<CompiledBundle, Error> {
-    let strategy = b.core.blocking_strategy();
-    let min = b.core.min_bundle_version();
-    std::thread::spawn(move || compile_bundle(strategy, &bytes, &keys(), min))
+    let request = b.core.bundle_request();
+    std::thread::spawn(move || compile_bundle(&request, &bytes, &keys()))
         .join()
         .unwrap()
 }
@@ -134,5 +133,62 @@ fn regression_an_old_bundle_cannot_win_after_a_restart() {
         // The floor only goes up.
         b.core.restore_rules_version(1);
         assert_eq!(b.core.min_bundle_version(), 9);
+    }
+}
+
+fn two_lists(key: &SigningKey, version: u64) -> Vec<u8> {
+    let mut b = bundle_body(
+        version,
+        &[
+            (ListCategory::AdsAndTrackers, "||ads.example^\n"),
+            (ListCategory::CookieBanners, "||consent.example^\n"),
+        ],
+    )
+    .unwrap();
+    let sig = key.sign(&bundle_signing_message(&b));
+    b.extend_from_slice(&sig.to_bytes());
+    b
+}
+
+#[test]
+fn cookie_banner_lists_follow_the_setting_and_rebuild_the_same_version() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let saved = two_lists(&publisher(), 3);
+        b.core
+            .install_bundle(prepare(&b, saved.clone()).unwrap())
+            .unwrap();
+        assert!(blocks(&b, "https://consent.example/banner.js"), "{kind:?}");
+        assert!(!b.core.rules_need_rebuild());
+
+        let mut policy = *b.core.policy();
+        policy.hide_cookie_banners = false;
+        b.core.set_policy(policy).unwrap();
+        assert!(b.core.rules_need_rebuild());
+        // The shell compiles the saved bundle again; version 3 is accepted.
+        b.core.install_bundle(prepare(&b, saved).unwrap()).unwrap();
+        assert!(!b.core.rules_need_rebuild());
+        assert!(!blocks(&b, "https://consent.example/banner.js"), "{kind:?}");
+        assert!(blocks(&b, "https://ads.example/a.js"), "{kind:?}");
+        // Without a settings change, the same version is a replay again.
+        assert!(prepare(&b, two_lists(&publisher(), 3)).is_err());
+    }
+}
+
+#[test]
+fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let bundle = signed(&publisher(), 1, "news.example##.promo\n");
+        b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+        let css = b.core.page_cosmetics("https://news.example/").hide_css;
+        match kind {
+            EngineKind::PerRequest => assert_eq!(css, ".promo{display:none!important}"),
+            // WebKit hides it through its content rules instead.
+            EngineKind::WebKit => {
+                assert!(css.is_empty());
+                assert!(b.webkit.rule_count() > 0);
+            }
+        }
     }
 }

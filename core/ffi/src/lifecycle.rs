@@ -1,0 +1,51 @@
+#![forbid(unsafe_code)]
+//! App exit and launch: what to save, restore or erase (ADR 0008).
+
+use crate::{BrowserCore, BrowserError, BrowserSnapshot};
+
+#[uniffi::export]
+impl BrowserCore {
+    /// The app is exiting or going to the background. Follow the plan for
+    /// the session file and history (with clear-on-exit, this burns).
+    pub fn on_exit(&self) -> ExitPlanInfo {
+        let p = self.lock().on_exit();
+        ExitPlanInfo {
+            save_session: p.save_session,
+            clear_history: p.clear_history,
+            website_data_cleared: p.website_data_cleared,
+        }
+    }
+
+    /// First call after importing settings: restores `saved_session`, or
+    /// with clear-on-exit burns what a missed exit left.
+    pub fn on_launch(&self, saved_session: Option<Vec<u8>>) -> Result<LaunchInfo, BrowserError> {
+        let (snap, plan) = self.lock().on_launch(saved_session.as_deref())?;
+        Ok(LaunchInfo {
+            snapshot: BrowserSnapshot::from(&snap),
+            clear_history: plan.clear_history,
+            website_data_cleared: plan.website_data_cleared,
+        })
+    }
+}
+
+/// What to do with the shell's files at exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ExitPlanInfo {
+    /// Save `export_session` for the next launch.
+    pub save_session: bool,
+    /// Clear history (`BrowserData::clear_history`) and delete the session.
+    pub clear_history: bool,
+    /// `false` if the engine failed to delete website data.
+    pub website_data_cleared: bool,
+}
+
+/// The state after launch and what to do with the shell's files.
+#[derive(uniffi::Record)]
+pub struct LaunchInfo {
+    /// The state to render first.
+    pub snapshot: BrowserSnapshot,
+    /// Clear history and delete the session file.
+    pub clear_history: bool,
+    /// `false` if the engine failed to delete website data; say so.
+    pub website_data_cleared: bool,
+}
