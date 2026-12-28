@@ -15,4 +15,7 @@ pub enum Error {
     /// The address-bar input is longer than the limit.
     #[error("input too long")]
     InputTooLong,
+    /// The per-site permission list is full.
+    #[error("too many sites")]
+    TooManySites,
 }

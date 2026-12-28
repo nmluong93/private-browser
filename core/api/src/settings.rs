@@ -4,7 +4,9 @@
 //! user picked, or a sync blob): size is bounded, every field is type
 //! checked, and a missing field takes its most private default.
 
-use pb_privacy::{HistoryRetention, PrivacyPolicy, SearchEngine};
+use pb_privacy::{
+    HistoryRetention, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
+};
 use pb_shields::SiteExceptions;
 use serde_json::{Map, Value, json};
 
@@ -21,6 +23,8 @@ pub struct Settings {
     pub policy: PrivacyPolicy,
     /// Sites with shields turned off.
     pub site_exceptions: SiteExceptions,
+    /// Remembered permission answers from normal tabs (ADR 0015).
+    pub site_permissions: SitePermissions,
 }
 
 impl Settings {
@@ -41,6 +45,7 @@ impl Settings {
                 "history_retention": p.history_retention.id(),
             },
             "shields_off_sites": self.site_exceptions.hosts(),
+            "site_permissions": permissions_json(&self.site_permissions),
         });
         value.to_string().into_bytes()
     }
@@ -110,11 +115,52 @@ impl Settings {
                 SiteExceptions::from_hosts(hosts)?
             }
         };
+        let site_permissions = match root.get("site_permissions") {
+            None => SitePermissions::new(),
+            Some(v) => permissions_from_json(v)?,
+        };
         Ok(Self {
             policy,
             site_exceptions,
+            site_permissions,
         })
     }
+}
+
+/// `{"site": {"camera": "allow", ...}, ...}`.
+fn permissions_json(p: &SitePermissions) -> Value {
+    let sites = p
+        .sites()
+        .map(|site| {
+            let answers = p
+                .for_site(site)
+                .into_iter()
+                .map(|(perm, choice)| (perm.id().to_owned(), Value::from(choice.id())))
+                .collect::<Map<_, _>>();
+            (site.to_owned(), Value::Object(answers))
+        })
+        .collect::<Map<_, _>>();
+    Value::Object(sites)
+}
+
+/// Untrusted: every site, permission and answer is checked, and the site
+/// count is bounded by [`SitePermissions::set`].
+fn permissions_from_json(v: &Value) -> Result<SitePermissions, Error> {
+    let sites = v.as_object().ok_or(DataError::Malformed)?;
+    let mut out = SitePermissions::new();
+    for (site, answers) in sites {
+        let answers = answers.as_object().ok_or(DataError::Malformed)?;
+        for (perm, choice) in answers {
+            let perm = Permission::from_id(perm).ok_or(DataError::Malformed)?;
+            let choice = choice
+                .as_str()
+                .and_then(PermissionChoice::from_id)
+                .ok_or(DataError::Malformed)?;
+            out.set(site, perm, choice)
+                .map_err(|_| DataError::Malformed)?;
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn check_version(root: &Map<String, Value>) -> Result<(), Error> {
@@ -138,6 +184,7 @@ impl Core {
         Settings {
             policy: self.policy,
             site_exceptions: self.exceptions.clone(),
+            site_permissions: self.permissions.saved.clone(),
         }
     }
 
@@ -155,7 +202,11 @@ impl Core {
     /// [`PrivacyPolicy::is_weaker_than`] the current policy, ask the user
     /// before importing (privacy rule 3: weakening needs opt-in). When
     /// [`PrivacyPolicy::shortens_history_retention`] is true, they confirm
-    /// too: the next expiry deletes history for good.
+    /// too: the next expiry deletes history for good. When the file's
+    /// [`Settings::site_permissions`] allow anything
+    /// ([`SitePermissions::allows_any`]), they show the sites first, since
+    /// those sites would get the camera or location without asking.
+    /// Imported permissions replace the current ones.
     pub fn import_settings(&mut self, bytes: &[u8]) -> Result<Settings, Error> {
         let settings = Settings::from_bytes(bytes)?;
         let old_exceptions = self.exceptions.clone();
@@ -166,6 +217,7 @@ impl Core {
             self.set_site_exceptions(old_exceptions)?;
             return Err(e);
         }
+        self.permissions.saved = settings.site_permissions.clone();
         Ok(settings)
     }
 }
@@ -182,7 +234,60 @@ mod tests {
                 ..PrivacyPolicy::default()
             },
             site_exceptions: SiteExceptions::from_hosts(["a.test", "b.test"]).unwrap(),
+            site_permissions: SitePermissions::new(),
         }
+    }
+
+    #[test]
+    fn site_permissions_round_trip() {
+        let mut s = sample();
+        s.site_permissions
+            .set("meet.test", Permission::Camera, PermissionChoice::Allow)
+            .unwrap();
+        s.site_permissions
+            .set(
+                "meet.test",
+                Permission::Notifications,
+                PermissionChoice::Block,
+            )
+            .unwrap();
+        s.site_permissions
+            .set("maps.test", Permission::Location, PermissionChoice::Allow)
+            .unwrap();
+        assert_eq!(Settings::from_bytes(&s.to_bytes()).unwrap(), s);
+        // Files from before permissions existed import with none.
+        let old = br#"{"version":1}"#;
+        assert!(
+            Settings::from_bytes(old)
+                .unwrap()
+                .site_permissions
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn malformed_site_permissions_are_rejected() {
+        for bad in [
+            r#"{"version":1,"site_permissions":[]}"#,
+            r#"{"version":1,"site_permissions":{"a.test":"allow"}}"#,
+            r#"{"version":1,"site_permissions":{"a.test":{"midi":"allow"}}}"#,
+            r#"{"version":1,"site_permissions":{"a.test":{"camera":"maybe"}}}"#,
+            r#"{"version":1,"site_permissions":{"a.test":{"camera":true}}}"#,
+            r#"{"version":1,"site_permissions":{"A Test":{"camera":"allow"}}}"#,
+        ] {
+            assert!(Settings::from_bytes(bad.as_bytes()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn too_many_permission_sites_are_rejected() {
+        let sites = (0..=pb_privacy::MAX_PERMISSION_SITES)
+            .map(|i| format!(r#""s{i}.test":{{"camera":"block"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let file = format!(r#"{{"version":1,"site_permissions":{{{sites}}}}}"#);
+        assert!(file.len() < MAX_SETTINGS_BYTES);
+        assert!(Settings::from_bytes(file.as_bytes()).is_err());
     }
 
     #[test]

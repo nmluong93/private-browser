@@ -25,3 +25,4 @@ privacy default.
 | [0012](0012-scriptlets.md) | Scriptlets from signed bundles | Accepted |
 | [0013](0013-load-errors-and-https-fallback.md) | Load errors and the HTTPS-only fallback | Accepted |
 | [0014](0014-redirect-stand-ins.md) | Redirect stand-ins from signed bundles | Accepted |
+| [0015](0015-site-permissions.md) | Site permissions for camera, microphone, location and notifications | Accepted |
