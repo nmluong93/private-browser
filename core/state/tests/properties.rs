@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use pb_ports::{EngineEvent, TabId};
+use pb_ports::{EngineEvent, LoadError, TabId};
 use pb_state::{BrowserState, Command, MAX_TITLE_CHARS, sanitize_title};
 use proptest::prelude::*;
 
@@ -11,6 +11,16 @@ fn event(tabs: u64) -> impl Strategy<Value = EngineEvent> {
     prop_oneof![
         tab.clone().prop_map(EngineEvent::LoadStarted),
         tab.clone().prop_map(EngineEvent::LoadFinished),
+        (
+            tab.clone(),
+            prop_oneof![
+                Just(LoadError::Offline),
+                Just(LoadError::HostNotFound),
+                Just(LoadError::InsecureConnection),
+                Just(LoadError::Other),
+            ]
+        )
+            .prop_map(|(tab, error)| EngineEvent::LoadFailed { tab, error }),
         (tab.clone(), any::<u8>())
             .prop_map(|(tab, percent)| EngineEvent::Progress { tab, percent }),
         (tab.clone(), ".{0,40}").prop_map(|(tab, url)| EngineEvent::UrlChanged { tab, url }),
@@ -53,6 +63,8 @@ proptest! {
         prop_assert_eq!(s.tabs().iter().map(|t| t.id).collect::<Vec<_>>(), ids);
         for t in s.tabs() {
             prop_assert!(t.progress <= 100);
+            // A tab showing an error page is never also loading.
+            prop_assert!(!(t.loading && t.load_error.is_some()));
             if let Some(u) = &t.url {
                 prop_assert!(u.starts_with("https://"));
             }

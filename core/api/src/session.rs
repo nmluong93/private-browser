@@ -4,7 +4,7 @@
 //! are placeholders; only the focused one is loaded, so startup stays fast
 //! however many tabs were open.
 
-use pb_privacy::{prepare_navigation, validate_page_url};
+use pb_privacy::validate_page_url;
 use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, sanitize_title};
 use serde_json::{Value, json};
 
@@ -49,7 +49,7 @@ impl Core {
             // Saved URLs are prepared under the current policy; one that no
             // longer passes is skipped, not fatal.
             let Some(mut tab) = tab else { continue };
-            match prepare_navigation(&tab.url, &self.policy) {
+            match self.prepare_stored(&tab.url) {
                 Ok(url) => tab.url = url,
                 Err(_) => continue,
             }

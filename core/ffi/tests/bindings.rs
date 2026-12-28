@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use pb_ffi::{
     AddressKind, BlockingKind, BrowserCommand, BrowserCore, BrowserError, EngineEventInfo,
-    ResourceKind, RuleFormatKind, SearchEngineKind, default_policy,
+    ErrorActionKind, ErrorPageInfo, LoadErrorKind, ResourceKind, RuleFormatKind, SearchEngineKind,
+    default_policy,
 };
 use pb_ports::fakes::{EngineCall, FakeEngine, SimulatedWebKitTarget};
 use support::{EngineFake, PerRequestFake, WebKitFake, caps};
@@ -316,4 +317,43 @@ fn oversized_filter_lists_are_an_error_not_a_crash() {
         core.compile_rules(vec![huge]),
         Err(BrowserError::Shields { .. })
     ));
+}
+
+#[test]
+fn a_shell_shows_load_errors_and_can_continue_over_http() {
+    let (engine, core) = per_request();
+    let snap = core
+        .dispatch(BrowserCommand::OpenTab {
+            url: Some("http://old.example/".into()),
+            private: false,
+        })
+        .unwrap();
+    let tab = snap.active.unwrap();
+    assert!(core.handle_engine_event(EngineEventInfo::LoadFailed {
+        tab,
+        error: LoadErrorKind::TimedOut,
+    }));
+    assert_eq!(
+        core.snapshot().tabs[0].load_error,
+        Some(LoadErrorKind::HttpsUnavailable)
+    );
+    assert_eq!(
+        core.error_page(tab),
+        Some(ErrorPageInfo {
+            error: LoadErrorKind::HttpsUnavailable,
+            primary: ErrorActionKind::CloseTab,
+            secondary: Some(ErrorActionKind::ContinueOverHttp),
+        })
+    );
+    let snap = core.continue_over_http(tab).unwrap();
+    assert_eq!(snap.tabs[0].url.as_deref(), Some("http://old.example/"));
+    assert_eq!(snap.tabs[0].load_error, None);
+    assert!(engine.calls().contains(&EngineCall::Load(
+        pb_api::TabId(tab),
+        "http://old.example/".into()
+    )));
+    assert_eq!(
+        core.continue_over_http(tab).unwrap_err(),
+        BrowserError::NoHttpFallback
+    );
 }

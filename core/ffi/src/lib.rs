@@ -14,6 +14,7 @@ mod data;
 mod error;
 mod history;
 mod lifecycle;
+mod load_errors;
 mod protection;
 mod sealed;
 mod types;
@@ -27,6 +28,7 @@ pub use data::{
 pub use error::{AdapterError, BrowserError};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, LaunchInfo};
+pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
 pub use types::{

@@ -28,13 +28,14 @@ impl BrowserState {
         // Compute the new values first so unchanged events do not copy the tab.
         match event {
             EngineEvent::LoadStarted(_) => {
-                if current.loading && current.progress == 0 && current.blocked_count == 0 {
+                if current.loading
+                    && current.progress == 0
+                    && current.blocked_count == 0
+                    && current.load_error.is_none()
+                {
                     return false;
                 }
-                let tab = self.tab_mut(i);
-                tab.loading = true;
-                tab.progress = 0;
-                tab.blocked_count = 0;
+                self.tab_mut(i).start_loading();
             }
             EngineEvent::Progress { percent, .. } => {
                 let percent = percent.min(100);
@@ -44,6 +45,15 @@ impl BrowserState {
                 self.tab_mut(i).progress = percent;
             }
             EngineEvent::LoadFinished(_) => {
+                // Some engines also finish a failed load: keep the error
+                // page and do not claim the page loaded.
+                if current.load_error.is_some() {
+                    if !current.loading {
+                        return false;
+                    }
+                    self.tab_mut(i).loading = false;
+                    return true;
+                }
                 if !current.loading && current.progress == 100 {
                     return false;
                 }
@@ -51,12 +61,26 @@ impl BrowserState {
                 tab.loading = false;
                 tab.progress = 100;
             }
+            EngineEvent::LoadFailed { error, .. } => {
+                if !current.loading && current.load_error == Some(error) {
+                    return false;
+                }
+                let tab = self.tab_mut(i);
+                tab.loading = false;
+                tab.load_error = Some(error);
+            }
             EngineEvent::UrlChanged { url, .. } => {
                 let url = check_url(&url);
                 if current.url == url {
                     return false;
                 }
-                self.tab_mut(i).url = url;
+                let tab = self.tab_mut(i);
+                // An error belongs to the page that failed: a different
+                // page (cache, redirect) is not that error.
+                if url.is_some() {
+                    tab.load_error = None;
+                }
+                tab.url = url;
             }
             EngineEvent::TitleChanged { title, .. } => {
                 let title = sanitize_title(&title);
@@ -91,7 +115,7 @@ impl BrowserState {
 
 #[cfg(test)]
 mod tests {
-    use pb_ports::TabId;
+    use pb_ports::{LoadError, TabId};
 
     use super::*;
     use crate::Command;
@@ -240,5 +264,153 @@ mod tests {
         .unwrap();
         s.apply(Command::DiscardTab(t)).unwrap();
         assert!(!s.apply_event(EngineEvent::LoadStarted(t), accept));
+    }
+
+    #[test]
+    fn a_failed_load_stops_loading_and_keeps_the_error() {
+        let (mut s, t) = with_tab();
+        let failed = EngineEvent::LoadFailed {
+            tab: t,
+            error: LoadError::HostNotFound,
+        };
+        assert!(s.apply_event(failed.clone(), accept));
+        let tab = s.tab(t).unwrap();
+        assert!(!tab.loading);
+        assert_eq!(tab.load_error, Some(LoadError::HostNotFound));
+        // The same report again changes nothing.
+        assert!(!s.apply_event(failed, accept));
+    }
+
+    #[test]
+    fn finishing_a_failed_load_keeps_the_error_page() {
+        let (mut s, t) = with_tab();
+        s.apply_event(EngineEvent::LoadStarted(t), accept);
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::TimedOut,
+            },
+            accept,
+        );
+        assert!(!s.apply_event(EngineEvent::LoadFinished(t), accept));
+        let tab = s.tab(t).unwrap();
+        assert_eq!(tab.load_error, Some(LoadError::TimedOut));
+        assert_ne!(tab.progress, 100, "a failed page never shows as loaded");
+    }
+
+    #[test]
+    fn the_next_load_clears_the_error() {
+        let (mut s, t) = with_tab();
+        let fail = |s: &mut BrowserState| {
+            s.apply_event(
+                EngineEvent::LoadFailed {
+                    tab: t,
+                    error: LoadError::Offline,
+                },
+                accept,
+            )
+        };
+        fail(&mut s);
+        assert!(s.apply_event(EngineEvent::LoadStarted(t), accept));
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+
+        fail(&mut s);
+        s.apply(Command::Reload(t)).unwrap();
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+
+        fail(&mut s);
+        s.apply(Command::Navigate {
+            tab: t,
+            url: "https://b.test/".into(),
+        })
+        .unwrap();
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+    }
+
+    #[test]
+    fn discarding_a_tab_forgets_its_error() {
+        let (mut s, t) = with_tab();
+        s.apply(Command::OpenTab {
+            url: None,
+            private: false,
+        })
+        .unwrap();
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::Other,
+            },
+            accept,
+        );
+        s.apply(Command::DiscardTab(t)).unwrap();
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+    }
+
+    #[test]
+    fn a_failure_after_a_finished_load_shows_the_error() {
+        let (mut s, t) = with_tab();
+        s.apply_event(EngineEvent::LoadFinished(t), accept);
+        assert!(s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::ConnectionFailed,
+            },
+            accept,
+        ));
+        assert_eq!(
+            s.tab(t).unwrap().load_error,
+            Some(LoadError::ConnectionFailed)
+        );
+    }
+
+    #[test]
+    fn showing_another_page_clears_the_error() {
+        let (mut s, t) = with_tab();
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::TimedOut,
+            },
+            accept,
+        );
+        // A rejected URL is not another page: the error stays.
+        s.apply_event(
+            EngineEvent::UrlChanged {
+                tab: t,
+                url: "about:neterror".into(),
+            },
+            reject,
+        );
+        assert_eq!(s.tab(t).unwrap().load_error, Some(LoadError::TimedOut));
+        s.apply_event(
+            EngineEvent::UrlChanged {
+                tab: t,
+                url: "https://b.test/".into(),
+            },
+            accept,
+        );
+        assert_eq!(s.tab(t).unwrap().load_error, None);
+    }
+
+    #[test]
+    fn going_back_from_an_error_page_clears_it() {
+        let (mut s, t) = with_tab();
+        s.apply_event(
+            EngineEvent::HistoryChanged {
+                tab: t,
+                can_go_back: true,
+                can_go_forward: false,
+            },
+            accept,
+        );
+        s.apply_event(
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::Offline,
+            },
+            accept,
+        );
+        s.apply(Command::GoBack(t)).unwrap();
+        assert_eq!(s.tab(t).unwrap().load_error, None);
     }
 }

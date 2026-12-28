@@ -149,9 +149,13 @@ impl BrowserState {
     }
 
     fn activate(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
-        self.index_of(id)?;
+        // One scan for the hot tab switch (wake_active would scan again).
+        let i = self.index_of(id)?;
         self.active = Some(id);
-        self.wake_active()
+        if !self.tabs[i].discarded {
+            return Ok(Vec::new());
+        }
+        Ok(self.reopen_in_engine(i))
     }
 
     /// Reopen the active tab in the engine if it is discarded, so the
@@ -174,9 +178,9 @@ impl BrowserState {
             id: tab.id,
             private: tab.private,
         }];
-        if let Some(url) = &tab.url {
-            tab.loading = true;
-            effects.push(Effect::LoadUrl(tab.id, url.clone()));
+        if let Some(url) = tab.url.clone() {
+            tab.start_loading();
+            effects.push(Effect::LoadUrl(tab.id, url));
         }
         effects
     }
@@ -195,26 +199,30 @@ impl BrowserState {
         let tab = self.tab_mut(i);
         tab.url = Some(url.clone());
         tab.title = None;
-        tab.loading = true;
-        tab.progress = 0;
-        tab.blocked_count = 0;
+        tab.start_loading();
         effects.push(Effect::LoadUrl(id, url));
         Ok(effects)
     }
 
     fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
-        let tab = &self.tabs[self.index_of(id)?];
-        if back {
+        let i = self.index_of(id)?;
+        let tab = &self.tabs[i];
+        let effect = if back {
             if !tab.can_go_back {
                 return Err(Error::CannotGoBack(id.0));
             }
-            Ok(vec![Effect::GoBack(id)])
+            Effect::GoBack(id)
         } else {
             if !tab.can_go_forward {
                 return Err(Error::CannotGoForward(id.0));
             }
-            Ok(vec![Effect::GoForward(id)])
+            Effect::GoForward(id)
+        };
+        // Leaving an error page: the error was about the page left behind.
+        if tab.load_error.is_some() {
+            self.tab_mut(i).load_error = None;
         }
+        Ok(vec![effect])
     }
 
     fn reload(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
@@ -222,10 +230,7 @@ impl BrowserState {
         if self.tabs[i].discarded {
             return Ok(self.reopen_in_engine(i));
         }
-        let tab = self.tab_mut(i);
-        tab.loading = true;
-        tab.progress = 0;
-        tab.blocked_count = 0;
+        self.tab_mut(i).start_loading();
         Ok(vec![Effect::Reload(id)])
     }
 

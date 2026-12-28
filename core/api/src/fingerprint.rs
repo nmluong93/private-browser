@@ -66,10 +66,12 @@ impl Core {
     /// New private-tab key once the last private tab closes, so the next
     /// private session cannot be linked to the last one.
     pub(crate) fn after_private_tabs_closed(&mut self, had_private: bool) {
-        if had_private
-            && !self.state.tabs().iter().any(|t| t.private)
-            && let Some(keys) = &mut self.fingerprint
-        {
+        if !had_private || self.state.tabs().iter().any(|t| t.private) {
+            return;
+        }
+        // The private session ended: forget what it allowed over HTTP.
+        self.https.forget_private();
+        if let Some(keys) = &mut self.fingerprint {
             keys.rotate_private();
         }
     }

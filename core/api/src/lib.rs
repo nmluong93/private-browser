@@ -11,6 +11,7 @@ mod core;
 mod error;
 mod fingerprint;
 mod lifecycle;
+mod load_errors;
 mod report;
 mod session;
 mod settings;
@@ -19,13 +20,14 @@ mod shields;
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
 pub use lifecycle::{ExitPlan, LaunchPlan};
+pub use load_errors::{ErrorAction, ErrorPage, MAX_HTTP_SITES};
 pub use pb_data::Error as StoreError;
 pub use pb_data::{
     Bookmark, DataStore, FileSealer, HistoryEntry, HistoryRange, HistoryUpdate, MAX_BOOKMARKS,
     MAX_HISTORY, MAX_SEALED_BYTES, SealedKind, Suggestion,
 };
 pub use pb_ports::{
-    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PlatformPort, PortError,
+    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, LoadError, PlatformPort, PortError,
     RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;

@@ -5,13 +5,13 @@ use pb_data::HistoryUpdate;
 
 use pb_ports::{EngineEvent, EnginePort, EnginePrivacy, RulePayload, ShieldsTarget, TabId};
 use pb_privacy::{
-    AddressInput, FingerprintKeys, PrivacyPolicy, interpret_input, prepare_navigation,
-    validate_page_url,
+    AddressInput, FingerprintKeys, PrivacyPolicy, interpret_input, validate_page_url,
 };
 use pb_shields::{BlockingStrategy, PageScripts, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
+use crate::load_errors::{HttpsFallback, is_http};
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
 pub struct Core {
@@ -42,6 +42,8 @@ pub struct Core {
     /// Session keys for fingerprinting noise; `None` until
     /// [`Core::start_fingerprinting`].
     pub(crate) fingerprint: Option<FingerprintKeys>,
+    /// Upgraded loads and sites allowed over plain HTTP (ADR 0013).
+    pub(crate) https: HttpsFallback,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -76,6 +78,7 @@ impl Core {
             state: BrowserState::default(),
             history: VecDeque::new(),
             fingerprint: None,
+            https: HttpsFallback::default(),
         })
     }
 
@@ -112,7 +115,15 @@ impl Core {
     /// best effort: a tab the engine fails to close is still gone from the
     /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
-        let cmd = self.sanitize(cmd)?;
+        let (cmd, upgraded) = self.sanitize(cmd)?;
+        // Which tab's load to track: the new tab's id is known once the
+        // command is applied.
+        let loads = match &cmd {
+            Command::Navigate { tab, .. } => Some(Some(*tab)),
+            Command::OpenTab { url: Some(_), .. } => Some(None),
+            Command::GoBack(tab) | Command::GoForward(tab) => Some(Some(*tab)),
+            _ => None,
+        };
         let burn = matches!(cmd, Command::Burn);
         let bulk_close = matches!(
             cmd,
@@ -120,10 +131,14 @@ impl Core {
         );
         // Only closing commands can end the private session; skip the scan
         // for everything else (activate and navigate are per-keystroke hot).
-        let had_private = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs)
-            && self.state.tabs().iter().any(|t| t.private);
+        let closes = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs);
+        let had_private = closes && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
+        // Stored URLs (reopened, woken, restored tabs) are upgraded here.
+        if !effects.is_empty() {
+            self.upgrade_loads(&mut next, &mut effects)?;
+        }
         if burn {
             return self.finish_burn(next, &mut effects);
         }
@@ -142,6 +157,12 @@ impl Core {
         }
         self.state = next;
         self.after_private_tabs_closed(had_private);
+        if let Some(tab) = loads.map(|t| t.or(self.state.active())) {
+            self.track_upgrade(tab, upgraded);
+        }
+        if closes {
+            self.https.prune(&self.state);
+        }
         Ok(self.snapshot())
     }
 
@@ -164,6 +185,7 @@ impl Core {
         }
         self.state = next;
         self.history = VecDeque::new();
+        self.https.clear();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
             self.run(last).map_err(|_| Error::BurnIncomplete)?;
@@ -203,7 +225,12 @@ impl Core {
         tab: Option<TabId>,
         private: bool,
     ) -> Result<BrowserState, Error> {
-        let url = interpret_input(input, &self.policy)?.into_url();
+        let url = match interpret_input(input, &self.policy)? {
+            // Pass a typed `http://` address on as typed, so the upgrade
+            // is tracked (and an allowed site stays on HTTP): ADR 0013.
+            AddressInput::Url(_) if is_http(input.trim()) => input.trim().to_owned(),
+            other => other.into_url(),
+        };
         let cmd = match tab {
             Some(tab) => Command::Navigate { tab, url },
             None => Command::OpenTab {
@@ -230,6 +257,7 @@ impl Core {
     /// A finished load in a non-private tab queues a history visit; a
     /// title that arrives after the load queues a title update.
     pub fn handle_engine_event(&mut self, event: EngineEvent) -> bool {
+        let event = self.classify_load(event);
         let tab = event.tab();
         let kind = match &event {
             EngineEvent::LoadFinished(_) => Some(true),
@@ -248,7 +276,8 @@ impl Core {
             return;
         };
         // A title while loading belongs to the visit queued at the end.
-        if t.private || (!new_visit && t.loading) {
+        // Error pages are not visits; nothing about a private tab is kept.
+        if t.private || t.load_error.is_some() || (!new_visit && t.loading) {
             return;
         }
         let Some(url) = &t.url else {
@@ -274,24 +303,35 @@ impl Core {
         Ok(after.saturating_sub(before))
     }
 
-    fn sanitize(&self, cmd: Command) -> Result<Command, Error> {
-        let prepare = |u: &str| prepare_navigation(u, &self.policy);
+    /// Prepare every URL in the command. Also returns whether the page a
+    /// navigation loads was upgraded from `http` (ADR 0013).
+    fn sanitize(&self, cmd: Command) -> Result<(Command, bool), Error> {
         Ok(match cmd {
-            Command::OpenTab { url, private } => Command::OpenTab {
-                url: url.as_deref().map(prepare).transpose()?,
+            Command::OpenTab {
+                url: Some(url),
                 private,
-            },
-            Command::Navigate { tab, url } => Command::Navigate {
-                tab,
-                url: prepare(&url)?,
-            },
-            Command::RestoreTabs { mut tabs, active } => {
-                for t in &mut tabs {
-                    t.url = prepare(&t.url)?;
-                }
-                Command::RestoreTabs { tabs, active }
+            } => {
+                let p = self.prepare_url(&url, || private)?;
+                let cmd = Command::OpenTab {
+                    url: Some(p.url),
+                    private,
+                };
+                (cmd, p.upgraded)
             }
-            other => other,
+            Command::Navigate { tab, url } => {
+                let private = || self.state.tab(tab).is_some_and(|t| t.private);
+                let p = self.prepare_url(&url, private)?;
+                (Command::Navigate { tab, url: p.url }, p.upgraded)
+            }
+            Command::RestoreTabs { mut tabs, active } => {
+                // Placeholders keep `http` until they load, so the load
+                // is upgraded (and tracked) like any other.
+                for t in &mut tabs {
+                    t.url = self.prepare_stored(&t.url)?;
+                }
+                (Command::RestoreTabs { tabs, active }, false)
+            }
+            other => (other, false),
         })
     }
 

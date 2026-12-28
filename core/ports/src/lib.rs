@@ -21,7 +21,7 @@ pub mod conformance;
 pub mod fakes;
 
 pub use capabilities::EngineCapabilities;
-pub use engine::{EngineEvent, EnginePort, EnginePrivacy, TabId};
+pub use engine::{EngineEvent, EnginePort, EnginePrivacy, LoadError, TabId};
 pub use error::PortError;
 pub use platform::PlatformPort;
 pub use secure_store::SecureStore;
