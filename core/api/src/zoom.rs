@@ -31,6 +31,14 @@ impl Zoom {
         if private { &self.private } else { &self.saved }
     }
 
+    fn sites_mut(&mut self, private: bool) -> &mut SiteZoom {
+        if private {
+            &mut self.private
+        } else {
+            &mut self.saved
+        }
+    }
+
     /// Forget zoom from private tabs: the private session ended.
     pub(crate) fn forget_private(&mut self) {
         self.private.clear();
@@ -114,21 +122,13 @@ impl Core {
     fn change_zoom(&mut self, tab: TabId, step: impl FnOnce(u16) -> u16) -> Result<u16, Error> {
         let (site, private) = self.zoom_site(tab)?;
         let site = site.ok_or(Error::NotAWebPage)?;
-        let sites = if private {
-            &mut self.zoom.private
-        } else {
-            &mut self.zoom.saved
-        };
+        let sites = self.zoom.sites_mut(private);
         let before = sites.get(&site);
         let zoom = step(before);
         sites.set(&site, zoom)?;
         // An engine that cannot zoom pages: keep nothing the user can't see.
         if let Err(e) = self.sync_zoom(tab) {
-            let sites = if private {
-                &mut self.zoom.private
-            } else {
-                &mut self.zoom.saved
-            };
+            let sites = self.zoom.sites_mut(private);
             sites.set(&site, before)?;
             return Err(e.into());
         }

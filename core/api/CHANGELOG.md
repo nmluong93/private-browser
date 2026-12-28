@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Recently closed tabs. New `BrowserState::recently_closed(limit)`
+  (`RecentlyClosed`, newest first, never private tabs),
+  `Command::ReopenClosedTabAt(position)` and `Command::ClearClosedTabs`.
+  FFI: `BrowserCore::recently_closed`, `ClosedTabInfo` and the same
+  `BrowserCommand` variants. **Breaking:** exhaustive matches on
+  `Command` need the new variants.
 - Page zoom per site (ADR 0026). New `Core::zoom_in`, `zoom_out`,
   `reset_zoom`, `page_zoom`, `zoomed_sites` and `forget_site_zoom`;
   `SiteZoom`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MAX_ZOOM_SITES` and
