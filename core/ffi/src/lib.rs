@@ -12,15 +12,17 @@ mod adapters;
 mod browser;
 mod data;
 mod error;
+mod lifecycle;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
-pub use browser::{BrowserCore, CompiledRules, RequestMatcher};
+pub use browser::{BrowserCore, CompiledRules, PageCosmetics, RequestMatcher};
 pub use data::{
     BookmarkInfo, BrowserData, HistoryEntryInfo, HistoryUpdateInfo, PlatformAdapter,
     SecureStoreAdapter, SuggestionInfo,
 };
 pub use error::{AdapterError, BrowserError};
+pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use types::{
     AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,
     EngineEventInfo, EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,

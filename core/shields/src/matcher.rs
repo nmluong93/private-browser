@@ -15,8 +15,8 @@ pub struct Matcher {
 }
 
 impl Matcher {
-    /// Build a matcher from filter lists. Cosmetic rules are skipped: this
-    /// matcher only decides network requests, which keeps its memory small.
+    /// Build a matcher from filter lists: network rules, and the cosmetic
+    /// rules behind [`page_cosmetics`](Self::page_cosmetics).
     ///
     /// Takes the lists by value so their text (megabytes for EasyList) is
     /// moved into the parser instead of copied.
@@ -24,7 +24,7 @@ impl Matcher {
         check_count(&lists)?;
         let mut set = FilterSet::new(false);
         let opts = ParseOptions {
-            rule_types: RuleTypes::NetworkOnly,
+            rule_types: RuleTypes::All,
             ..ParseOptions::default()
         };
         for list in lists {
@@ -33,6 +33,10 @@ impl Matcher {
         Ok(Self {
             engine: Engine::new_with_filter_set(set),
         })
+    }
+
+    pub(crate) fn engine(&self) -> &Engine {
+        &self.engine
     }
 
     /// Decide one request.

@@ -7,7 +7,7 @@
 //! magic    8 bytes   "PBLIST\0\x01"
 //! version  u64       strictly increasing per publisher
 //! count    u16       number of lists, at most MAX_LISTS
-//! count x  (len u32, len bytes of UTF-8 list text)
+//! count x  (category u8, len u32, len bytes of UTF-8 list text)
 //! sig      64 bytes  Ed25519 over DOMAIN || every byte before sig
 //! ```
 //!
@@ -65,12 +65,52 @@ impl fmt::Debug for TrustedKeys {
     }
 }
 
+/// What a list in a bundle is for, so the user's settings can leave some
+/// out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ListCategory {
+    /// Ads and trackers (EasyList, EasyPrivacy). Always used.
+    AdsAndTrackers,
+    /// Cookie-consent pop-ups; used while `hide_cookie_banners` is on.
+    CookieBanners,
+}
+
+impl ListCategory {
+    fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            0 => Some(Self::AdsAndTrackers),
+            1 => Some(Self::CookieBanners),
+            _ => None,
+        }
+    }
+
+    fn to_byte(self) -> u8 {
+        match self {
+            Self::AdsAndTrackers => 0,
+            Self::CookieBanners => 1,
+        }
+    }
+}
+
 /// A bundle whose signature verified, ready to [`compile`](crate::compile).
 pub struct VerifiedBundle {
     /// The bundle's version; store it to reject older bundles later.
     pub version: u64,
-    /// The lists it holds.
-    pub lists: Vec<FilterList>,
+    /// The lists it holds, with their category. Lists of a category this
+    /// version does not know are left out (a newer publisher may add some).
+    pub lists: Vec<(ListCategory, FilterList)>,
+}
+
+impl VerifiedBundle {
+    /// The lists to compile: every ads-and-trackers list, plus cookie-banner
+    /// lists when `cookie_banners` is on.
+    pub fn select(self, cookie_banners: bool) -> Vec<FilterList> {
+        self.lists
+            .into_iter()
+            .filter(|(c, _)| cookie_banners || *c != ListCategory::CookieBanners)
+            .map(|(_, l)| l)
+            .collect()
+    }
 }
 
 impl fmt::Debug for VerifiedBundle {
@@ -143,6 +183,7 @@ fn parse_body(body: &[u8], installed: Option<u64>) -> Result<VerifiedBundle, Err
     }
     let mut lists = Vec::with_capacity(count);
     for _ in 0..count {
+        let [category_byte] = r.array()?;
         let len =
             usize::try_from(u32::from_be_bytes(r.array()?)).map_err(|_| Error::BundleMalformed)?;
         if len > MAX_LIST_BYTES {
@@ -152,7 +193,9 @@ fn parse_body(body: &[u8], installed: Option<u64>) -> Result<VerifiedBundle, Err
             });
         }
         let text = std::str::from_utf8(r.take(len)?).map_err(|_| Error::BundleMalformed)?;
-        lists.push(FilterList::new(text)?);
+        if let Some(category) = ListCategory::from_byte(category_byte) {
+            lists.push((category, FilterList::new(text)?));
+        }
     }
     if !r.0.is_empty() {
         return Err(Error::BundleMalformed);
@@ -189,14 +232,14 @@ pub fn bundle_signing_message(body: &[u8]) -> Vec<u8> {
 }
 
 /// Build an unsigned bundle body from list texts (publisher side).
-pub fn bundle_body(version: u64, lists: &[&str]) -> Result<Vec<u8>, Error> {
+pub fn bundle_body(version: u64, lists: &[(ListCategory, &str)]) -> Result<Vec<u8>, Error> {
     if lists.len() > MAX_LISTS {
         return Err(Error::TooManyLists {
             count: lists.len(),
             limit: MAX_LISTS,
         });
     }
-    let total: usize = lists.iter().map(|l| l.len() + 4).sum();
+    let total: usize = lists.iter().map(|(_, l)| l.len() + 5).sum();
     let mut out = Vec::with_capacity(HEADER_LEN + total);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&version.to_be_bytes());
@@ -205,7 +248,7 @@ pub fn bundle_body(version: u64, lists: &[&str]) -> Result<Vec<u8>, Error> {
             .map_err(|_| Error::BundleMalformed)?
             .to_be_bytes(),
     );
-    for l in lists {
+    for (category, l) in lists {
         if l.len() > MAX_LIST_BYTES {
             return Err(Error::ListTooLarge {
                 bytes: l.len(),
@@ -213,6 +256,7 @@ pub fn bundle_body(version: u64, lists: &[&str]) -> Result<Vec<u8>, Error> {
             });
         }
         let len = u32::try_from(l.len()).map_err(|_| Error::BundleMalformed)?;
+        out.push(category.to_byte());
         out.extend_from_slice(&len.to_be_bytes());
         out.extend_from_slice(l.as_bytes());
     }

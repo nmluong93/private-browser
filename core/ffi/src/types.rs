@@ -149,6 +149,10 @@ pub struct PolicyInfo {
     pub strip_tracking_params: bool,
     /// Engine for address-bar searches.
     pub search_engine: SearchEngineKind,
+    /// Use the cookie-banner filter lists.
+    pub hide_cookie_banners: bool,
+    /// Burn every time the app exits.
+    pub clear_on_exit: bool,
 }
 
 impl From<PolicyInfo> for api::PrivacyPolicy {
@@ -159,6 +163,8 @@ impl From<PolicyInfo> for api::PrivacyPolicy {
             send_gpc: p.send_gpc,
             strip_tracking_params: p.strip_tracking_params,
             search_engine: p.search_engine.into(),
+            hide_cookie_banners: p.hide_cookie_banners,
+            clear_on_exit: p.clear_on_exit,
         }
     }
 }
@@ -171,6 +177,8 @@ impl From<api::PrivacyPolicy> for PolicyInfo {
             send_gpc: p.send_gpc,
             strip_tracking_params: p.strip_tracking_params,
             search_engine: p.search_engine.into(),
+            hide_cookie_banners: p.hide_cookie_banners,
+            clear_on_exit: p.clear_on_exit,
         }
     }
 }

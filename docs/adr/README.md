@@ -18,3 +18,4 @@ privacy default.
 | [0005](0005-uniffi-bindings.md) | Swift and Kotlin bindings with UniFFI in a `pb-ffi` crate | Accepted |
 | [0006](0006-encrypted-local-data.md) | Encrypted history and bookmarks in a `pb-data` crate | Accepted |
 | [0007](0007-signed-filter-lists.md) | Signed filter-list bundles with Ed25519 | Accepted |
+| [0008](0008-cosmetics-cookie-banners-clear-on-exit.md) | Cosmetic filtering, cookie-banner lists and clear on exit | Accepted |

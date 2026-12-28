@@ -14,6 +14,14 @@ pub struct PrivacyPolicy {
     pub strip_tracking_params: bool,
     /// Engine for address-bar searches; only non-profiling engines exist.
     pub search_engine: SearchEngine,
+    /// Use the cookie-banner filter lists: hide consent pop-ups and block
+    /// the scripts that show them, without accepting anything.
+    pub hide_cookie_banners: bool,
+    /// Burn (website data, tabs, history) every time the app exits, and on
+    /// the next launch if an exit was missed. Bookmarks and settings stay.
+    /// Off by default (ADR 0008): it trades away history and session
+    /// restore, which private tabs already offer per tab.
+    pub clear_on_exit: bool,
 }
 
 impl Default for PrivacyPolicy {
@@ -24,6 +32,8 @@ impl Default for PrivacyPolicy {
             send_gpc: true,
             strip_tracking_params: true,
             search_engine: SearchEngine::DuckDuckGo,
+            hide_cookie_banners: true,
+            clear_on_exit: false,
         }
     }
 }
@@ -37,6 +47,8 @@ impl PrivacyPolicy {
             || (other.block_third_party_cookies && !self.block_third_party_cookies)
             || (other.send_gpc && !self.send_gpc)
             || (other.strip_tracking_params && !self.strip_tracking_params)
+            || (other.hide_cookie_banners && !self.hide_cookie_banners)
+            || (other.clear_on_exit && !self.clear_on_exit)
     }
 }
 
@@ -52,6 +64,24 @@ mod tests {
         assert!(p.send_gpc);
         assert!(p.strip_tracking_params);
         assert_eq!(p.search_engine, SearchEngine::DuckDuckGo);
+        assert!(p.hide_cookie_banners);
+        // The one exception, decided in ADR 0008.
+        assert!(!p.clear_on_exit);
+    }
+
+    #[test]
+    fn turning_off_cookie_banner_hiding_or_clear_on_exit_is_weaker() {
+        let on = PrivacyPolicy {
+            clear_on_exit: true,
+            ..PrivacyPolicy::default()
+        };
+        assert!(PrivacyPolicy::default().is_weaker_than(&on));
+        assert!(!on.is_weaker_than(&PrivacyPolicy::default()));
+        let banners_off = PrivacyPolicy {
+            hide_cookie_banners: false,
+            ..PrivacyPolicy::default()
+        };
+        assert!(banners_off.is_weaker_than(&PrivacyPolicy::default()));
     }
 
     #[test]

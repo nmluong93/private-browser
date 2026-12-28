@@ -35,6 +35,8 @@ impl Settings {
                 "send_gpc": p.send_gpc,
                 "strip_tracking_params": p.strip_tracking_params,
                 "search_engine": p.search_engine.id(),
+                "hide_cookie_banners": p.hide_cookie_banners,
+                "clear_on_exit": p.clear_on_exit,
             },
             "shields_off_sites": self.site_exceptions.hosts(),
         });
@@ -67,6 +69,12 @@ impl Settings {
                         "strip_tracking_params",
                         defaults.strip_tracking_params,
                     )?,
+                    hide_cookie_banners: flag(
+                        p,
+                        "hide_cookie_banners",
+                        defaults.hide_cookie_banners,
+                    )?,
+                    clear_on_exit: flag(p, "clear_on_exit", defaults.clear_on_exit)?,
                     search_engine: match p.get("search_engine") {
                         None => defaults.search_engine,
                         Some(v) => v
@@ -165,6 +173,18 @@ mod tests {
     fn settings_round_trip() {
         let s = sample();
         assert_eq!(Settings::from_bytes(&s.to_bytes()).unwrap(), s);
+    }
+
+    #[test]
+    fn cookie_banner_and_clear_on_exit_settings_round_trip() {
+        let mut s = sample();
+        s.policy.hide_cookie_banners = false;
+        s.policy.clear_on_exit = true;
+        assert_eq!(Settings::from_bytes(&s.to_bytes()).unwrap(), s);
+        // Files from before these settings get the defaults.
+        let old = br#"{"version":1,"privacy":{"https_only":true}}"#;
+        let p = Settings::from_bytes(old).unwrap().policy;
+        assert!(p.hide_cookie_banners && !p.clear_on_exit);
     }
 
     #[test]

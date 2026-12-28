@@ -173,20 +173,23 @@ impl BrowserCore {
         bundle: Vec<u8>,
         trusted_keys: Vec<Vec<u8>>,
     ) -> Result<Arc<CompiledRules>, BrowserError> {
-        let (strategy, min_version) = {
-            let core = self.lock();
-            (core.blocking_strategy(), core.min_bundle_version())
-        };
+        let request = self.lock().bundle_request();
         let keys = trusted_keys
             .iter()
             .map(|k| <[u8; 32]>::try_from(k.as_slice()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| api::Error::from(api::ShieldsError::InvalidTrustedKey))?;
         let keys = api::TrustedKeys::new(&keys).map_err(api::Error::from)?;
-        let compiled = api::compile_bundle(strategy, &bundle, &keys, min_version)?;
+        let compiled = api::compile_bundle(&request, &bundle, &keys)?;
         Ok(Arc::new(CompiledRules {
             compiled: Mutex::new(Some(Rules::Bundle(compiled))),
         }))
+    }
+
+    /// The user changed a setting that picks lists (cookie banners): compile
+    /// the saved bundle again and install it.
+    pub fn rules_need_rebuild(&self) -> bool {
+        self.lock().rules_need_rebuild()
     }
 
     /// Version of the signed bundle in force; save it with the bundle.
@@ -256,7 +259,7 @@ impl BrowserCore {
 impl BrowserCore {
     /// The core, with queued events applied first. When the guard drops,
     /// events queued during the call are applied too.
-    fn lock(&self) -> CoreGuard<'_> {
+    pub(crate) fn lock(&self) -> CoreGuard<'_> {
         // A panic cannot leave `Core` half-updated: commands build the next
         // state aside and swap it in at the end.
         let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
@@ -283,7 +286,7 @@ fn drain(core: &mut Core, inbox: &Mutex<VecDeque<api::EngineEvent>>) -> bool {
     }
 }
 
-struct CoreGuard<'a> {
+pub(crate) struct CoreGuard<'a> {
     core: MutexGuard<'a, Core>,
     inbox: &'a Mutex<VecDeque<api::EngineEvent>>,
 }
@@ -347,5 +350,49 @@ impl RequestMatcher {
     pub fn should_block(&self, url: String, page_url: String, kind: ResourceKind) -> bool {
         let request = RequestInfo::new(url, page_url, kind.into());
         self.shared.decide(&request) == api::Decision::Block
+    }
+
+    /// When a page starts loading: the stylesheet hiding its site's ad
+    /// elements (inject it at document start), and a handle for
+    /// [`generic_cosmetics`](Self::generic_cosmetics).
+    pub fn page_cosmetics(&self, page_url: String) -> Arc<PageCosmetics> {
+        Arc::new(PageCosmetics {
+            inner: self.shared.page_cosmetics(&page_url),
+            page_url,
+        })
+    }
+
+    /// As the page adds elements: a stylesheet hiding those whose class or
+    /// id names match generic rules. Pass the names the content script
+    /// found since the last call; at most 4,096 of each are used.
+    pub fn generic_cosmetics(
+        &self,
+        page: Arc<PageCosmetics>,
+        classes: Vec<String>,
+        ids: Vec<String>,
+    ) -> String {
+        self.shared
+            .generic_cosmetics(&page.page_url, &page.inner, &classes, &ids)
+    }
+}
+
+/// Cosmetic filtering state for one page load, from
+/// [`RequestMatcher::page_cosmetics`].
+#[derive(uniffi::Object)]
+pub struct PageCosmetics {
+    inner: api::PageCosmetics,
+    page_url: String,
+}
+
+#[uniffi::export]
+impl PageCosmetics {
+    /// CSS to inject at document start; empty when nothing is hidden.
+    pub fn hide_css(&self) -> String {
+        self.inner.hide_css.clone()
+    }
+
+    /// Generic rules are off for this page: skip collecting names.
+    pub fn generic_hide_off(&self) -> bool {
+        self.inner.generic_hide_off
     }
 }

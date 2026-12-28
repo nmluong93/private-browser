@@ -293,3 +293,18 @@ fn suggestions_never_wait_and_are_empty_until_warmed_up() {
     data.warm_up().unwrap();
     assert_eq!(data.suggest("apple".into(), u32::MAX).unwrap().len(), 1);
 }
+
+#[test]
+fn clear_on_exit_through_the_bindings() {
+    let (engine, core) = core();
+    let mut policy = default_policy();
+    policy.clear_on_exit = true;
+    core.set_policy(policy).unwrap();
+    open(&core, "https://a.test/", false);
+    let plan = core.on_exit();
+    assert!(plan.clear_history && !plan.save_session && plan.website_data_cleared);
+    assert!(engine.calls().contains(&EngineCall::ClearWebsiteData));
+    let launch = core.on_launch(Some(b"{}".to_vec())).unwrap();
+    assert!(launch.clear_history);
+    assert!(launch.snapshot.tabs.is_empty());
+}

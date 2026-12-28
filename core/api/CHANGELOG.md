@@ -57,3 +57,14 @@ version bump and a migration note here.
   `bundle_signing_message`, `MAX_BUNDLE_BYTES` and `MAX_TRUSTED_KEYS`. New
   `ShieldsError` variants `BundleTooLarge`, `BundleMalformed`,
   `BadSignature`, `StaleBundle` and `InvalidTrustedKey`.
+- Cosmetic filtering (ADR 0008): `Core::page_cosmetics`, `PageCosmetics`,
+  `SharedMatcher::page_cosmetics` and `generic_cosmetics`,
+  `MAX_COSMETIC_NAMES`, `MAX_COSMETIC_NAME_BYTES`.
+- Cookie-banner lists: `ListCategory`. `bundle_body` takes
+  `(ListCategory, &str)` pairs, `VerifiedBundle::lists` holds them too, and
+  `VerifiedBundle::select` picks lists for the settings. `compile_bundle`
+  now takes a `BundleRequest` from `Core::bundle_request` (breaking;
+  pre-1.0). New `Core::rules_need_rebuild`. `PrivacyPolicy` gained
+  `hide_cookie_banners` (default on) and `clear_on_exit` (default off).
+- Lifecycle: `Core::on_exit` (`ExitPlan`) and `Core::on_launch`
+  (`LaunchPlan`).
