@@ -12,6 +12,9 @@ pub struct ExitPlan {
     pub save_session: bool,
     /// Call `DataStore::clear_history` and delete any saved session.
     pub clear_history: bool,
+    /// Write [`Core::export_settings`] again: the burn forgot remembered
+    /// site permissions, which the settings file still names.
+    pub save_settings: bool,
     /// The engine deleted its website data. `false` only when
     /// clear-on-exit is on and the engine failed; the next launch tries
     /// again.
@@ -25,6 +28,9 @@ pub struct LaunchPlan {
     /// Call `DataStore::clear_history` (on its background queue) and delete
     /// the saved session file.
     pub clear_history: bool,
+    /// Write [`Core::export_settings`] again, as for
+    /// [`ExitPlan::save_settings`].
+    pub save_settings: bool,
     /// `false` when clear-on-exit is on and the engine failed to delete its
     /// website data: tell the user, in plain words, that some site data may
     /// remain and that Burn retries it.
@@ -61,6 +67,7 @@ impl Core {
             return ExitPlan {
                 save_session: true,
                 clear_history: false,
+                save_settings: false,
                 website_data_cleared: true,
             };
         }
@@ -68,6 +75,7 @@ impl Core {
         ExitPlan {
             save_session: false,
             clear_history: true,
+            save_settings: true,
             website_data_cleared: cleared,
         }
     }
@@ -115,6 +123,7 @@ impl Core {
                 self.snapshot(),
                 LaunchPlan {
                     clear_history: true,
+                    save_settings: true,
                     website_data_cleared: cleared,
                     expire_history_older_than_ms: None,
                 },
@@ -128,6 +137,7 @@ impl Core {
             snap,
             LaunchPlan {
                 clear_history: false,
+                save_settings: false,
                 website_data_cleared: true,
                 expire_history_older_than_ms: self.history_max_age_ms(),
             },

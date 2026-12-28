@@ -85,6 +85,12 @@ impl Permissions {
         }
     }
 
+    /// "Reset permissions" also ends any quiet refusal for the site.
+    fn forget_site(&mut self, site: &str) {
+        self.saved.forget_site(site);
+        self.dismissed.retain(|(_, _, s)| s != site);
+    }
+
     fn dismissed(&self, tab: TabId, permission: Permission, site: &str) -> bool {
         self.dismissed
             .iter()
@@ -137,37 +143,52 @@ fn secure_context(url: &str) -> bool {
         && site_host(url).is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]"))
 }
 
-/// The site whose permissions apply to `tab`, or `None` when the tab
-/// shows no page that may use powerful features.
-fn tab_site(tab: &Tab) -> Option<String> {
-    if tab.load_error.is_some() {
+/// The site whose permissions apply to `page_url` in `tab`, or `None`
+/// when the page may not use powerful features: an error page, a page
+/// that is not secure, or a page that is not the tab's current site.
+///
+/// The tab's URL changes as soon as a navigation starts, while the old
+/// page still runs; `page_url` (the requesting top-level document, from
+/// the engine) only narrows the answer, so the old page never gets the
+/// new site's permissions, and an engine-reported URL never widens it.
+fn tab_site(tab: &Tab, page_url: &str) -> Option<String> {
+    if tab.load_error.is_some() || !secure_context(page_url) {
         return None;
     }
     let url = tab.url.as_deref()?;
     if !secure_context(url) {
         return None;
     }
-    site_host(url)
+    let site = site_host(url)?;
+    (site_host(page_url)? == site).then_some(site)
+}
+
+fn refused_in_private(tab: &Tab, permission: Permission) -> bool {
+    // Notifications arrive after the page closes; a private session
+    // must not leave a way to reach the user later.
+    tab.private && permission == Permission::Notifications
 }
 
 impl Core {
     /// The page in `tab` asked for `permission`: grant, refuse or ask.
-    /// O(sites) worst case for the "not now" scan, which is bounded.
+    /// `page_url` is the URL of the top-level document that is asking, as
+    /// the engine reports it with the request (the main frame's committed
+    /// URL, also for a request from an embedded frame). O(log sites +
+    /// dismissals), both bounded.
     pub fn permission_prompt(
         &self,
         tab: TabId,
         permission: Permission,
+        page_url: &str,
     ) -> Result<PermissionPrompt, Error> {
         let t = self
             .state
             .tab(tab)
             .ok_or(pb_state::Error::UnknownTab(tab.0))?;
-        // Notifications arrive after the page closes; a private session
-        // must not leave a way to reach the user later.
-        if t.private && permission == Permission::Notifications {
+        if refused_in_private(t, permission) {
             return Ok(PermissionPrompt::Block);
         }
-        let Some(site) = tab_site(t) else {
+        let Some(site) = tab_site(t, page_url) else {
             return Ok(PermissionPrompt::Block);
         };
         Ok(
@@ -183,17 +204,20 @@ impl Core {
     }
 
     /// Record the user's answer to the prompt
-    /// [`permission_prompt`](Self::permission_prompt) returned for `site`.
-    /// Returns whether to grant the request now.
+    /// [`permission_prompt`](Self::permission_prompt) returned for `site`,
+    /// with the same `page_url`. Returns whether to grant the request now.
     ///
     /// Fails with [`Error::PermissionSiteChanged`] when the tab has left
     /// `site` since the prompt was shown: the shell refuses the request
     /// and nothing is remembered, so an answer never lands on a site the
-    /// user did not see.
+    /// user did not see. Never grants what the prompt would refuse
+    /// (notifications in a private tab, a site blocked meanwhile in
+    /// settings).
     pub fn answer_permission(
         &mut self,
         tab: TabId,
         permission: Permission,
+        page_url: &str,
         site: &str,
         answer: PermissionAnswer,
     ) -> Result<bool, Error> {
@@ -201,12 +225,16 @@ impl Core {
             .state
             .tab(tab)
             .ok_or(pb_state::Error::UnknownTab(tab.0))?;
-        if tab_site(t).as_deref() != Some(site) {
+        if tab_site(t, page_url).as_deref() != Some(site) {
             return Err(Error::PermissionSiteChanged);
         }
+        if refused_in_private(t, permission) {
+            return Ok(false);
+        }
         let private = t.private;
+        let stored = self.permissions.answers(private).get(site, permission);
         match answer {
-            PermissionAnswer::AllowOnce => Ok(true),
+            PermissionAnswer::AllowOnce => Ok(stored != Some(PermissionChoice::Block)),
             PermissionAnswer::NotNow => {
                 self.permissions.dismiss(tab, permission, site.to_owned());
                 Ok(false)
@@ -220,6 +248,8 @@ impl Core {
                 Ok(true)
             }
             PermissionAnswer::Never => {
+                // If the list is full, at least stop this visit's prompts.
+                self.permissions.dismiss(tab, permission, site.to_owned());
                 self.permissions.answers_mut(private).set(
                     site,
                     permission,
@@ -256,7 +286,7 @@ impl Core {
 
     /// Forget every remembered answer for `site` ("Reset permissions").
     pub fn forget_site_permissions(&mut self, site: &str) {
-        self.permissions.saved.forget_site(site);
+        self.permissions.forget_site(site);
     }
 }
 

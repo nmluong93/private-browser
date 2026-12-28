@@ -111,4 +111,5 @@ version bump and a migration note here.
   `SitePermissions`, `MAX_PERMISSION_SITES`. `Settings` gains
   `site_permissions` (breaking for struct literals, pre-1.0).
   `Error::PermissionSiteChanged`; `PrivacyError::TooManySites`. Burn now
-  also forgets remembered permissions.
+  also forgets remembered permissions; `ExitPlan` and `LaunchPlan` gain
+  `save_settings` (breaking for struct literals, pre-1.0).

@@ -33,7 +33,7 @@ pub use lifecycle::{ExitPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
 pub use permissions::{
     PermissionAnswerKind, PermissionChoiceKind, PermissionKind, PermissionPromptInfo,
-    SitePermissionInfo,
+    SiteAllowInfo, SitePermissionInfo,
 };
 pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use requests::RequestDecision;

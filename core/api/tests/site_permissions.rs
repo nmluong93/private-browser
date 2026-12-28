@@ -42,8 +42,28 @@ fn ask(site: &str) -> PermissionPrompt {
     PermissionPrompt::Ask { site: site.into() }
 }
 
+fn url_of(b: &Browser, tab: TabId) -> String {
+    b.core
+        .snapshot()
+        .tab(tab)
+        .and_then(|t| t.url.clone())
+        .unwrap_or_default()
+}
+
+/// The request comes from the page the tab shows.
 fn prompt(b: &Browser, tab: TabId, p: Permission) -> PermissionPrompt {
-    b.core.permission_prompt(tab, p).unwrap()
+    b.core.permission_prompt(tab, p, &url_of(b, tab)).unwrap()
+}
+
+fn answer(
+    b: &mut Browser,
+    tab: TabId,
+    p: Permission,
+    site: &str,
+    a: PermissionAnswer,
+) -> Result<bool, Error> {
+    let page = url_of(b, tab);
+    b.core.answer_permission(tab, p, &page, site, a)
 }
 
 #[test]
@@ -59,25 +79,23 @@ fn a_new_site_asks_and_names_the_site_in_the_address_bar() {
 fn always_and_never_are_remembered_for_the_site_only() {
     let mut b = browser();
     let t = open(&mut b, "https://meet.example/", false);
-    let granted = b
-        .core
-        .answer_permission(
-            t,
-            Permission::Camera,
-            "meet.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    let granted = answer(
+        &mut b,
+        t,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     assert!(granted);
-    let granted = b
-        .core
-        .answer_permission(
-            t,
-            Permission::Location,
-            "meet.example",
-            PermissionAnswer::Never,
-        )
-        .unwrap();
+    let granted = answer(
+        &mut b,
+        t,
+        Permission::Location,
+        "meet.example",
+        PermissionAnswer::Never,
+    )
+    .unwrap();
     assert!(!granted);
     assert_eq!(prompt(&b, t, Permission::Camera), PermissionPrompt::Allow);
     assert_eq!(prompt(&b, t, Permission::Location), PermissionPrompt::Block);
@@ -107,14 +125,14 @@ fn allow_once_grants_without_remembering() {
     let mut b = browser();
     let t = open(&mut b, "https://meet.example/", false);
     assert!(
-        b.core
-            .answer_permission(
-                t,
-                Permission::Microphone,
-                "meet.example",
-                PermissionAnswer::AllowOnce
-            )
-            .unwrap()
+        answer(
+            &mut b,
+            t,
+            Permission::Microphone,
+            "meet.example",
+            PermissionAnswer::AllowOnce
+        )
+        .unwrap()
     );
     assert_eq!(prompt(&b, t, Permission::Microphone), ask("meet.example"));
     assert!(b.core.permission_sites().is_empty());
@@ -125,14 +143,14 @@ fn not_now_stops_the_page_from_nagging_until_the_tab_leaves_the_site() {
     let mut b = browser();
     let t = open(&mut b, "https://news.example/", false);
     assert!(
-        !b.core
-            .answer_permission(
-                t,
-                Permission::Notifications,
-                "news.example",
-                PermissionAnswer::NotNow
-            )
-            .unwrap()
+        !answer(
+            &mut b,
+            t,
+            Permission::Notifications,
+            "news.example",
+            PermissionAnswer::NotNow
+        )
+        .unwrap()
     );
     // Asking again in the same visit is refused quietly.
     assert_eq!(
@@ -165,14 +183,14 @@ fn not_now_stops_the_page_from_nagging_until_the_tab_leaves_the_site() {
 fn not_now_is_also_forgotten_when_the_engine_reports_a_new_site() {
     let mut b = browser();
     let t = open(&mut b, "https://news.example/", false);
-    b.core
-        .answer_permission(
-            t,
-            Permission::Camera,
-            "news.example",
-            PermissionAnswer::NotNow,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        t,
+        Permission::Camera,
+        "news.example",
+        PermissionAnswer::NotNow,
+    )
+    .unwrap();
     // A redirect or a link the page followed.
     b.core.handle_engine_event(EngineEvent::UrlChanged {
         tab: t,
@@ -193,7 +211,8 @@ fn an_answer_for_a_site_the_tab_has_left_is_refused_and_not_remembered() {
     // The page navigated while the prompt was up.
     navigate(&mut b, t, "https://evil.example/");
     assert_eq!(
-        b.core.answer_permission(
+        answer(
+            &mut b,
             t,
             Permission::Camera,
             "meet.example",
@@ -217,7 +236,8 @@ fn plain_http_and_error_pages_never_get_powerful_features() {
     let t = open(&mut b, "http://plain.example/", false);
     assert_eq!(prompt(&b, t, Permission::Camera), PermissionPrompt::Block);
     assert_eq!(
-        b.core.answer_permission(
+        answer(
+            &mut b,
             t,
             Permission::Camera,
             "plain.example",
@@ -245,14 +265,14 @@ fn plain_http_and_error_pages_never_get_powerful_features() {
 fn private_tabs_keep_answers_in_memory_until_the_private_session_ends() {
     let mut b = browser();
     let p = open(&mut b, "https://meet.example/", true);
-    b.core
-        .answer_permission(
-            p,
-            Permission::Camera,
-            "meet.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        p,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     assert_eq!(prompt(&b, p, Permission::Camera), PermissionPrompt::Allow);
     // Not visible to normal tabs, not listed, not exported.
     let n = open(&mut b, "https://meet.example/", false);
@@ -266,14 +286,14 @@ fn private_tabs_keep_answers_in_memory_until_the_private_session_ends() {
         "a private answer was exported"
     );
     // Normal answers do not leak into private tabs either.
-    b.core
-        .answer_permission(
-            n,
-            Permission::Location,
-            "meet.example",
-            PermissionAnswer::Never,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        n,
+        Permission::Location,
+        "meet.example",
+        PermissionAnswer::Never,
+    )
+    .unwrap();
     assert_eq!(prompt(&b, p, Permission::Location), ask("meet.example"));
 
     b.core.dispatch(Command::CloseAllPrivateTabs).unwrap();
@@ -291,14 +311,14 @@ fn private_tabs_never_get_notifications() {
     );
     // Even a normal-tab Allow does not reach private tabs.
     let n = open(&mut b, "https://news.example/", false);
-    b.core
-        .answer_permission(
-            n,
-            Permission::Notifications,
-            "news.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        n,
+        Permission::Notifications,
+        "news.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     assert_eq!(
         prompt(&b, p, Permission::Notifications),
         PermissionPrompt::Block
@@ -309,23 +329,23 @@ fn private_tabs_never_get_notifications() {
 fn burn_forgets_every_answer() {
     let mut b = browser();
     let t = open(&mut b, "https://meet.example/", false);
-    b.core
-        .answer_permission(
-            t,
-            Permission::Camera,
-            "meet.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        t,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     let p = open(&mut b, "https://maps.example/", true);
-    b.core
-        .answer_permission(
-            p,
-            Permission::Location,
-            "maps.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        p,
+        Permission::Location,
+        "maps.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     b.core.burn().unwrap();
     assert!(b.core.permission_sites().is_empty());
     assert!(b.core.settings().site_permissions.is_empty());
@@ -345,14 +365,14 @@ fn clear_on_exit_forgets_every_answer() {
         })
         .unwrap();
     let t = open(&mut b, "https://meet.example/", false);
-    b.core
-        .answer_permission(
-            t,
-            Permission::Camera,
-            "meet.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        t,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     b.core.on_exit();
     assert!(b.core.permission_sites().is_empty());
 }
@@ -382,14 +402,14 @@ fn the_site_settings_screen_changes_and_resets_answers() {
 fn permissions_travel_with_exported_settings() {
     let mut b = browser();
     let t = open(&mut b, "https://meet.example/", false);
-    b.core
-        .answer_permission(
-            t,
-            Permission::Camera,
-            "meet.example",
-            PermissionAnswer::AllowAlways,
-        )
-        .unwrap();
+    answer(
+        &mut b,
+        t,
+        Permission::Camera,
+        "meet.example",
+        PermissionAnswer::AllowAlways,
+    )
+    .unwrap();
     let bytes = b.core.export_settings();
     let decoded = Settings::from_bytes(&bytes).unwrap();
     // Shells confirm before importing a file that allows anything.
@@ -420,17 +440,17 @@ fn unknown_tabs_are_errors_not_panics() {
     let mut b = browser();
     assert!(
         b.core
-            .permission_prompt(TabId(999), Permission::Camera)
+            .permission_prompt(TabId(999), Permission::Camera, "https://a.test/")
             .is_err()
     );
     assert!(
-        b.core
-            .answer_permission(
-                TabId(999),
-                Permission::Camera,
-                "a.test",
-                PermissionAnswer::AllowOnce
-            )
-            .is_err()
+        answer(
+            &mut b,
+            TabId(999),
+            Permission::Camera,
+            "a.test",
+            PermissionAnswer::AllowOnce
+        )
+        .is_err()
     );
 }

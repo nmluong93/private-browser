@@ -129,6 +129,7 @@ impl Core {
             _ => None,
         };
         let burn = matches!(cmd, Command::Burn);
+        let activates = matches!(cmd, Command::ActivateTab(_));
         let bulk_close = matches!(
             cmd,
             Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
@@ -167,9 +168,11 @@ impl Core {
         if closes {
             self.https.prune(&self.state);
         }
-        // A tab that closed or left its site drops its "not now"s. Free
-        // when there are none.
-        self.permissions.prune(&self.state);
+        // A tab that closed or left its site drops its "not now"s.
+        // Switching tabs changes no URL (and is per-keystroke hot).
+        if !activates {
+            self.permissions.prune(&self.state);
+        }
         Ok(self.snapshot())
     }
 

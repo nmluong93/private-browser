@@ -137,18 +137,37 @@ pub struct SitePermissionInfo {
     pub choice: PermissionChoiceKind,
 }
 
+/// A site that a settings file would allow features on.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SiteAllowInfo {
+    /// The site.
+    pub site: String,
+    /// What it would be allowed.
+    pub permissions: Vec<PermissionKind>,
+}
+
+// The site is browsing data: never print it.
+impl std::fmt::Debug for SiteAllowInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SiteAllowInfo({} permissions)", self.permissions.len())
+    }
+}
+
 #[uniffi::export]
 impl BrowserCore {
     /// A page in `tab` asked for `permission`. Call from the engine's
-    /// permission callback; O(1) and never blocks.
+    /// permission callback with `page_url`, the committed URL of the
+    /// tab's top-level document that asks (also for a frame's request);
+    /// fast and never blocks.
     pub fn permission_prompt(
         &self,
         tab: u64,
         permission: PermissionKind,
+        page_url: String,
     ) -> Result<PermissionPromptInfo, BrowserError> {
         Ok(self
             .lock()
-            .permission_prompt(TabId(tab), permission.into())?
+            .permission_prompt(TabId(tab), permission.into(), &page_url)?
             .into())
     }
 
@@ -158,12 +177,42 @@ impl BrowserCore {
         &self,
         tab: u64,
         permission: PermissionKind,
+        page_url: String,
         site: String,
         answer: PermissionAnswerKind,
     ) -> Result<bool, BrowserError> {
-        Ok(self
-            .lock()
-            .answer_permission(TabId(tab), permission.into(), &site, answer.into())?)
+        Ok(self.lock().answer_permission(
+            TabId(tab),
+            permission.into(),
+            &page_url,
+            &site,
+            answer.into(),
+        )?)
+    }
+
+    /// What importing these settings would allow without asking: each
+    /// site and the permissions it would get. When not empty, the shell
+    /// lists them and asks the user before `import_settings`.
+    pub fn settings_allowed_permissions(
+        &self,
+        bytes: Vec<u8>,
+    ) -> Result<Vec<SiteAllowInfo>, BrowserError> {
+        let settings = api::Settings::from_bytes(&bytes)?;
+        let p = &settings.site_permissions;
+        Ok(p.sites()
+            .filter_map(|site| {
+                let permissions: Vec<PermissionKind> = p
+                    .for_site(site)
+                    .into_iter()
+                    .filter(|(_, c)| *c == api::PermissionChoice::Allow)
+                    .map(|(perm, _)| perm.into())
+                    .collect();
+                (!permissions.is_empty()).then(|| SiteAllowInfo {
+                    site: site.to_owned(),
+                    permissions,
+                })
+            })
+            .collect())
     }
 
     /// Sites with remembered answers, sorted.

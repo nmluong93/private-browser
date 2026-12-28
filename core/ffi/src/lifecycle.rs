@@ -13,6 +13,7 @@ impl BrowserCore {
         ExitPlanInfo {
             save_session: p.save_session,
             clear_history: p.clear_history,
+            save_settings: p.save_settings,
             website_data_cleared: p.website_data_cleared,
         }
     }
@@ -24,6 +25,7 @@ impl BrowserCore {
         Ok(LaunchInfo {
             snapshot: BrowserSnapshot::from(&snap),
             clear_history: plan.clear_history,
+            save_settings: plan.save_settings,
             website_data_cleared: plan.website_data_cleared,
             expire_history_older_than_ms: plan.expire_history_older_than_ms,
         })
@@ -37,6 +39,9 @@ pub struct ExitPlanInfo {
     pub save_session: bool,
     /// Clear history (`BrowserData::clear_history`) and delete the session.
     pub clear_history: bool,
+    /// Save `export_settings` again: remembered site permissions were
+    /// forgotten and the settings file still names those sites.
+    pub save_settings: bool,
     /// `false` if the engine failed to delete website data.
     pub website_data_cleared: bool,
 }
@@ -48,6 +53,8 @@ pub struct LaunchInfo {
     pub snapshot: BrowserSnapshot,
     /// Clear history and delete the session file.
     pub clear_history: bool,
+    /// Save `export_settings` again (see `ExitPlanInfo::save_settings`).
+    pub save_settings: bool,
     /// `false` if the engine failed to delete website data; say so.
     pub website_data_cleared: bool,
     /// Pass to `BrowserData::expire_history` in the background, after

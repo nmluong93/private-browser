@@ -23,8 +23,12 @@ not outlive it (privacy rule 4).
   whether to grant. Both are O(1) on the UI thread.
 - **The site is the tab's, never the engine's.** The core looks up the
   tab's own URL and uses `site_host` (the address bar's site), so a
-  request from an embedded frame is answered for the site the user sees,
-  and an origin string from the engine is never trusted. If the tab has
+  request from an embedded frame is answered for the site the user sees.
+  The shell also passes the URL of the top-level document that asks, as
+  the engine reports it; it can only narrow the answer: if its site is
+  not the tab's, the request is refused. This covers the moment after a
+  navigation starts, when the tab already shows the new address but the
+  old page still runs and could otherwise borrow the new site's grants. If the tab has
   left `site` by the time the user answers, `answer_permission` fails with
   `PermissionSiteChanged`, nothing is remembered, and the shell refuses.
 - **Only secure pages.** HTTPS pages and pages on this device
@@ -33,7 +37,8 @@ not outlive it (privacy rule 4).
 - **Four answers.** `AllowOnce` (not remembered), `AllowAlways`,
   `NotNow` and `Never`. `NotNow` refuses quietly if the page asks again
   until the tab leaves the site (at most 64 remembered, oldest dropped),
-  so a page cannot nag (UX rule 5). Nothing is pre-selected; the shells
+  so a page cannot nag (UX rule 5). A page could get one more prompt by
+  leaving the site and coming back, which takes a visible navigation. Nothing is pre-selected; the shells
   do not highlight an allowing answer over "Not now".
 - **Private tabs.** Answers from private tabs live in a separate in-memory
   list, never exported, forgotten when the last private tab closes, and
@@ -45,11 +50,13 @@ not outlive it (privacy rule 4).
   (`site_permissions`), which is sealed at rest (ADR 0010). At most 1,024
   sites; a new site past the limit is refused rather than evicting an old
   answer (evicting a `Never` would bring the prompt back). The import is
-  checked field by field; shells confirm before importing a file that
-  allows anything (`SitePermissions::allows_any`).
+  checked field by field; shells list the sites a file would allow
+  anything on (`settings_allowed_permissions` over FFI,
+  `SitePermissions::allows_any` in Rust) and confirm before importing.
 - **Burn forgets every answer**, private and normal, and so does exit with
   clear-on-exit, since the list names visited sites. The shell saves the
-  settings again after Burn.
+  settings again after Burn, and when the exit or launch plan says
+  `save_settings`.
 - `Debug` output of the list and of `Ask` prints no site (security rule 2).
 
 ## Alternatives considered
