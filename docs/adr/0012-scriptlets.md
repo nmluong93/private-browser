@@ -30,7 +30,11 @@ ADR 0008 left these out until script injection had its own review (roadmap
 - **No trusted scriptlets.** Resources named or aliased `trusted-*`
   (uBlock Origin's scriptlets that can set cookies or local storage),
   resources that ask for a permission, and resources that depend on a
-  dropped one are removed when the list is read. Publishers do not need
+  dropped one are removed when the list is read. Dependencies must name a
+  resource by its canonical name, not an alias: `adblock-rust` detects
+  dependency cycles by canonical name only, so an alias could make it
+  recurse until the stack overflows. Function names are at most 128 bytes,
+  since every call repeats them. Publishers do not need
   to mark them: `adblock-rust`'s own resource assembler sets no
   permission. Lists also get no permissions when parsed.
 - **Bounded.** At most 1,024 resources, each at most 256 KiB of base64,
@@ -62,7 +66,7 @@ ADR 0008 left these out until script injection had its own review (roadmap
 
 - A compromised list signing key could now run script in pages, not only
   block requests. Key handling (ADR 0007) already treats that key as
-  critical; this raises the stakes, so the threat model lists it as T14.
+  critical; this raises the stakes, so the threat model lists it as T15.
 - Resource licenses are the list publisher's concern: uBlock Origin's
   resources are GPL-3.0, so a publisher who ships them in a bundle must
   meet that license. The app's code contains none.

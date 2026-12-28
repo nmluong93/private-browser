@@ -33,8 +33,9 @@ const MAX_ALIASES: usize = 8;
 const MAX_DEPENDENCIES: usize = 16;
 /// Most scriptlet rules kept from all lists, and the longest rule line.
 /// With function-style resources a page's script is the resources it uses
-/// (each once) plus one call per matching rule, so these two bound it to a
-/// few tens of MB in the worst case, before the page limit drops it.
+/// (each once) plus one call per matching rule, and function names are at
+/// most 128 bytes, so these two bound it to a few tens of MB in the worst
+/// case, before the page limit drops it.
 pub const MAX_SCRIPTLET_RULES: usize = 20_000;
 const MAX_SCRIPTLET_RULE_BYTES: usize = 1024;
 
@@ -78,18 +79,21 @@ impl Resources {
             }
         }
         // Drop scriptlets whose helpers were dropped, until none is left
-        // (a dependency can depend on another).
+        // (a dependency can depend on another). Dependencies must use the
+        // canonical name: `adblock-rust` detects a cycle by canonical name
+        // only, so a dependency on an alias could recurse without end.
         loop {
-            let names: std::collections::HashSet<String> = kept
+            let names: std::collections::HashSet<&str> =
+                kept.iter().map(|r| r.name.as_str()).collect();
+            let keep: Vec<bool> = kept
                 .iter()
-                .flat_map(|r| std::iter::once(&r.name).chain(&r.aliases))
-                .cloned()
+                .map(|r| r.dependencies.iter().all(|d| names.contains(d.as_str())))
                 .collect();
-            let before = kept.len();
-            kept.retain(|r| r.dependencies.iter().all(|d| names.contains(d)));
-            if kept.len() == before {
+            if keep.iter().all(|k| *k) {
                 break;
             }
+            let mut flags = keep.into_iter();
+            kept.retain(|_| flags.next().unwrap_or(false));
         }
         Ok(Self(kept))
     }
@@ -157,7 +161,10 @@ fn is_named_function(js: &str) -> bool {
     let name_len = after_space
         .find(|c: char| c == '(' || c == ')' || c == '{' || c == '}' || c.is_whitespace())
         .unwrap_or(after_space.len());
-    name_len > 0 && after_space[name_len..].trim_start().starts_with('(')
+    // The name is repeated in every call: bound it like resource names.
+    name_len > 0
+        && name_len <= MAX_NAME_BYTES
+        && after_space[name_len..].trim_start().starts_with('(')
 }
 
 fn valid_name(name: &str) -> bool {
@@ -389,6 +396,33 @@ mod tests {
         let script = s.script_for("https://bank.example/");
         assert!(script.contains(r#"setConstant("a", "b")"#), "{script}");
         assert!(!script.contains("document.cookie"), "{script}");
+    }
+
+    #[test]
+    fn regression_a_dependency_on_an_alias_cannot_recurse_forever() {
+        let helper = r#"{"name":"a.fn","aliases":["b.fn"],"kind":{"mime":"fn/javascript"},"content":"ZnVuY3Rpb24gaCgpIHt9","dependencies":["b.fn"]}"#;
+        let user = resource("uses.js", r#""template""#, "function u() {}")
+            .replace(r#""aliases":[]"#, r#""aliases":[],"dependencies":["a.fn"]"#);
+        let parsed = Resources::parse(&format!("[{helper},{user},{}]", set_constant())).unwrap();
+        // The helper and the scriptlet that needs it are gone.
+        assert_eq!(parsed.len(), 1);
+        let s = PageScripts::new(
+            &[
+                FilterList::new("x.example##+js(uses)\nx.example##+js(set-constant, a, b)")
+                    .unwrap(),
+            ],
+            parsed,
+        );
+        let script = s.script_for("https://x.example/");
+        assert!(script.contains("setConstant"), "{script}");
+        assert!(!script.contains("function u"), "{script}");
+    }
+
+    #[test]
+    fn a_function_name_longer_than_a_resource_name_is_refused() {
+        let long = format!("function {}(a) {{}}", "f".repeat(MAX_NAME_BYTES + 1));
+        let json = format!("[{}]", resource("long.js", r#""template""#, &long));
+        assert!(Resources::parse(&json).unwrap().is_empty());
     }
 
     #[test]
