@@ -1,29 +1,40 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::{Decision, Matcher, RequestInfo};
+use crate::{Decision, Matcher, RequestInfo, SiteExceptions};
 
-/// A handle to the current [`Matcher`] that stays valid across rule
-/// updates: every clone sees the rules installed most recently.
+#[derive(Default)]
+struct Rules {
+    matcher: Option<Arc<Matcher>>,
+    exceptions: Arc<SiteExceptions>,
+}
+
+/// A handle to the current [`Matcher`] and per-site exceptions that stays
+/// valid across updates: every clone sees what was installed most recently.
 ///
 /// A network thread keeps one handle and calls [`decide`](Self::decide) for
 /// each request; the core swaps in new rules with
-/// [`replace`](Self::replace). Deciding takes a read lock only, so
-/// requests on many threads never wait on each other.
+/// [`replace`](Self::replace) and new exceptions with
+/// [`set_exceptions`](Self::set_exceptions). Deciding takes a read lock
+/// only, so requests on many threads never wait on each other.
 #[derive(Clone, Default)]
 pub struct SharedMatcher {
-    current: Arc<RwLock<Option<Arc<Matcher>>>>,
+    current: Arc<RwLock<Rules>>,
 }
 
 impl SharedMatcher {
     /// Decide one request with the current rules. Allows everything until
-    /// rules are installed.
+    /// rules are installed, and on pages of sites with shields turned off.
     pub fn decide(&self, request: &RequestInfo) -> Decision {
-        // Recover from poisoning: the value is a whole `Arc` swap, never
+        // Recover from poisoning: values are whole `Arc` swaps, never
         // half-written.
         let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
-        current
-            .as_deref()
-            .map_or(Decision::Allow, |m| m.decide(request))
+        let Some(matcher) = current.matcher.as_deref() else {
+            return Decision::Allow;
+        };
+        if current.exceptions.covers_url(request.source_url()) {
+            return Decision::Allow;
+        }
+        matcher.decide(request)
     }
 
     /// Whether rules are installed.
@@ -31,19 +42,28 @@ impl SharedMatcher {
         self.current
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .matcher
             .is_some()
     }
 
     /// Make `matcher` the current rules for every handle. The old matcher
     /// is freed once no request is using it.
     pub fn replace(&self, matcher: Matcher) {
-        let new = Some(Arc::new(matcher));
         // Build outside the lock; hold the write lock only for the swap.
-        let old = std::mem::replace(
-            &mut *self.current.write().unwrap_or_else(PoisonError::into_inner),
-            new,
-        );
+        let new = Some(Arc::new(matcher));
+        let old = std::mem::replace(&mut self.write().matcher, new);
         drop(old);
+    }
+
+    /// Make `exceptions` the current per-site exceptions for every handle.
+    pub fn set_exceptions(&self, exceptions: SiteExceptions) {
+        let new = Arc::new(exceptions);
+        let old = std::mem::replace(&mut self.write().exceptions, new);
+        drop(old);
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Rules> {
+        self.current.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -98,6 +118,23 @@ mod tests {
             .join()
             .unwrap();
         assert_eq!(d, Decision::Block);
+    }
+
+    #[test]
+    fn pages_on_excepted_sites_are_not_filtered() {
+        let shared = SharedMatcher::default();
+        let network_thread_copy = shared.clone();
+        shared.replace(matcher("||ads.example^"));
+        shared.set_exceptions(SiteExceptions::from_hosts(["news.example"]).unwrap());
+        assert_eq!(network_thread_copy.decide(&ad()), Decision::Allow);
+        let elsewhere = RequestInfo::new(
+            "https://ads.example/a.js",
+            "https://other.example/",
+            ResourceType::Script,
+        );
+        assert_eq!(network_thread_copy.decide(&elsewhere), Decision::Block);
+        shared.set_exceptions(SiteExceptions::new());
+        assert_eq!(network_thread_copy.decide(&ad()), Decision::Block);
     }
 
     #[test]

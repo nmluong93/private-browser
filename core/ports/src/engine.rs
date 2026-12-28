@@ -4,16 +4,123 @@ use crate::{EngineCapabilities, PortError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TabId(pub u64);
 
+/// Privacy settings the engine itself must enforce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnginePrivacy {
+    /// Block third-party cookies and partition storage per top-level site.
+    pub block_third_party_cookies: bool,
+    /// Send the `Sec-GPC: 1` Global Privacy Control header on every request.
+    pub send_gpc: bool,
+    /// Refuse plain-HTTP subresources and redirects (HTTPS-only mode).
+    pub https_only: bool,
+}
+
+/// Something that happened inside the engine, reported by the shell to the
+/// core (`Core::handle_engine_event`).
+///
+/// Events come from web content and are untrusted: the core validates and
+/// bounds every field before it reaches state.
+#[derive(Clone, PartialEq, Eq)]
+pub enum EngineEvent {
+    /// A page load started in the tab.
+    LoadStarted(TabId),
+    /// Load progress, 0 to 100.
+    Progress {
+        /// Tab.
+        tab: TabId,
+        /// Percent loaded; values over 100 are clamped.
+        percent: u8,
+    },
+    /// The page finished loading (or failed and stopped).
+    LoadFinished(TabId),
+    /// The tab's URL changed (redirect, history navigation, in-page link).
+    UrlChanged {
+        /// Tab.
+        tab: TabId,
+        /// New URL, as reported by the engine.
+        url: String,
+    },
+    /// The page title changed.
+    TitleChanged {
+        /// Tab.
+        tab: TabId,
+        /// New title, as reported by the page.
+        title: String,
+    },
+    /// The tab's back/forward history changed.
+    HistoryChanged {
+        /// Tab.
+        tab: TabId,
+        /// A back navigation is possible.
+        can_go_back: bool,
+        /// A forward navigation is possible.
+        can_go_forward: bool,
+    },
+    /// The engine blocked `count` requests in the tab (declarative engines
+    /// that can report it, or the shell's per-request path).
+    RequestsBlocked {
+        /// Tab.
+        tab: TabId,
+        /// Number of requests blocked since the last report.
+        count: u32,
+    },
+}
+
+// URLs and titles are user data: never print them.
+impl std::fmt::Debug for EngineEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LoadStarted(t) => write!(f, "LoadStarted({})", t.0),
+            Self::Progress { tab, percent } => write!(f, "Progress({}, {percent})", tab.0),
+            Self::LoadFinished(t) => write!(f, "LoadFinished({})", t.0),
+            Self::UrlChanged { tab, .. } => write!(f, "UrlChanged({})", tab.0),
+            Self::TitleChanged { tab, .. } => write!(f, "TitleChanged({})", tab.0),
+            Self::HistoryChanged {
+                tab,
+                can_go_back,
+                can_go_forward,
+            } => write!(
+                f,
+                "HistoryChanged({}, {can_go_back}, {can_go_forward})",
+                tab.0
+            ),
+            Self::RequestsBlocked { tab, count } => {
+                write!(f, "RequestsBlocked({}, {count})", tab.0)
+            }
+        }
+    }
+}
+
+impl EngineEvent {
+    /// The tab the event is about.
+    pub fn tab(&self) -> TabId {
+        match self {
+            Self::LoadStarted(t) | Self::LoadFinished(t) => *t,
+            Self::Progress { tab, .. }
+            | Self::UrlChanged { tab, .. }
+            | Self::TitleChanged { tab, .. }
+            | Self::HistoryChanged { tab, .. }
+            | Self::RequestsBlocked { tab, .. } => *tab,
+        }
+    }
+}
+
 /// The web engine adapter implemented by each shell (WKWebView, GeckoView, ...).
 ///
 /// # Contract
 /// - [`capabilities`](Self::capabilities) is constant for the adapter's lifetime.
 /// - `open_tab` with an id that is already open returns `Ok(())` and changes nothing.
-/// - `close_tab` and `load_url` on an unknown id return [`PortError::UnknownTab`].
+/// - Every per-tab method on an unknown id returns [`PortError::UnknownTab`].
 /// - `open_tab(.., private = true)` must use a non-persistent data store; if the
 ///   engine cannot, `capabilities().private_sessions` must be `false` and the
 ///   call returns [`PortError::Unsupported`].
+/// - `go_back` / `go_forward` with nothing to go to, and `stop` with nothing
+///   loading, return `Ok(())` and change nothing.
+/// - `apply_privacy` applies to all tabs, open and future, and replaces the
+///   previous settings.
 /// - URLs passed in have already been cleaned by the core; adapters must not log them.
+/// - Adapters report what happens in the engine back through
+///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
     /// Features this engine supports.
     fn capabilities(&self) -> EngineCapabilities;
@@ -23,4 +130,63 @@ pub trait EnginePort: Send + Sync {
     fn close_tab(&self, id: TabId) -> Result<(), PortError>;
     /// Navigate a tab to `url`.
     fn load_url(&self, id: TabId, url: &str) -> Result<(), PortError>;
+    /// Go one step back in the tab's history.
+    fn go_back(&self, id: TabId) -> Result<(), PortError>;
+    /// Go one step forward in the tab's history.
+    fn go_forward(&self, id: TabId) -> Result<(), PortError>;
+    /// Reload the current page.
+    fn reload(&self, id: TabId) -> Result<(), PortError>;
+    /// Stop loading the current page.
+    fn stop(&self, id: TabId) -> Result<(), PortError>;
+    /// Enforce these privacy settings in the engine.
+    fn apply_privacy(&self, settings: EnginePrivacy) -> Result<(), PortError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_debug_output_hides_urls_and_titles() {
+        let e = EngineEvent::UrlChanged {
+            tab: TabId(3),
+            url: "https://secret.example/?q=private".into(),
+        };
+        let t = EngineEvent::TitleChanged {
+            tab: TabId(3),
+            title: "My bank statement".into(),
+        };
+        for shown in [format!("{e:?}"), format!("{t:?}")] {
+            assert!(
+                !shown.contains("secret") && !shown.contains("bank"),
+                "{shown}"
+            );
+            assert!(shown.contains('3'), "{shown}");
+        }
+    }
+
+    #[test]
+    fn every_event_names_its_tab() {
+        let tab = TabId(9);
+        let events = [
+            EngineEvent::LoadStarted(tab),
+            EngineEvent::Progress { tab, percent: 5 },
+            EngineEvent::LoadFinished(tab),
+            EngineEvent::UrlChanged {
+                tab,
+                url: String::new(),
+            },
+            EngineEvent::TitleChanged {
+                tab,
+                title: String::new(),
+            },
+            EngineEvent::HistoryChanged {
+                tab,
+                can_go_back: true,
+                can_go_forward: false,
+            },
+            EngineEvent::RequestsBlocked { tab, count: 1 },
+        ];
+        assert!(events.iter().all(|e| e.tab() == tab));
+    }
 }

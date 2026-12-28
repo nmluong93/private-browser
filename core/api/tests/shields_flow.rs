@@ -117,7 +117,7 @@ fn engine_rejecting_rules_keeps_the_previous_rules() {
     let before = target.rule_count();
     let broken = Compiled::Rules(RulePayload {
         format: RuleFormat::WebKitContentRules,
-        bytes: b"[{".to_vec(),
+        bytes: b"[{]".to_vec(),
     });
     assert!(matches!(core.install_rules(broken), Err(Error::Port(_))));
     assert_eq!(target.rule_count(), before);

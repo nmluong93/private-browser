@@ -146,3 +146,36 @@ proptest! {
         }
     }
 }
+
+mod site_exceptions {
+    use pb_shields::SiteExceptions;
+    use proptest::prelude::*;
+
+    /// Reference: the host is a listed site or a subdomain of one.
+    fn naive_covers(sites: &[String], host: &str) -> bool {
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        sites
+            .iter()
+            .any(|s| host == s || host.ends_with(&format!(".{s}")))
+    }
+
+    proptest! {
+        #[test]
+        fn lookups_match_a_naive_suffix_check(
+            sites in prop::collection::vec("[a-c]{1,2}(\\.[a-c]{1,2}){0,2}", 0..6),
+            host in "(www\\.)?[a-c]{1,2}(\\.[a-c]{1,2}){0,3}",
+            path in "(/[a-z]{0,4})?",
+        ) {
+            let set = SiteExceptions::from_hosts(&sites).unwrap();
+            let url = format!("https://{host}{path}");
+            prop_assert_eq!(set.covers_url(&url), naive_covers(set.hosts(), &host), "{}", url);
+        }
+
+        #[test]
+        fn arbitrary_urls_never_panic(url in ".{0,100}") {
+            let set = SiteExceptions::from_hosts(["a.test"]).unwrap();
+            let _ = set.covers_url(&url);
+            let _ = set.covers_host(&url);
+        }
+    }
+}

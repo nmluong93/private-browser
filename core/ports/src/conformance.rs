@@ -49,6 +49,42 @@ pub fn engine(engine: &dyn EnginePort) {
         Err(PortError::UnknownTab(1)),
         "loading in an unknown tab must fail with UnknownTab"
     );
+    for (name, r) in [
+        ("go_back", engine.go_back(id)),
+        ("go_forward", engine.go_forward(id)),
+        ("reload", engine.reload(id)),
+        ("stop", engine.stop(id)),
+    ] {
+        assert_eq!(r, Err(PortError::UnknownTab(1)), "{name} on an unknown tab");
+    }
+
+    // History moves with nothing to go to are harmless no-ops.
+    let id = TabId(3);
+    engine.open_tab(id, false).unwrap();
+    engine
+        .go_back(id)
+        .expect("go_back with no history must be a no-op");
+    engine
+        .go_forward(id)
+        .expect("go_forward with no history must be a no-op");
+    engine
+        .stop(id)
+        .expect("stop with nothing loading must be a no-op");
+    engine.load_url(id, "https://example.org/a").unwrap();
+    engine.load_url(id, "https://example.org/b").unwrap();
+    engine.go_back(id).unwrap();
+    engine.go_forward(id).unwrap();
+    engine.reload(id).unwrap();
+    engine.close_tab(id).unwrap();
+
+    let settings = crate::EnginePrivacy {
+        block_third_party_cookies: true,
+        send_gpc: true,
+        https_only: true,
+    };
+    engine
+        .apply_privacy(settings)
+        .expect("apply_privacy must accept the most private settings");
 
     let private = engine.open_tab(TabId(2), true);
     if caps.private_sessions {

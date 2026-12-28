@@ -6,11 +6,15 @@ use pb_ports::{RuleFormat, RulePayload};
 use serde_json::Value;
 
 use crate::list::check_count;
-use crate::{Error, FilterList};
+use crate::{Error, FilterList, SiteExceptions};
 
 /// Most rules WebKit accepts in one content-rule list. Apple states the
 /// limit as 150,000 (Apple Developer Forums thread 734111).
 pub const MAX_WEBKIT_RULES: usize = 150_000;
+
+/// Rules kept free in every compiled list for the per-site exception rule
+/// added by [`append_site_exceptions`].
+const RESERVED_RULES: usize = 1;
 
 /// Compile network and cosmetic rules into one WebKit rule list.
 ///
@@ -32,10 +36,11 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
                 .filter(|r| matches!(r.action.typ, CbType::Block)),
         );
     }
-    if rules.len() > MAX_WEBKIT_RULES {
+    let limit = MAX_WEBKIT_RULES - RESERVED_RULES;
+    if rules.len() > limit {
         return Err(Error::TooManyRules {
             count: rules.len(),
-            limit: MAX_WEBKIT_RULES,
+            limit,
         });
     }
     let mut values = rules
@@ -49,6 +54,37 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
         format: RuleFormat::WebKitContentRules,
         bytes,
     })
+}
+
+/// Add one final rule that turns every earlier rule off on the excepted
+/// sites (and their subdomains). WebKit matches `if-domain` against the
+/// page's main document, so third-party requests on those pages load too.
+pub(crate) fn append_site_exceptions(
+    bytes: &[u8],
+    exceptions: &SiteExceptions,
+) -> Result<Vec<u8>, Error> {
+    let body = bytes
+        .strip_prefix(b"[")
+        .and_then(|b| b.strip_suffix(b"]"))
+        .ok_or(Error::CompileFailed)?;
+    if exceptions.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    let domains: Vec<String> = exceptions.hosts().iter().map(|h| format!("*{h}")).collect();
+    let rule = serde_json::json!({
+        "trigger": { "url-filter": ".*", "if-domain": domains },
+        "action": { "type": "ignore-previous-rules" },
+    });
+    let rule = serde_json::to_vec(&rule).map_err(|_| Error::CompileFailed)?;
+    let mut out = Vec::with_capacity(bytes.len() + rule.len() + 1);
+    out.push(b'[');
+    out.extend_from_slice(body);
+    if !body.is_empty() {
+        out.push(b',');
+    }
+    out.extend_from_slice(&rule);
+    out.push(b']');
+    Ok(out)
 }
 
 fn to_content_blocking(texts: impl Iterator<Item = String>) -> Result<Vec<CbRule>, Error> {
@@ -220,15 +256,41 @@ mod tests {
             .map(|i| format!("||host{i}.example^\n"))
             .collect();
         let out = compile(vec![FilterList::new(text).unwrap()]);
+        // One slot stays free for the site-exception rule.
+        let limit = MAX_WEBKIT_RULES - RESERVED_RULES;
         assert!(
-            matches!(
-                out,
-                Err(Error::TooManyRules {
-                    limit: MAX_WEBKIT_RULES,
-                    ..
-                })
-            ),
+            matches!(out, Err(Error::TooManyRules { limit: l, .. }) if l == limit),
             "{out:?}"
+        );
+    }
+
+    #[test]
+    fn site_exceptions_add_one_final_ignore_rule_for_those_domains() {
+        let payload = compile(vec![FilterList::new("||ads.example^").unwrap()]).unwrap();
+        let ex = SiteExceptions::from_hosts(["a.test", "b.test"]).unwrap();
+        let bytes = append_site_exceptions(&payload.bytes, &ex).unwrap();
+        let rules: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        let last = rules.last().unwrap();
+        assert_eq!(last["action"]["type"], "ignore-previous-rules");
+        assert_eq!(
+            last["trigger"]["if-domain"],
+            serde_json::json!(["*a.test", "*b.test"])
+        );
+        assert_eq!(rules.len(), actions(&rules_for("||ads.example^")).len() + 1);
+    }
+
+    #[test]
+    fn site_exceptions_work_on_an_empty_list_and_no_exceptions_change_nothing() {
+        let empty = compile(Vec::new()).unwrap();
+        let ex = SiteExceptions::from_hosts(["a.test"]).unwrap();
+        let bytes = append_site_exceptions(&empty.bytes, &ex).unwrap();
+        let rules: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(rules.len(), 1);
+        let same = append_site_exceptions(&empty.bytes, &SiteExceptions::new()).unwrap();
+        assert_eq!(same, empty.bytes);
+        assert_eq!(
+            append_site_exceptions(b"not json", &ex),
+            Err(Error::CompileFailed)
         );
     }
 }

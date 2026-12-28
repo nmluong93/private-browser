@@ -1,30 +1,49 @@
+use std::sync::Arc;
+
 use pb_ports::TabId;
 
-use crate::{Command, Effect, Error};
+use crate::{Command, Effect, Error, RestoredTab, Tab};
 
-/// One tab as seen by the UI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tab {
-    /// Stable id.
-    pub id: TabId,
-    /// Last URL requested, if any.
-    pub url: Option<String>,
-    /// Whether the tab uses a non-persistent data store.
-    pub private: bool,
+/// Most tabs open at once. Opening or restoring past this fails.
+pub const MAX_TABS: usize = 500;
+/// Most closed tabs remembered for [`Command::ReopenClosedTab`].
+pub const MAX_CLOSED_TABS: usize = 25;
+
+/// A closed non-private tab that can be reopened.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ClosedTab {
+    url: String,
+    title: Option<String>,
+    index: usize,
 }
 
-/// All browser state the UI renders. Cloning gives an immutable snapshot.
+/// All browser state the UI renders.
+///
+/// Cloning is O(1): tabs are shared behind `Arc`s and copied only when a
+/// command changes them, so a snapshot per frame or per event is cheap.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BrowserState {
-    tabs: Vec<Tab>,
+    tabs: Arc<Vec<Arc<Tab>>>,
     active: Option<TabId>,
     next_id: u64,
+    closed: Arc<Vec<ClosedTab>>,
+}
+
+impl std::fmt::Debug for ClosedTab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ClosedTab({})", self.index)
+    }
 }
 
 impl BrowserState {
     /// Tabs in display order.
-    pub fn tabs(&self) -> &[Tab] {
+    pub fn tabs(&self) -> &[Arc<Tab>] {
         &self.tabs
+    }
+
+    /// One tab by id.
+    pub fn tab(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().find(|t| t.id == id).map(Arc::as_ref)
     }
 
     /// The focused tab, if any.
@@ -32,189 +51,293 @@ impl BrowserState {
         self.active
     }
 
+    /// The focused tab's data, if any.
+    pub fn active_tab(&self) -> Option<&Tab> {
+        self.active.and_then(|id| self.tab(id))
+    }
+
+    /// Whether [`Command::ReopenClosedTab`] has a tab to reopen.
+    pub fn can_reopen_closed_tab(&self) -> bool {
+        !self.closed.is_empty()
+    }
+
     /// Apply a command and return the engine effects it requires.
     ///
     /// On error the state is unchanged.
     pub fn apply(&mut self, cmd: Command) -> Result<Vec<Effect>, Error> {
         match cmd {
-            Command::OpenTab { url, private } => Ok(self.open_tab(url, private)),
+            Command::OpenTab { url, private } => self.open_tab(url, private),
             Command::CloseTab(id) => self.close_tab(id),
-            Command::ActivateTab(id) => {
-                self.index_of(id)?;
-                self.active = Some(id);
-                Ok(Vec::new())
-            }
-            Command::Navigate { tab, url } => {
-                let i = self.index_of(tab)?;
-                self.tabs[i].url = Some(url.clone());
-                Ok(vec![Effect::LoadUrl(tab, url)])
-            }
+            Command::ActivateTab(id) => self.activate(id),
+            Command::Navigate { tab, url } => self.navigate(tab, url),
+            Command::GoBack(id) => self.history_move(id, true),
+            Command::GoForward(id) => self.history_move(id, false),
+            Command::Reload(id) => self.reload(id),
+            Command::Stop(id) => self.stop(id),
+            Command::ReopenClosedTab => self.reopen_closed(),
+            Command::CloseAllPrivateTabs => self.close_all_private(),
+            Command::DiscardTab(id) => self.discard(id),
+            Command::DiscardBackgroundTabs => Ok(self.discard_background()),
+            Command::RestoreTabs { tabs, active } => self.restore(tabs, active),
         }
     }
 
-    fn open_tab(&mut self, url: Option<String>, private: bool) -> Vec<Effect> {
-        self.next_id += 1;
-        let id = TabId(self.next_id);
-        self.tabs.push(Tab {
-            id,
-            url: url.clone(),
-            private,
-        });
+    fn open_tab(&mut self, url: Option<String>, private: bool) -> Result<Vec<Effect>, Error> {
+        let index = self.tabs.len();
+        self.insert_tab(index, url, None, private)
+    }
+
+    fn insert_tab(
+        &mut self,
+        index: usize,
+        url: Option<String>,
+        title: Option<String>,
+        private: bool,
+    ) -> Result<Vec<Effect>, Error> {
+        if self.tabs.len() >= MAX_TABS {
+            return Err(Error::TooManyTabs { limit: MAX_TABS });
+        }
+        let id = self.allocate_id();
+        let mut tab = Tab::new(id, url.clone(), private);
+        tab.title = title;
+        let index = index.min(self.tabs.len());
+        Arc::make_mut(&mut self.tabs).insert(index, Arc::new(tab));
         self.active = Some(id);
 
         let mut effects = vec![Effect::OpenTab { id, private }];
-        if let Some(url) = url {
-            effects.push(Effect::LoadUrl(id, url));
-        }
-        effects
+        effects.extend(url.map(|url| Effect::LoadUrl(id, url)));
+        Ok(effects)
+    }
+
+    fn allocate_id(&mut self) -> TabId {
+        self.next_id += 1;
+        TabId(self.next_id)
     }
 
     fn close_tab(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
-        self.tabs.remove(i);
+        let tab = Arc::make_mut(&mut self.tabs).remove(i);
+        if !tab.private {
+            if let Some(url) = tab.url.clone() {
+                self.remember_closed(ClosedTab {
+                    url,
+                    title: tab.title.clone(),
+                    index: i,
+                });
+            }
+        }
         if self.active == Some(id) {
             // Focus the tab that slid into this position, else the new last tab.
             self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
         }
+        let mut effects = Vec::with_capacity(3);
+        if !tab.discarded {
+            effects.push(Effect::CloseTab(id));
+        }
+        effects.extend(self.wake_active()?);
+        Ok(effects)
+    }
+
+    fn remember_closed(&mut self, closed: ClosedTab) {
+        let stack = Arc::make_mut(&mut self.closed);
+        if stack.len() == MAX_CLOSED_TABS {
+            stack.remove(0);
+        }
+        stack.push(closed);
+    }
+
+    fn activate(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
+        self.index_of(id)?;
+        self.active = Some(id);
+        self.wake_active()
+    }
+
+    /// Reopen the active tab in the engine if it is discarded, so the
+    /// visible tab always has a view.
+    fn wake_active(&mut self) -> Result<Vec<Effect>, Error> {
+        let Some(id) = self.active else {
+            return Ok(Vec::new());
+        };
+        let i = self.index_of(id)?;
+        if !self.tabs[i].discarded {
+            return Ok(Vec::new());
+        }
+        Ok(self.reopen_in_engine(i))
+    }
+
+    fn reopen_in_engine(&mut self, i: usize) -> Vec<Effect> {
+        let tab = self.tab_mut(i);
+        tab.discarded = false;
+        let mut effects = vec![Effect::OpenTab {
+            id: tab.id,
+            private: tab.private,
+        }];
+        if let Some(url) = &tab.url {
+            tab.loading = true;
+            effects.push(Effect::LoadUrl(tab.id, url.clone()));
+        }
+        effects
+    }
+
+    fn navigate(&mut self, id: TabId, url: String) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        let mut effects = Vec::with_capacity(2);
+        if self.tabs[i].discarded {
+            let tab = self.tab_mut(i);
+            tab.discarded = false;
+            effects.push(Effect::OpenTab {
+                id,
+                private: tab.private,
+            });
+        }
+        let tab = self.tab_mut(i);
+        tab.url = Some(url.clone());
+        tab.title = None;
+        tab.loading = true;
+        tab.progress = 0;
+        tab.blocked_count = 0;
+        effects.push(Effect::LoadUrl(id, url));
+        Ok(effects)
+    }
+
+    fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
+        let tab = &self.tabs[self.index_of(id)?];
+        if back {
+            if !tab.can_go_back {
+                return Err(Error::CannotGoBack(id.0));
+            }
+            Ok(vec![Effect::GoBack(id)])
+        } else {
+            if !tab.can_go_forward {
+                return Err(Error::CannotGoForward(id.0));
+            }
+            Ok(vec![Effect::GoForward(id)])
+        }
+    }
+
+    fn reload(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.tabs[i].discarded {
+            return Ok(self.reopen_in_engine(i));
+        }
+        let tab = self.tab_mut(i);
+        tab.loading = true;
+        tab.progress = 0;
+        tab.blocked_count = 0;
+        Ok(vec![Effect::Reload(id)])
+    }
+
+    fn stop(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.tabs[i].discarded {
+            return Ok(Vec::new());
+        }
+        self.tab_mut(i).loading = false;
+        Ok(vec![Effect::Stop(id)])
+    }
+
+    fn reopen_closed(&mut self) -> Result<Vec<Effect>, Error> {
+        let Some(closed) = self.closed.last().cloned() else {
+            return Err(Error::NothingToReopen);
+        };
+        let effects = self.insert_tab(closed.index, Some(closed.url), closed.title, false)?;
+        Arc::make_mut(&mut self.closed).pop();
+        Ok(effects)
+    }
+
+    fn close_all_private(&mut self) -> Result<Vec<Effect>, Error> {
+        let mut effects: Vec<Effect> = self
+            .tabs
+            .iter()
+            .filter(|t| t.private && !t.discarded)
+            .map(|t| Effect::CloseTab(t.id))
+            .collect();
+        if !self.tabs.iter().any(|t| t.private) {
+            return Ok(effects);
+        }
+        let active_was_private = self.active_tab().is_some_and(|t| t.private);
+        // Normal tabs before the active one: the nearest of them gets focus.
+        let normal_before = self
+            .tabs
+            .iter()
+            .take_while(|t| Some(t.id) != self.active)
+            .filter(|t| !t.private)
+            .count();
+        Arc::make_mut(&mut self.tabs).retain(|t| !t.private);
+        if active_was_private {
+            self.active = self.tabs.get(normal_before.saturating_sub(1)).map(|t| t.id);
+            effects.extend(self.wake_active()?);
+        }
+        Ok(effects)
+    }
+
+    fn discard(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.active == Some(id) {
+            return Err(Error::CannotDiscardActiveTab(id.0));
+        }
+        if self.tabs[i].discarded {
+            return Ok(Vec::new());
+        }
+        self.tab_mut(i).discard();
         Ok(vec![Effect::CloseTab(id)])
     }
 
-    fn index_of(&self, id: TabId) -> Result<usize, Error> {
+    fn discard_background(&mut self) -> Vec<Effect> {
+        let active = self.active;
+        let mut effects = Vec::new();
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            if t.discarded || t.private || Some(t.id) == active {
+                continue;
+            }
+            let tab = self.tab_mut(i);
+            tab.discard();
+            effects.push(Effect::CloseTab(tab.id));
+        }
+        effects
+    }
+
+    fn restore(
+        &mut self,
+        restored: Vec<RestoredTab>,
+        active: Option<usize>,
+    ) -> Result<Vec<Effect>, Error> {
+        if self.tabs.len() + restored.len() > MAX_TABS {
+            return Err(Error::TooManyTabs { limit: MAX_TABS });
+        }
+        let mut focus = None;
+        let tabs = Arc::make_mut(&mut self.tabs);
+        tabs.reserve(restored.len());
+        for (n, r) in restored.into_iter().enumerate() {
+            self.next_id += 1;
+            let id = TabId(self.next_id);
+            let mut tab = Tab::new(id, Some(r.url), false);
+            tab.title = r.title;
+            tab.discarded = true;
+            tabs.push(Arc::new(tab));
+            if active == Some(n) {
+                focus = Some(id);
+            }
+        }
+        // Without a saved focus, a browser with no tab shown shows the last one.
+        if let Some(id) = focus.or_else(|| self.active.or(self.tabs.last().map(|t| t.id))) {
+            self.active = Some(id);
+        }
+        self.wake_active()
+    }
+
+    pub(crate) fn index_of(&self, id: TabId) -> Result<usize, Error> {
         self.tabs
             .iter()
             .position(|t| t.id == id)
             .ok_or(Error::UnknownTab(id.0))
     }
+
+    pub(crate) fn tab_mut(&mut self, i: usize) -> &mut Tab {
+        Arc::make_mut(&mut Arc::make_mut(&mut self.tabs)[i])
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn open(state: &mut BrowserState, url: Option<&str>) -> TabId {
-        state
-            .apply(Command::OpenTab {
-                url: url.map(str::to_owned),
-                private: false,
-            })
-            .unwrap();
-        state.active().unwrap()
-    }
-
-    #[test]
-    fn opening_a_tab_focuses_it_and_asks_engine_to_open_and_load() {
-        let mut s = BrowserState::default();
-        let effects = s
-            .apply(Command::OpenTab {
-                url: Some("https://a.test/".into()),
-                private: true,
-            })
-            .unwrap();
-        let id = s.active().unwrap();
-        assert_eq!(
-            effects,
-            vec![
-                Effect::OpenTab { id, private: true },
-                Effect::LoadUrl(id, "https://a.test/".into()),
-            ]
-        );
-        assert!(s.tabs()[0].private);
-    }
-
-    #[test]
-    fn opening_a_blank_tab_does_not_load_anything() {
-        let mut s = BrowserState::default();
-        let effects = s
-            .apply(Command::OpenTab {
-                url: None,
-                private: false,
-            })
-            .unwrap();
-        assert_eq!(effects.len(), 1);
-    }
-
-    #[test]
-    fn tab_ids_are_never_reused() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        s.apply(Command::CloseTab(a)).unwrap();
-        let b = open(&mut s, None);
-        assert_ne!(a, b);
-    }
-
-    #[test]
-    fn closing_active_tab_focuses_the_next_one() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        let b = open(&mut s, None);
-        let _c = open(&mut s, None);
-        s.apply(Command::ActivateTab(a)).unwrap();
-        s.apply(Command::CloseTab(a)).unwrap();
-        assert_eq!(s.active(), Some(b));
-    }
-
-    #[test]
-    fn closing_last_positioned_active_tab_focuses_the_previous_one() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        let b = open(&mut s, None);
-        s.apply(Command::CloseTab(b)).unwrap();
-        assert_eq!(s.active(), Some(a));
-    }
-
-    #[test]
-    fn closing_an_inactive_tab_keeps_focus() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        let b = open(&mut s, None);
-        s.apply(Command::CloseTab(a)).unwrap();
-        assert_eq!(s.active(), Some(b));
-    }
-
-    #[test]
-    fn closing_the_only_tab_leaves_no_active_tab() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        s.apply(Command::CloseTab(a)).unwrap();
-        assert!(s.tabs().is_empty());
-        assert_eq!(s.active(), None);
-    }
-
-    #[test]
-    fn navigate_updates_url_and_emits_load() {
-        let mut s = BrowserState::default();
-        let a = open(&mut s, None);
-        let effects = s
-            .apply(Command::Navigate {
-                tab: a,
-                url: "https://b.test/".into(),
-            })
-            .unwrap();
-        assert_eq!(effects, vec![Effect::LoadUrl(a, "https://b.test/".into())]);
-        assert_eq!(s.tabs()[0].url.as_deref(), Some("https://b.test/"));
-    }
-
-    #[test]
-    fn commands_on_unknown_tab_fail_and_leave_state_unchanged() {
-        let mut s = BrowserState::default();
-        open(&mut s, None);
-        let before = s.clone();
-        let ghost = TabId(999);
-        assert_eq!(
-            s.apply(Command::CloseTab(ghost)),
-            Err(Error::UnknownTab(999))
-        );
-        assert_eq!(
-            s.apply(Command::ActivateTab(ghost)),
-            Err(Error::UnknownTab(999))
-        );
-        assert_eq!(
-            s.apply(Command::Navigate {
-                tab: ghost,
-                url: "https://x.test/".into()
-            }),
-            Err(Error::UnknownTab(999))
-        );
-        assert_eq!(s, before);
-    }
-}
+mod tests;

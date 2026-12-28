@@ -10,8 +10,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
-    EngineCapabilities, EnginePort, PlatformPort, PortError, RuleFormat, RulePayload, SecureStore,
-    ShieldsTarget, TabId,
+    EngineCapabilities, EnginePort, EnginePrivacy, PlatformPort, PortError, RuleFormat,
+    RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 
 /// A call recorded by [`FakeEngine`].
@@ -28,15 +28,57 @@ pub enum EngineCall {
     Close(TabId),
     /// `load_url` was called.
     Load(TabId, String),
+    /// `go_back` was called.
+    Back(TabId),
+    /// `go_forward` was called.
+    Forward(TabId),
+    /// `reload` was called.
+    Reload(TabId),
+    /// `stop` was called.
+    Stop(TabId),
 }
 
-/// Engine fake that records calls and tracks open tabs.
+/// What the fake engine knows about one tab.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FakeTab {
+    /// Opened as private.
+    pub private: bool,
+    /// Pages visited, oldest first.
+    pub history: Vec<String>,
+    /// Index of the current page in `history`.
+    pub current: Option<usize>,
+}
+
+impl FakeTab {
+    /// URL of the current page.
+    pub fn url(&self) -> Option<&str> {
+        self.current
+            .and_then(|i| self.history.get(i))
+            .map(String::as_str)
+    }
+
+    /// A back navigation is possible.
+    pub fn can_go_back(&self) -> bool {
+        self.current.is_some_and(|i| i > 0)
+    }
+
+    /// A forward navigation is possible.
+    pub fn can_go_forward(&self) -> bool {
+        self.current.is_some_and(|i| i + 1 < self.history.len())
+    }
+}
+
+/// Engine fake that records calls and simulates tabs with history, like a
+/// real engine: loading a page drops forward history; back and forward
+/// move through it.
 #[derive(Debug, Default)]
 pub struct FakeEngine {
     caps: EngineCapabilities,
     fail_loads: bool,
-    open: Mutex<BTreeMap<TabId, bool>>,
+    fail_closes: bool,
+    tabs: Mutex<BTreeMap<TabId, FakeTab>>,
     calls: Mutex<Vec<EngineCall>>,
+    privacy: Mutex<Option<EnginePrivacy>>,
 }
 
 impl FakeEngine {
@@ -59,6 +101,17 @@ impl FakeEngine {
         }
     }
 
+    /// A fault-injection fake whose `close_tab` always fails with
+    /// [`PortError::Platform`] and keeps the tab. Breaks the engine
+    /// contract; use it only to test failure handling.
+    pub fn with_failing_closes(caps: EngineCapabilities) -> Self {
+        Self {
+            caps,
+            fail_closes: true,
+            ..Self::default()
+        }
+    }
+
     /// All calls received so far, in order.
     pub fn calls(&self) -> Vec<EngineCall> {
         lock(&self.calls).clone()
@@ -66,7 +119,30 @@ impl FakeEngine {
 
     /// Ids of currently open tabs.
     pub fn open_tabs(&self) -> Vec<TabId> {
-        lock(&self.open).keys().copied().collect()
+        lock(&self.tabs).keys().copied().collect()
+    }
+
+    /// The engine's view of one tab.
+    pub fn tab(&self, id: TabId) -> Option<FakeTab> {
+        lock(&self.tabs).get(&id).cloned()
+    }
+
+    /// Privacy settings last applied.
+    pub fn privacy(&self) -> Option<EnginePrivacy> {
+        *lock(&self.privacy)
+    }
+
+    fn with_tab(
+        &self,
+        id: TabId,
+        call: EngineCall,
+        f: impl FnOnce(&mut FakeTab),
+    ) -> Result<(), PortError> {
+        let mut tabs = lock(&self.tabs);
+        let tab = tabs.get_mut(&id).ok_or(PortError::UnknownTab(id.0))?;
+        f(tab);
+        lock(&self.calls).push(call);
+        Ok(())
     }
 }
 
@@ -80,12 +156,18 @@ impl EnginePort for FakeEngine {
             return Err(PortError::Unsupported);
         }
         lock(&self.calls).push(EngineCall::Open { id, private });
-        lock(&self.open).entry(id).or_insert(private);
+        lock(&self.tabs).entry(id).or_insert(FakeTab {
+            private,
+            ..FakeTab::default()
+        });
         Ok(())
     }
 
     fn close_tab(&self, id: TabId) -> Result<(), PortError> {
-        if lock(&self.open).remove(&id).is_none() {
+        if self.fail_closes {
+            return Err(PortError::Platform("injected close failure".into()));
+        }
+        if lock(&self.tabs).remove(&id).is_none() {
             return Err(PortError::UnknownTab(id.0));
         }
         lock(&self.calls).push(EngineCall::Close(id));
@@ -93,13 +175,46 @@ impl EnginePort for FakeEngine {
     }
 
     fn load_url(&self, id: TabId, url: &str) -> Result<(), PortError> {
-        if !lock(&self.open).contains_key(&id) {
+        if !lock(&self.tabs).contains_key(&id) {
             return Err(PortError::UnknownTab(id.0));
         }
         if self.fail_loads {
             return Err(PortError::Platform("injected load failure".into()));
         }
-        lock(&self.calls).push(EngineCall::Load(id, url.to_owned()));
+        self.with_tab(id, EngineCall::Load(id, url.to_owned()), |t| {
+            let keep = t.current.map_or(0, |i| i + 1);
+            t.history.truncate(keep);
+            t.history.push(url.to_owned());
+            t.current = Some(t.history.len() - 1);
+        })
+    }
+
+    fn go_back(&self, id: TabId) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::Back(id), |t| {
+            if t.can_go_back() {
+                t.current = t.current.map(|i| i - 1);
+            }
+        })
+    }
+
+    fn go_forward(&self, id: TabId) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::Forward(id), |t| {
+            if t.can_go_forward() {
+                t.current = t.current.map(|i| i + 1);
+            }
+        })
+    }
+
+    fn reload(&self, id: TabId) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::Reload(id), |_| {})
+    }
+
+    fn stop(&self, id: TabId) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::Stop(id), |_| {})
+    }
+
+    fn apply_privacy(&self, settings: EnginePrivacy) -> Result<(), PortError> {
+        *lock(&self.privacy) = Some(settings);
         Ok(())
     }
 }
@@ -204,4 +319,49 @@ impl ShieldsTarget for RecordingShieldsTarget {
 /// Fakes are test-only, so a poisoned lock should not hide the original failure.
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_engine_history_behaves_like_a_browser() {
+        let e = FakeEngine::default();
+        let id = TabId(1);
+        e.open_tab(id, false).unwrap();
+        for u in [
+            "https://a.example/",
+            "https://b.example/",
+            "https://c.example/",
+        ] {
+            e.load_url(id, u).unwrap();
+        }
+        e.go_back(id).unwrap();
+        e.go_back(id).unwrap();
+        let t = e.tab(id).unwrap();
+        assert_eq!(t.url(), Some("https://a.example/"));
+        assert!(!t.can_go_back() && t.can_go_forward());
+
+        e.load_url(id, "https://d.example/").unwrap();
+        let t = e.tab(id).unwrap();
+        assert_eq!(t.history, vec!["https://a.example/", "https://d.example/"]);
+        assert!(
+            t.can_go_back() && !t.can_go_forward(),
+            "loading drops forward history"
+        );
+    }
+
+    #[test]
+    fn fake_engine_remembers_privacy_settings() {
+        let e = FakeEngine::default();
+        assert_eq!(e.privacy(), None);
+        let s = EnginePrivacy {
+            block_third_party_cookies: true,
+            send_gpc: false,
+            https_only: true,
+        };
+        e.apply_privacy(s).unwrap();
+        assert_eq!(e.privacy(), Some(s));
+    }
 }

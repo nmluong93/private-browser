@@ -5,7 +5,7 @@ mod webkit;
 
 use pb_ports::{RuleFormat, RulePayload};
 
-use crate::{BlockingStrategy, Error, FilterList, Matcher};
+use crate::{BlockingStrategy, Error, FilterList, Matcher, SiteExceptions};
 
 pub use webkit::MAX_WEBKIT_RULES;
 
@@ -38,6 +38,22 @@ pub fn compile(strategy: BlockingStrategy, lists: Vec<FilterList>) -> Result<Com
             webkit::compile(lists).map(Compiled::Rules)
         }
         BlockingStrategy::Declarative(format) => Err(Error::FormatNotImplemented(format)),
+    }
+}
+
+/// Precompiled engine rules with the user's per-site exceptions added, so
+/// shields are off on those sites. Per-request engines get exceptions
+/// through [`SharedMatcher`](crate::SharedMatcher) instead.
+pub fn with_site_exceptions(
+    payload: &RulePayload,
+    exceptions: &SiteExceptions,
+) -> Result<RulePayload, Error> {
+    match payload.format {
+        RuleFormat::WebKitContentRules => Ok(RulePayload {
+            format: payload.format,
+            bytes: webkit::append_site_exceptions(&payload.bytes, exceptions)?,
+        }),
+        format => Err(Error::FormatNotImplemented(format)),
     }
 }
 

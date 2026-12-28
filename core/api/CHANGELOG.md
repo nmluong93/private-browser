@@ -18,3 +18,25 @@ version bump and a migration note here.
   `Compiled`, `Decision`, `FilterList`, `Matcher`, `RequestInfo`,
   `ResourceType`, `SharedMatcher`, `ShieldsError`. `request_matcher` returns a
   `SharedMatcher` that sees later rule updates.
+- Navigation: `Command::GoBack`, `GoForward`, `Reload`, `Stop`,
+  `ReopenClosedTab`, `CloseAllPrivateTabs`, `DiscardTab`,
+  `DiscardBackgroundTabs` and `RestoreTabs`. `Core::on_memory_pressure`.
+- Engine events: `Core::handle_engine_event(EngineEvent)`; tabs now carry
+  `title`, `loading`, `progress`, `can_go_back`, `can_go_forward`,
+  `blocked_count` and `discarded`. `EnginePort` gained `go_back`,
+  `go_forward`, `reload`, `stop` and `apply_privacy` (breaking for
+  adapters; pre-1.0).
+- `BrowserState::tabs()` returns `&[Arc<Tab>]` so snapshots are O(1)
+  (breaking: was `&[Tab]`; field access is unchanged through `Deref`).
+  New `BrowserState::tab`, `active_tab` and `can_reopen_closed_tab`.
+- Address bar: `Core::submit_address_bar`, `Core::classify_address_bar`,
+  `AddressInput`, `SearchEngine`; `PrivacyPolicy` gained `search_engine`.
+- Engine privacy settings: `Core::new` and `Core::set_policy` call
+  `EnginePort::apply_privacy`. New `Core::policy`.
+- Per-site shields: `Core::set_site_shields`, `set_site_exceptions`,
+  `site_exceptions`, `shields_status` (`ShieldsStatus`), `SiteExceptions`.
+- Settings: `Core::settings`, `export_settings`, `import_settings`,
+  `Settings`. Session: `Core::export_session`, `restore_session`.
+- Errors: `Error::Data(DataError)`, `Error::NotAWebPage`; re-exports
+  `PrivacyError` and `StateError`.
+

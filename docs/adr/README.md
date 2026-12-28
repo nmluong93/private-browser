@@ -14,3 +14,4 @@ privacy default.
 | [0001](0001-architecture.md) | Shared Rust core with native shells (ports and adapters) | Accepted |
 | [0002](0002-engineering-conventions.md) | Engineering conventions: modularity, tests, review | Accepted |
 | [0003](0003-content-blocking-engine.md) | Content blocking with adblock-rust | Accepted |
+| [0004](0004-engine-events-and-saved-data.md) | Engine events, address-bar input and saved data | Accepted |
