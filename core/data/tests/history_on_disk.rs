@@ -221,3 +221,17 @@ fn regression_cleared_recent_and_expired_pages_leave_no_trace_on_disk() {
         assert!(!contains(&bytes, c), "removed page survives on disk");
     }
 }
+
+#[test]
+fn regression_expiry_scrubs_the_log_even_when_nothing_is_old_enough() {
+    // A scrub that failed after an earlier delete must be retried by the
+    // next expiry, which may find nothing more to remove.
+    let db = TempDb::new("rescrub");
+    let p = Arc::new(FakePlatform::new(START));
+    let mut s = DataStore::open(&db.0, &InMemorySecureStore::default(), p).unwrap();
+    s.record(&[visit("https://a.test/")]).unwrap();
+    let wal = with_suffix(&db.0, "-wal");
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0, "test setup");
+    assert_eq!(s.expire_history(30 * DAY).unwrap(), 0);
+    assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+}

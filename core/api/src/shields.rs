@@ -3,8 +3,8 @@
 use pb_ports::TabId;
 use pb_privacy::site_host;
 use pb_shields::{
-    BlockingStrategy, Compiled, Decision, RequestInfo, SharedMatcher, SiteExceptions, TrustedKeys,
-    compile, verify_bundle, with_site_exceptions,
+    BlockingStrategy, Compiled, Decision, PageScripts, RequestInfo, SharedMatcher, SiteExceptions,
+    TrustedKeys, compile, verify_bundle, with_site_exceptions,
 };
 
 use crate::{Core, Error};
@@ -38,6 +38,7 @@ pub struct CompiledBundle {
     version: u64,
     cookie_banners: bool,
     compiled: Compiled,
+    page_scripts: PageScripts,
 }
 
 impl CompiledBundle {
@@ -67,10 +68,17 @@ pub fn compile_bundle(
     keys: &TrustedKeys,
 ) -> Result<CompiledBundle, Error> {
     let bundle = verify_bundle(bytes, keys, request.min_version.checked_sub(1))?;
+    let version = bundle.version;
+    let resources = bundle.resources()?;
+    let lists = bundle.select(request.cookie_banners);
+    // Scriptlets work the same for every strategy: declarative engines
+    // cannot express them as rules, so the core answers for them too.
+    let page_scripts = PageScripts::new(&lists, resources);
     Ok(CompiledBundle {
-        version: bundle.version,
+        version,
         cookie_banners: request.cookie_banners,
-        compiled: compile(request.strategy, bundle.select(request.cookie_banners))?,
+        compiled: compile(request.strategy, lists)?,
+        page_scripts,
     })
 }
 
@@ -90,6 +98,7 @@ impl Core {
         self.install_rules(bundle.compiled)?;
         self.rules_version = Some(bundle.version);
         self.rules_cookie_banners = bundle.cookie_banners;
+        self.page_scripts = Some(bundle.page_scripts);
         Ok(())
     }
 
@@ -152,6 +161,11 @@ impl Core {
                 self.base_rules = Some(payload);
             }
         }
+        // Scriptlets belong to the rules they came with: lists installed
+        // without a bundle bring none, so the old bundle's stop too.
+        // `install_bundle` sets its own after this. Only on success: a
+        // failed install keeps the old rules and their scriptlets.
+        self.page_scripts = None;
         Ok(())
     }
 
@@ -182,6 +196,25 @@ impl Core {
             return pb_shields::PageCosmetics::default();
         }
         self.matcher.page_cosmetics(page_url)
+    }
+
+    /// The scriptlet script for a document (ADR 0012): the page itself
+    /// (`frame_url == top_url`) or a frame in it. Rules match the
+    /// document's own URL; shields being off is decided by the tab's
+    /// top-level page, as for network blocking. Empty when no bundle is
+    /// installed, no rule matches, or shields are off for `top_url`.
+    /// Private tabs get the same protection.
+    ///
+    /// Shells run it in the document's own JavaScript world before its
+    /// scripts: Gecko from the built-in extension's `document_start`
+    /// content script, WebKit as a `WKUserScript` at document start. Cheap
+    /// (microseconds) and does no I/O, but it locks the core: call it from
+    /// the navigation callback.
+    pub fn page_script(&self, top_url: &str, frame_url: &str) -> String {
+        match &self.page_scripts {
+            Some(s) if !self.exceptions.covers_url(top_url) => s.script_for(frame_url),
+            _ => String::new(),
+        }
     }
 
     /// The blocking strategy chosen for this engine.

@@ -943,6 +943,7 @@ name = "pb-shields"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "base64",
  "criterion",
  "ed25519-dalek",
  "pb-ports",

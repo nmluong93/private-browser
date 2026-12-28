@@ -59,6 +59,12 @@ history, not "the last hour".
 
 ## Consequences
 
+- An existing install that updates gets the 90-day default and, on its
+  first launch, loses history older than that without a prompt. This is
+  intended while the browser has not shipped (no installs exist). Before a
+  release that changes the default for existing users, shells must confirm
+  first, as they do when the user shortens the setting.
+
 - The history screen can show the hour of a visit, not the minute.
 - Visit counts stay in clear. They show how often an unknown page was
   visited, not which page; encrypting them would need a decrypt per row to

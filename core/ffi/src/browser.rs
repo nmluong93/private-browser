@@ -182,7 +182,7 @@ impl BrowserCore {
         let keys = api::TrustedKeys::new(&keys).map_err(api::Error::from)?;
         let compiled = api::compile_bundle(&request, &bundle, &keys)?;
         Ok(Arc::new(CompiledRules {
-            compiled: Mutex::new(Some(Rules::Bundle(compiled))),
+            compiled: Mutex::new(Some(Rules::Bundle(Box::new(compiled)))),
         }))
     }
 
@@ -215,7 +215,7 @@ impl BrowserCore {
         let mut core = self.lock();
         match compiled {
             Rules::Lists(c) => core.install_rules(c)?,
-            Rules::Bundle(b) => core.install_bundle(b)?,
+            Rules::Bundle(b) => core.install_bundle(*b)?,
         }
         Ok(())
     }
@@ -343,7 +343,7 @@ fn compile_rules_for(
 /// Rules from lists shipped in the app, or from a verified bundle.
 enum Rules {
     Lists(api::Compiled),
-    Bundle(api::CompiledBundle),
+    Bundle(Box<api::CompiledBundle>),
 }
 
 /// Filter lists compiled for one engine, installed once with

@@ -13,8 +13,8 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
 use pb_shields::{
-    BlockingStrategy, FilterList, ListCategory, Matcher, RequestInfo, ResourceType, TrustedKeys,
-    bundle_body, bundle_signing_message, compile, verify_bundle,
+    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, RequestInfo, ResourceType,
+    Resources, TrustedKeys, bundle_body, bundle_signing_message, compile, verify_bundle,
 };
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
@@ -95,6 +95,36 @@ fn bench(c: &mut Criterion) {
         b.iter(|| cosmetic.generic_cosmetics(&page, black_box(&classes), black_box(&ids)));
     });
 
+    // EasyList-sized rules plus 2k scriptlet rules (uBlock filters have
+    // about that many) and 300 resources.
+    let mut with_scriptlets = list().into_text();
+    for i in 0..2_000 {
+        with_scriptlets.push_str(&format!(
+            "site{i}.example##+js(set-constant, flag{i}, false)\n"
+        ));
+    }
+    let scripted = vec![FilterList::new(with_scriptlets).unwrap()];
+    let resources = || {
+        let one = |i: usize| {
+            format!(
+                r#"{{"name":"s{i}.js","kind":"template","content":"ZnVuY3Rpb24gc2V0Q29uc3RhbnQobmFtZSwgdmFsdWUpIHsgd2luZG93W25hbWVdID0gdmFsdWU7IH0="}}"#
+            )
+        };
+        let mut json = String::from(
+            r#"[{"name":"set-constant.js","kind":"template","content":"ZnVuY3Rpb24gc2V0Q29uc3RhbnQobmFtZSwgdmFsdWUpIHsgd2luZG93W25hbWVdID0gdmFsdWU7IH0="}"#,
+        );
+        for i in 0..300 {
+            json.push(',');
+            json.push_str(&one(i));
+        }
+        json.push(']');
+        Resources::parse(&json).unwrap()
+    };
+    let scripts = PageScripts::new(&scripted, resources());
+    c.bench_function("page_script_2k_scriptlets", |b| {
+        b.iter(|| scripts.script_for(black_box("https://site42.example/story")));
+    });
+
     let mut slow = c.benchmark_group("build");
     slow.sample_size(10);
     slow.bench_function("matcher_new_34k_rules", |b| {
@@ -109,6 +139,13 @@ fn bench(c: &mut Criterion) {
         b.iter_batched(
             || vec![list()],
             |l| compile(webkit, l).unwrap(),
+            BatchSize::LargeInput,
+        );
+    });
+    slow.bench_function("page_scripts_new_36k_rules", |b| {
+        b.iter_batched(
+            resources,
+            |r| PageScripts::new(black_box(&scripted), r),
             BatchSize::LargeInput,
         );
     });

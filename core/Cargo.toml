@@ -31,6 +31,8 @@ adblock = { version = "=0.13.11", default-features = false, features = [
     "content-blocking",
 ] }
 serde_json = "=1.0.157"
+# Decode scriptlet resources to check their form (ADR 0012); already used by adblock.
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
 # Swift and Kotlin bindings for the core (MPL-2.0). See ADR 0005.
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 # Local storage and its encryption (ADR 0006). SQLite is compiled in

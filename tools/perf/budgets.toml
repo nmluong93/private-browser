@@ -72,3 +72,11 @@ context = "rule compile, background only, never at launch"
 [benchmarks.verify_bundle_1_2mb]
 budget_ns = 4_000_000              # measured 1.3 ms
 context = "every list update, background"
+
+[benchmarks.page_script_2k_scriptlets]
+budget_ns = 7_000                  # measured 2.5 µs
+context = "every navigation and frame, on the navigation callback"
+
+[benchmarks.page_scripts_new_36k_rules]
+budget_ns = 9_000_000              # measured 2.9 ms
+context = "every list update, background, with compile"

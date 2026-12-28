@@ -194,3 +194,164 @@ fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
         }
     }
 }
+
+/// `function setConstant(name, value) { window[name] = value; }` as a
+/// scriptlet resource, base64 as resources store it.
+const SET_CONSTANT: &str = r#"[{"name":"set-constant.js","aliases":["set-constant"],"kind":"template","content":"ZnVuY3Rpb24gc2V0Q29uc3RhbnQobmFtZSwgdmFsdWUpIHsgd2luZG93W25hbWVdID0gdmFsdWU7IH0="}]"#;
+
+fn with_resources(key: &SigningKey, version: u64, rules: &str, resources: &str) -> Vec<u8> {
+    let mut b = bundle_body(
+        version,
+        &[
+            (ListCategory::AdsAndTrackers, rules),
+            (ListCategory::Resources, resources),
+        ],
+    )
+    .unwrap();
+    let sig = key.sign(&bundle_signing_message(&b));
+    b.extend_from_slice(&sig.to_bytes());
+    b
+}
+
+#[test]
+fn scriptlets_from_a_signed_bundle_run_on_every_engine() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let page = "https://news.example/story";
+        assert!(b.core.page_script(page, page).is_empty());
+        let bundle = with_resources(
+            &publisher(),
+            1,
+            "news.example##+js(set-constant, adsOn, no)\n||ads.example^\n",
+            SET_CONSTANT,
+        );
+        b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+        let script = b.core.page_script(page, page);
+        assert!(script.contains(r#"setConstant("adsOn", "no")"#), "{kind:?}");
+        let shop = "https://shop.example/";
+        assert!(b.core.page_script(shop, shop).is_empty());
+        // A news.example frame inside another site gets its rules too.
+        assert!(!b.core.page_script(shop, page).is_empty(), "{kind:?}");
+        // Blocking from the same bundle still works.
+        assert!(blocks(&b, "https://ads.example/a.js"), "{kind:?}");
+    }
+}
+
+#[test]
+fn shields_off_for_a_site_turns_its_scriptlets_off() {
+    let mut b = fresh(EngineKind::PerRequest);
+    let bundle = with_resources(
+        &publisher(),
+        1,
+        "news.example##+js(set-constant, adsOn, no)\nother.example##+js(set-constant, x, y)\n",
+        SET_CONSTANT,
+    );
+    b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+    let mut off = b.core.site_exceptions().clone();
+    off.insert("news.example").unwrap();
+    b.core.set_site_exceptions(off).unwrap();
+    let news = "https://news.example/";
+    assert!(b.core.page_script(news, news).is_empty());
+    // Shields follow the tab's page: frames on an excepted page get
+    // nothing, and an excepted site framed elsewhere keeps its scriptlets.
+    assert!(
+        b.core
+            .page_script(news, "https://other.example/frame")
+            .is_empty()
+    );
+    assert!(
+        !b.core
+            .page_script("https://shop.example/", "https://news.example/embed")
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_bundle_without_resources_injects_nothing() {
+    let mut b = fresh(EngineKind::PerRequest);
+    let bundle = signed(
+        &publisher(),
+        1,
+        "news.example##+js(set-constant, adsOn, no)\n",
+    );
+    b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+    let news = "https://news.example/";
+    assert!(b.core.page_script(news, news).is_empty());
+}
+
+#[test]
+fn a_bundle_with_malformed_resources_is_refused_whole() {
+    let mut b = fresh(EngineKind::PerRequest);
+    let good = signed(&publisher(), 1, "||one.example^\n");
+    b.core.install_bundle(prepare(&b, good).unwrap()).unwrap();
+    let bad = with_resources(&publisher(), 2, "||two.example^\n", "{not json");
+    assert_eq!(
+        prepare(&b, bad).err(),
+        Some(Error::Shields(ShieldsError::ResourcesMalformed))
+    );
+    assert_eq!(b.core.rules_version(), Some(1));
+    assert!(blocks(&b, "https://one.example/a.js"));
+}
+
+#[test]
+fn regression_rules_installed_without_a_bundle_drop_the_old_scriptlets() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let bundle = with_resources(
+            &publisher(),
+            1,
+            "news.example##+js(set-constant, adsOn, no)\n",
+            SET_CONSTANT,
+        );
+        b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+        let news = "https://news.example/";
+        assert!(!b.core.page_script(news, news).is_empty(), "{kind:?}");
+        let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+        let compiled = pb_api::compile(b.core.blocking_strategy(), lists).unwrap();
+        b.core.install_rules(compiled).unwrap();
+        assert!(b.core.page_script(news, news).is_empty(), "{kind:?}");
+    }
+}
+
+/// A WebKit rule store that accepts the first rule set, then refuses.
+struct FailsAfterFirst(std::sync::atomic::AtomicBool);
+
+impl pb_api::ShieldsTarget for FailsAfterFirst {
+    fn accepted_formats(&self) -> Vec<pb_ports::RuleFormat> {
+        vec![pb_ports::RuleFormat::WebKitContentRules]
+    }
+    fn apply(&self, _: &pb_ports::RulePayload) -> Result<(), pb_api::PortError> {
+        if self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err(pb_api::PortError::Unsupported);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn regression_a_failed_install_keeps_the_old_scriptlets_with_the_old_rules() {
+    let target = std::sync::Arc::new(FailsAfterFirst(Default::default()));
+    let mut core = pb_api::Core::new(
+        std::sync::Arc::new(FakeEngine::with_capabilities(caps(EngineKind::WebKit))),
+        target,
+        pb_api::PrivacyPolicy::default(),
+    )
+    .unwrap();
+    let request = core.bundle_request();
+    let bundle = with_resources(
+        &publisher(),
+        1,
+        "news.example##+js(set-constant, adsOn, no)\n",
+        SET_CONSTANT,
+    );
+    core.install_bundle(compile_bundle(&request, &bundle, &keys()).unwrap())
+        .unwrap();
+    let news = "https://news.example/";
+    assert!(!core.page_script(news, news).is_empty());
+
+    let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+    let compiled = pb_api::compile(core.blocking_strategy(), lists).unwrap();
+    assert!(core.install_rules(compiled).is_err());
+    assert!(!core.page_script(news, news).is_empty());
+    assert_eq!(core.rules_version(), Some(1));
+}

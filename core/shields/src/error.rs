@@ -75,6 +75,10 @@ pub enum Error {
         /// Version installed.
         installed: u64,
     },
+    /// A scriptlet resources list is not valid JSON in the expected
+    /// format, or breaks a size, count or name limit.
+    #[error("scriptlet resources are malformed")]
+    ResourcesMalformed,
     /// A trusted public key is not a valid Ed25519 key.
     #[error("invalid trusted key")]
     InvalidTrustedKey,

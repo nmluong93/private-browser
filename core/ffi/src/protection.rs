@@ -74,6 +74,16 @@ impl std::fmt::Debug for BreakageReportInfo {
 
 #[uniffi::export]
 impl BrowserCore {
+    /// Scriptlet script for a document, or an empty string (ADR 0012):
+    /// `frame_url` is the document (the page itself, or a frame in it) and
+    /// `top_url` the tab's page, which decides whether shields are off.
+    /// Run it in the document's own JavaScript world at document start,
+    /// before its scripts. Call from the navigation callback; it locks the
+    /// core.
+    pub fn page_script(&self, top_url: String, frame_url: String) -> String {
+        self.lock().page_script(&top_url, &frame_url)
+    }
+
     /// Start fingerprinting protection with fresh session keys. Call once
     /// at launch, before `on_launch` and before any page loads.
     pub fn start_fingerprinting(

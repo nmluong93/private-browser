@@ -8,7 +8,7 @@ use pb_privacy::{
     AddressInput, FingerprintKeys, PrivacyPolicy, interpret_input, prepare_navigation,
     validate_page_url,
 };
-use pb_shields::{BlockingStrategy, SharedMatcher, SiteExceptions};
+use pb_shields::{BlockingStrategy, PageScripts, SharedMatcher, SiteExceptions};
 use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
@@ -32,6 +32,8 @@ pub struct Core {
     pub(crate) rules_floor: u64,
     /// The installed bundle includes the cookie-banner lists.
     pub(crate) rules_cookie_banners: bool,
+    /// Scriptlets from the installed bundle; `None` until one is installed.
+    pub(crate) page_scripts: Option<PageScripts>,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -70,6 +72,7 @@ impl Core {
             rules_version: None,
             rules_floor: 0,
             rules_cookie_banners: false,
+            page_scripts: None,
             state: BrowserState::default(),
             history: VecDeque::new(),
             fingerprint: None,

@@ -39,8 +39,8 @@ pub use pb_shields::{
 };
 pub use pb_shields::{
     ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_LIST_BYTES,
-    MAX_LISTS, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys, VerifiedBundle, bundle_body,
-    bundle_signing_message, verify_bundle,
+    MAX_LISTS, MAX_PAGE_SCRIPT_BYTES, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys, VerifiedBundle,
+    bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
