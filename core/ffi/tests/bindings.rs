@@ -336,6 +336,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn clear_site_data(&self, site: String) -> Result<(), pb_ffi::AdapterError> {
         self.inner.clear_site_data(site)
     }
+    fn find(&self, id: u64, request: pb_ffi::FindRequestInfo) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.find(id, request)
+    }
 }
 
 #[test]

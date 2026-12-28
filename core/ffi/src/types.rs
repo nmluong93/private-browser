@@ -231,6 +231,35 @@ pub struct TabInfo {
     pub discarded: bool,
     /// Why the last load failed; show `BrowserCore::error_page`.
     pub load_error: Option<LoadErrorKind>,
+    /// The page search in progress: show the find bar.
+    pub find: Option<FindInfo>,
+}
+
+/// A find-in-page search and its matches.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FindInfo {
+    /// What the user is looking for.
+    pub query: String,
+    /// The highlighted match, from 1; `0` when there is none (yet).
+    pub current: u32,
+    /// Matches on the page.
+    pub total: u32,
+}
+
+impl std::fmt::Debug for FindInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FindInfo({}/{})", self.current, self.total)
+    }
+}
+
+impl From<&api::FindInPage> for FindInfo {
+    fn from(f: &api::FindInPage) -> Self {
+        Self {
+            query: f.query.clone(),
+            current: f.current,
+            total: f.total,
+        }
+    }
 }
 
 impl From<&api::Tab> for TabInfo {
@@ -248,6 +277,7 @@ impl From<&api::Tab> for TabInfo {
             blocked_count: t.blocked_count,
             discarded: t.discarded,
             load_error: t.load_error.map(LoadErrorKind::from),
+            find: t.find.as_ref().map(FindInfo::from),
         }
     }
 }
@@ -343,6 +373,15 @@ pub enum EngineEventInfo {
         /// How many since the last report.
         count: u32,
     },
+    /// The matches for the tab's search, after a find step.
+    FindResult {
+        /// Tab.
+        tab: u64,
+        /// The highlighted match, from 1; `0` for none.
+        current: u32,
+        /// Matches on the page.
+        total: u32,
+    },
 }
 
 impl From<EngineEventInfo> for api::EngineEvent {
@@ -375,6 +414,15 @@ impl From<EngineEventInfo> for api::EngineEvent {
             EngineEventInfo::RequestsBlocked { tab, count } => {
                 Self::RequestsBlocked { tab: T(tab), count }
             }
+            EngineEventInfo::FindResult {
+                tab,
+                current,
+                total,
+            } => Self::FindResult {
+                tab: T(tab),
+                current,
+                total,
+            },
         }
     }
 }

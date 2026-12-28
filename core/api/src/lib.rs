@@ -38,8 +38,8 @@ pub use pb_data::{
     MAX_IMPORT_BYTES, MAX_SEALED_BYTES, SealedKind, Suggestion,
 };
 pub use pb_ports::{
-    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, LoadError, PlatformPort, PortError,
-    RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
+    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, FindRequest, LoadError,
+    PlatformPort, PortError, RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
@@ -57,7 +57,10 @@ pub use pb_shields::{
     bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
-pub use pb_state::{BrowserState, Command, MAX_CLOSED_TABS, MAX_TABS, RestoredTab, Tab};
+pub use pb_state::{
+    BrowserState, Command, FindInPage, MAX_CLOSED_TABS, MAX_FIND_QUERY_CHARS, MAX_TABS,
+    RestoredTab, Tab,
+};
 pub use permissions::{PermissionAnswer, PermissionPrompt};
 pub use recency::DEFAULT_LIVE_TABS;
 pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VERSION};

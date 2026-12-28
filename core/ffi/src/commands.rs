@@ -91,6 +91,29 @@ pub enum BrowserCommand {
         /// Tabs.
         tabs: Vec<u64>,
     },
+    /// Find text in the tab's page; the matches show in
+    /// `TabInfo::find`. An empty query ends the search.
+    FindInPage {
+        /// Tab.
+        tab: u64,
+        /// What the user typed (cut to `MAX_FIND_QUERY_CHARS`).
+        query: String,
+    },
+    /// Highlight the next match.
+    FindNext {
+        /// Tab.
+        tab: u64,
+    },
+    /// Highlight the previous match.
+    FindPrevious {
+        /// Tab.
+        tab: u64,
+    },
+    /// End the search and remove the highlights.
+    StopFinding {
+        /// Tab.
+        tab: u64,
+    },
     /// Close every private tab.
     CloseAllPrivateTabs,
     /// Erase everything: website data, every tab, closed tabs. The shell
@@ -133,6 +156,10 @@ impl From<BrowserCommand> for api::Command {
             BrowserCommand::CloseTabs { tabs } => {
                 Self::CloseTabs(tabs.into_iter().take(api::MAX_TABS).map(T).collect())
             }
+            BrowserCommand::FindInPage { tab, query } => Self::FindInPage { tab: T(tab), query },
+            BrowserCommand::FindNext { tab } => Self::FindNext(T(tab)),
+            BrowserCommand::FindPrevious { tab } => Self::FindPrevious(T(tab)),
+            BrowserCommand::StopFinding { tab } => Self::StopFinding(T(tab)),
             BrowserCommand::CloseAllPrivateTabs => Self::CloseAllPrivateTabs,
             BrowserCommand::Burn => Self::Burn,
             BrowserCommand::DiscardTab { tab } => Self::DiscardTab(T(tab)),

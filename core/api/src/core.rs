@@ -498,6 +498,7 @@ impl Core {
             Effect::GoForward(id) => engine.go_forward(id)?,
             Effect::Reload(id) => engine.reload(id)?,
             Effect::Stop(id) => engine.stop(id)?,
+            Effect::Find(id, request) => engine.find(id, &request)?,
         }
         Ok(())
     }

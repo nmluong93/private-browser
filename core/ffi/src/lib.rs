@@ -15,6 +15,7 @@ mod browser;
 mod commands;
 mod data;
 mod error;
+mod find;
 mod forget;
 mod history;
 mod lifecycle;
@@ -37,6 +38,7 @@ pub use data::{
     SecureStoreAdapter, SuggestionInfo,
 };
 pub use error::{AdapterError, BrowserError};
+pub use find::{FindRequestInfo, max_find_query_chars};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
@@ -51,6 +53,6 @@ pub use stats::ProtectionStatsInfo;
 pub use tabs::TabRetentionKind;
 pub use types::{
     AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
-    EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
+    EnginePrivacyInfo, FindInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
     ShieldsStatusInfo, TabInfo, default_policy,
 };

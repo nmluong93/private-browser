@@ -42,6 +42,8 @@ pub enum EngineCall {
     ClearWebsiteData,
     /// `clear_site_data` was called for this site.
     ClearSiteData(String),
+    /// `find` was called.
+    Find(TabId, crate::FindRequest),
 }
 
 /// What the fake engine knows about one tab.
@@ -255,6 +257,10 @@ impl EnginePort for FakeEngine {
             return Err(PortError::Platform("clear failed".into()));
         }
         Ok(())
+    }
+
+    fn find(&self, id: TabId, request: &crate::FindRequest) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::Find(id, request.clone()), |_| {})
     }
 }
 
