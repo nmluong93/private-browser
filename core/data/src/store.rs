@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::crypto::{INDEX_LEN, KEY_NAME, Keys};
 use crate::schema::{self, coarse};
 use crate::suggest::{Key, SuggestIndex};
+use crate::visits::{self, Meta, VisitOrder};
 use crate::{Bookmark, Error, HistoryEntry, HistoryUpdate, Suggestion};
 
 /// Most pages kept in history; the least recently visited go first.
@@ -22,11 +23,15 @@ pub const MAX_TITLE_BYTES: usize = 1024;
 
 /// Encrypted history and bookmarks in one SQLite file.
 ///
-/// URLs and titles are encrypted per field (ADR 0006); the file holds only
-/// ciphertext, keyed URL hashes, counts, a visit counter and times rounded
-/// to the hour. Every method does disk I/O: shells call the store from a
-/// background thread, never the UI thread.
-/// Private tabs never reach it: the core only reports normal tabs.
+/// URLs, titles, visit counts and visit order are encrypted per field
+/// (ADR 0006, ADR 0016); the values in the file are only ciphertext,
+/// keyed URL hashes and times rounded to the hour. Where SQLite places
+/// new rows, and its write-ahead log, still follow write order until
+/// [`compact`](Self::compact) rewrites the file.
+///
+/// Every method does disk I/O: shells call the store from a background
+/// thread, never the UI thread. Private tabs never reach it: the core only
+/// reports normal tabs.
 pub struct DataStore {
     pub(crate) conn: Connection,
     /// The database file; `None` in memory.
@@ -35,6 +40,9 @@ pub struct DataStore {
     pub(crate) platform: Arc<dyn PlatformPort>,
     /// Built on first use; see [`warm_up`](Self::warm_up).
     pub(crate) index: Option<SuggestIndex>,
+    /// The visit order, once read (it is sealed in the file, so reading
+    /// it opens every row once). Loaded by `warm_up` and the first write.
+    order: Option<VisitOrder>,
 }
 
 impl DataStore {
@@ -72,14 +80,18 @@ impl DataStore {
         // Deleted rows are overwritten, so "clear history" leaves nothing
         // to recover from the file.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        schema::migrate(&conn)?;
         let keys = Keys::load_or_create(secrets, platform.as_ref())?;
+        let seal = |key: &[u8], visits: u32, seq: u64| {
+            visits::seal_meta(&keys, platform.as_ref(), key, Meta { visits, seq })
+        };
+        schema::migrate(&conn, &seal)?;
         Ok(Self {
             conn,
             path: None,
             keys,
             platform,
             index: None,
+            order: None,
         })
     }
 
@@ -121,6 +133,7 @@ impl DataStore {
     /// Build the suggestions index now (decrypts every row). Shells call it
     /// once in the background after launch so the first keystroke is fast.
     pub fn warm_up(&mut self) -> Result<(), Error> {
+        self.load_order()?;
         if self.index.is_some() {
             return Ok(());
         }
@@ -150,10 +163,13 @@ impl DataStore {
             .filter(|u| check(&u.url, u.title.as_deref()).is_ok())
             .collect();
         let now = coarse(self.platform.now_unix_ms());
+        self.load_order()?;
+        let mut order = self.order.take().unwrap_or_default();
+        let mut seq = order.last_seq();
+        // Places given out in this transaction; applied to the order only
+        // once it commits.
+        let mut placed: Vec<(Vec<u8>, u64)> = Vec::with_capacity(updates.len());
         let tx = self.conn.transaction()?;
-        let mut seq: i64 = tx
-            .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM history")?
-            .query_row([], |r| r.get(0))?;
         for &u in &updates {
             let key = self.keys.index(&u.url)?;
             let title = u
@@ -169,16 +185,30 @@ impl DataStore {
                     self.keys
                         .seal(self.platform.as_ref(), u.url.as_bytes(), &ctx(b"hu", &key))?;
                 seq += 1;
-                tx.execute(
-                    "INSERT INTO history (url_key, url, title, visits, last_visit, seq)
-                     VALUES (?1, ?2, ?3, 1, ?4, ?5)
-                     ON CONFLICT(url_key) DO UPDATE SET
-                         visits = visits + 1,
-                         last_visit = excluded.last_visit,
-                         seq = excluded.seq,
-                         title = COALESCE(excluded.title, title)",
-                    params![&key[..], url, title, now_i64(now), seq],
+                let prior: Option<Vec<u8>> = tx
+                    .prepare_cached("SELECT meta FROM history WHERE url_key = ?1")?
+                    .query_row(params![&key[..]], |r| r.get(0))
+                    .optional()?;
+                let visits = prior
+                    .and_then(|m| visits::open_meta(&self.keys, &key, &m))
+                    .map_or(0, |m| m.visits)
+                    .saturating_add(1);
+                let meta = visits::seal_meta(
+                    &self.keys,
+                    self.platform.as_ref(),
+                    &key,
+                    Meta { visits, seq },
                 )?;
+                tx.execute(
+                    "INSERT INTO history (url_key, url, title, meta, last_visit)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(url_key) DO UPDATE SET
+                         meta = excluded.meta,
+                         last_visit = excluded.last_visit,
+                         title = COALESCE(excluded.title, title)",
+                    params![&key[..], url, title, meta, now_i64(now)],
+                )?;
+                placed.push((key.to_vec(), seq));
             } else if let Some(title) = title {
                 tx.execute(
                     "UPDATE history SET title = ?1 WHERE url_key = ?2",
@@ -187,18 +217,18 @@ impl DataStore {
             }
         }
         // Keep history bounded: drop the least recently visited pages.
-        let evicted: Vec<Vec<u8>> = {
-            let mut stmt = tx.prepare_cached(
-                "SELECT url_key FROM history ORDER BY seq DESC
-                 LIMIT -1 OFFSET ?1",
-            )?;
-            let rows = stmt.query_map(params![MAX_HISTORY as i64], |r| r.get(0))?;
-            rows.collect::<Result<_, _>>()?
-        };
+        for (key, seq) in placed {
+            order.set(key, seq);
+        }
+        let evicted = order.beyond(MAX_HISTORY);
         for key in &evicted {
             tx.execute("DELETE FROM history WHERE url_key = ?1", params![key])?;
         }
         tx.commit()?;
+        for key in &evicted {
+            order.remove(key);
+        }
+        self.order = Some(order);
         if self.index.is_some() {
             // Update only what changed: the touched pages and the evicted ones.
             for u in updates {
@@ -213,8 +243,12 @@ impl DataStore {
         Ok(())
     }
 
-    /// History, most recent first, `limit` entries after `offset`.
-    pub fn history(&self, limit: usize, offset: usize) -> Result<Vec<HistoryEntry>, Error> {
+    /// History, most recent first, `limit` entries after `offset`. The
+    /// first call before [`warm_up`](Self::warm_up) or a write reads the
+    /// visit order once (about 26 ms with full history); later pages
+    /// reuse it.
+    pub fn history(&mut self, limit: usize, offset: usize) -> Result<Vec<HistoryEntry>, Error> {
+        self.load_order()?;
         Ok(self
             .history_rows(limit, offset)?
             .into_iter()
@@ -235,6 +269,9 @@ impl DataStore {
         if let Some(index) = self.index.as_mut() {
             index.remove_history(&key);
         }
+        if let Some(order) = self.order.as_mut() {
+            order.remove(&key);
+        }
         self.scrub_wal()
     }
 
@@ -244,12 +281,40 @@ impl DataStore {
         if let Some(index) = self.index.as_mut() {
             index.clear_history();
         }
+        if self.order.is_some() {
+            self.order = Some(VisitOrder::default());
+        }
         self.scrub_wal()
     }
 
-    /// Drop the given pages from the suggestions index (they are already
-    /// gone from the file).
+    /// Rewrite the file in key order and truncate its log, so where rows
+    /// sit in the file and which log frames changed say nothing about
+    /// when pages were visited (ADR 0016). New rows are placed in write
+    /// order until the next compaction. Rewrites the whole file: shells
+    /// call it once a day on the store's background queue (at launch when
+    /// a day has passed, and from the daily background-task scheduler
+    /// while the app stays open), never on the UI thread.
+    pub fn compact(&mut self) -> Result<(), Error> {
+        self.conn.execute_batch("VACUUM")?;
+        self.scrub_wal()
+    }
+
+    /// Read the visit order from the file, once.
+    fn load_order(&mut self) -> Result<(), Error> {
+        if self.order.is_none() {
+            self.order = Some(VisitOrder::load(&self.conn, &self.keys)?);
+        }
+        Ok(())
+    }
+
+    /// Drop the given pages from the suggestions index and the visit
+    /// order (they are already gone from the file).
     pub(crate) fn unindex_history(&mut self, keys: &[Vec<u8>]) {
+        if let Some(order) = self.order.as_mut() {
+            for key in keys {
+                order.remove(key);
+            }
+        }
         if let Some(index) = self.index.as_mut() {
             for key in keys {
                 if let Ok(key) = <Key>::try_from(key.as_slice()) {
@@ -353,41 +418,41 @@ impl DataStore {
     }
 
     fn history_row(&self, key: &Key) -> Result<Option<HistoryEntry>, Error> {
-        let row = self
-            .conn
-            .query_row(
-                "SELECT url, title, visits, last_visit FROM history WHERE url_key = ?1",
-                params![&key[..]],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        row.map(|(url, title, visits, last)| self.decrypt_history(key, &url, title, visits, last))
+        self.sealed_history_row(key)?
+            .map(|(url, title, meta, last)| self.decrypt_history(key, &url, title, &meta, last))
             .transpose()
+    }
+
+    /// A row's columns as stored: url, title, meta, last visit.
+    #[allow(clippy::type_complexity)]
+    fn sealed_history_row(
+        &self,
+        key: &Key,
+    ) -> Result<Option<(Vec<u8>, Option<Vec<u8>>, Vec<u8>, i64)>, Error> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT url, title, meta, last_visit FROM history WHERE url_key = ?1")?
+            .query_row(params![&key[..]], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .optional()?)
     }
 
     /// Rows that fail to decrypt are skipped: they cannot be shown, and one
     /// damaged row must not hide the rest.
     fn history_rows(&self, limit: usize, offset: usize) -> Result<Vec<(Key, HistoryEntry)>, Error> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT url_key, url, title, visits, last_visit FROM history
-             ORDER BY seq DESC LIMIT ?1 OFFSET ?2",
-        )?;
-        let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
-            Ok((
-                r.get::<_, Vec<u8>>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Option<Vec<u8>>>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, i64>(4)?,
-            ))
-        })?;
-        let mut out = Vec::with_capacity(limit.min(1024));
-        for row in rows {
-            let (key, url, title, visits, last) = row?;
-            let Ok(key) = <Key>::try_from(key.as_slice()) else {
+        // Callers load the order first; an empty one lists nothing.
+        let empty = VisitOrder::default();
+        let order = self.order.as_ref().unwrap_or(&empty);
+        let mut out = Vec::with_capacity(limit.min(order.len().saturating_sub(offset)));
+        for key in order.newest(offset, limit) {
+            let Ok(key) = <Key>::try_from(key) else {
                 continue;
             };
-            if let Ok(e) = self.decrypt_history(&key, &url, title, visits, last) {
+            let Some((url, title, meta, last)) = self.sealed_history_row(&key)? else {
+                continue;
+            };
+            if let Ok(e) = self.decrypt_history(&key, &url, title, &meta, last) {
                 out.push((key, e));
             }
         }
@@ -399,15 +464,16 @@ impl DataStore {
         key: &Key,
         url: &[u8],
         title: Option<Vec<u8>>,
-        visits: i64,
+        meta: &[u8],
         last: i64,
     ) -> Result<HistoryEntry, Error> {
+        let meta = visits::open_meta(&self.keys, key, meta).ok_or(Error::Corrupt)?;
         Ok(HistoryEntry {
             url: self.keys.open_string(url, &ctx(b"hu", key))?,
             title: title
                 .map(|t| self.keys.open_string(&t, &ctx(b"ht", key)))
                 .transpose()?,
-            visits: u32::try_from(visits).unwrap_or(u32::MAX),
+            visits: meta.visits,
             last_visit_ms: u64::try_from(last).unwrap_or(0),
         })
     }

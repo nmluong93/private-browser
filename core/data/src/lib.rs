@@ -13,6 +13,7 @@ mod sealed;
 mod store;
 mod suggest;
 mod types;
+mod visits;
 
 pub use crypto::KEY_NAME;
 pub use error::Error;

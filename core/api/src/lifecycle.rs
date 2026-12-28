@@ -23,6 +23,11 @@ pub struct ExitPlan {
 
 /// What the shell does with its own files at launch, after
 /// [`Core::on_launch`].
+///
+/// Separately from this plan, shells call `DataStore::compact` once a day
+/// on the store's background queue: at launch if the last run was a day
+/// ago or more, and, for an app that stays open, from the platform's
+/// daily background-task scheduler, batched with other work (ADR 0016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchPlan {
     /// Call `DataStore::clear_history` (on its background queue) and delete

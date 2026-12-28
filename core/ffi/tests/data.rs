@@ -147,6 +147,8 @@ fn a_shell_moves_visits_from_the_core_into_encrypted_storage() {
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].url, "https://garden.test/roses");
     assert_eq!(history[0].title.as_deref(), Some("Rose care"));
+    data.compact().unwrap();
+    assert_eq!(data.history(10, 0).unwrap(), history);
 
     data.add_bookmark("https://garden.test/roses".into(), None)
         .unwrap();

@@ -1,5 +1,5 @@
 //! Benchmarks: address-bar suggestions (per keystroke) over a full history,
-//! and recording a page load.
+//! recording a page load, and listing history.
 //!
 //! Run with `cargo bench -p pb-data`.
 
@@ -49,6 +49,23 @@ fn bench(c: &mut Criterion) {
             new_visit: true,
         }];
         b.iter(|| s.record(black_box(&visit)).unwrap());
+    });
+    // A page not in history yet: the store is full, so the oldest page
+    // is evicted, which reads the sealed visit order (ADR 0016).
+    c.bench_function("record_new_page_full_history", |b| {
+        let mut n = 0u64;
+        b.iter(|| {
+            n += 1;
+            let visit = [HistoryUpdate {
+                url: format!("https://new{n}.example/"),
+                title: None,
+                new_visit: true,
+            }];
+            s.record(black_box(&visit)).unwrap();
+        });
+    });
+    c.bench_function("history_first_page_full_history", |b| {
+        b.iter(|| black_box(s.history(black_box(50), 0).unwrap()));
     });
 }
 

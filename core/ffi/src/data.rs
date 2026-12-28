@@ -206,6 +206,14 @@ impl BrowserData {
         self.call(DataStore::warm_up)
     }
 
+    /// Rewrite the file so row placement and the log no longer hint at
+    /// when pages were visited (ADR 0016). Background thread, once a day:
+    /// at launch when a day has passed, and from the daily background-task
+    /// scheduler while the app stays open.
+    pub fn compact(&self) -> Result<(), BrowserError> {
+        self.call(DataStore::compact)
+    }
+
     /// Store visits from `BrowserCore::take_history_updates`.
     pub fn record(&self, updates: Vec<HistoryUpdateInfo>) -> Result<(), BrowserError> {
         let updates: Vec<api::HistoryUpdate> = updates.into_iter().map(Into::into).collect();

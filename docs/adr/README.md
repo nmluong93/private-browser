@@ -26,3 +26,4 @@ privacy default.
 | [0013](0013-load-errors-and-https-fallback.md) | Load errors and the HTTPS-only fallback | Accepted |
 | [0014](0014-redirect-stand-ins.md) | Redirect stand-ins from signed bundles | Accepted |
 | [0015](0015-site-permissions.md) | Site permissions for camera, microphone, location and notifications | Accepted |
+| [0016](0016-sealed-visit-counts-and-order.md) | Sealed visit counts and visit order in history | Accepted |
