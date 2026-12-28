@@ -52,6 +52,14 @@ pub enum Command {
     ReopenClosedTabAt(usize),
     /// Forget every closed tab ("Clear recently closed").
     ClearClosedTabs,
+    /// Ask for desktop or default pages in a tab ("Request desktop
+    /// site", ADR 0028); the page reloads.
+    SetDesktopMode {
+        /// Tab.
+        tab: TabId,
+        /// Desktop pages.
+        desktop: bool,
+    },
     /// Mute or unmute a tab (ADR 0027).
     SetTabMuted {
         /// Tab.
@@ -158,6 +166,8 @@ pub enum Effect {
     Find(TabId, pb_ports::FindRequest),
     /// Mute or unmute the tab's view.
     SetMuted(TabId, bool),
+    /// Ask for desktop or default pages in the tab's view.
+    SetDesktopMode(TabId, bool),
 }
 
 // URLs and titles are user data: Debug output shows ids only.
@@ -184,6 +194,9 @@ impl std::fmt::Debug for Command {
             Self::ReopenClosedTabAt(i) => write!(f, "ReopenClosedTabAt({i})"),
             Self::ClearClosedTabs => f.write_str("ClearClosedTabs"),
             Self::SetTabMuted { tab, muted } => write!(f, "SetTabMuted({}, {muted})", tab.0),
+            Self::SetDesktopMode { tab, desktop } => {
+                write!(f, "SetDesktopMode({}, {desktop})", tab.0)
+            }
             Self::MoveTab { tab, to } => write!(f, "MoveTab({}, to: {to})", tab.0),
             Self::SetTabPinned { tab, pinned } => {
                 write!(f, "SetTabPinned({}, {pinned})", tab.0)
@@ -220,6 +233,7 @@ impl std::fmt::Debug for Effect {
             Self::Stop(t) => write!(f, "Stop({})", t.0),
             Self::Find(t, r) => write!(f, "Find({}, {r:?})", t.0),
             Self::SetMuted(t, m) => write!(f, "SetMuted({}, {m})", t.0),
+            Self::SetDesktopMode(t, d) => write!(f, "SetDesktopMode({}, {d})", t.0),
         }
     }
 }

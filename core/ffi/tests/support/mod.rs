@@ -85,6 +85,11 @@ impl EngineAdapter for EngineFake {
             .set_muted(pb_api::TabId(id), muted)
             .map_err(to_adapter)
     }
+    fn set_desktop_mode(&self, id: u64, desktop: bool) -> Result<(), AdapterError> {
+        self.0
+            .set_desktop_mode(pb_api::TabId(id), desktop)
+            .map_err(to_adapter)
+    }
 }
 
 /// [`SimulatedWebKitTarget`] as a [`ShieldsAdapter`].

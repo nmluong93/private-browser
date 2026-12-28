@@ -90,6 +90,7 @@ pub fn engine(engine: &dyn EnginePort) {
         ("find", engine.find(id, &crate::FindRequest::Next)),
         ("set_zoom", engine.set_zoom(id, 125)),
         ("set_muted", engine.set_muted(id, true)),
+        ("set_desktop_mode", engine.set_desktop_mode(id, true)),
     ] {
         assert_eq!(r, Err(PortError::UnknownTab(1)), "{name} on an unknown tab");
     }
@@ -132,6 +133,11 @@ pub fn engine(engine: &dyn EnginePort) {
     match engine.set_zoom(id, 100) {
         Ok(()) | Err(PortError::Unsupported) => {}
         Err(e) => panic!("set_zoom back to 100 must work or be Unsupported: {e:?}"),
+    }
+    for desktop in [true, false] {
+        engine
+            .set_desktop_mode(id, desktop)
+            .expect("set_desktop_mode must work on an open tab");
     }
     for muted in [true, false] {
         match engine.set_muted(id, muted) {

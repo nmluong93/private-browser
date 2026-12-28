@@ -158,3 +158,18 @@ fn the_fake_engine_records_muting_only_with_the_capability() {
             .ends_with(&[EngineCall::SetMuted(TabId(1), true)])
     );
 }
+
+#[test]
+fn the_fake_engine_records_desktop_mode() {
+    use pb_ports::fakes::EngineCall;
+    use pb_ports::{EnginePort, TabId};
+    let engine = FakeEngine::default();
+    engine.open_tab(TabId(1), false).unwrap();
+    engine.set_desktop_mode(TabId(1), true).unwrap();
+    assert!(engine.tab(TabId(1)).unwrap().desktop);
+    assert!(
+        engine
+            .calls()
+            .ends_with(&[EngineCall::SetDesktopMode(TabId(1), true)])
+    );
+}

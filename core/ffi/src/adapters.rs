@@ -70,6 +70,12 @@ pub trait EngineAdapter: Send + Sync {
     /// and the media session delegate. Without `tab_audio` (WebKit has no
     /// public per-view mute API), return `AdapterError::Unsupported`.
     fn set_muted(&self, id: u64, muted: bool) -> Result<(), AdapterError>;
+    /// Ask for desktop pages (desktop user agent and viewport) or the
+    /// platform default, for loads from then on (ADR 0028); the core
+    /// reloads after. A new view starts in the default mode. WebKit:
+    /// `WKWebpagePreferences.preferredContentMode`; GeckoView:
+    /// `GeckoSessionSettings` user-agent and viewport modes.
+    fn set_desktop_mode(&self, id: u64, desktop: bool) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -138,6 +144,9 @@ impl EnginePort for EngineBridge {
     }
     fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError> {
         Ok(self.0.set_muted(id.0, muted)?)
+    }
+    fn set_desktop_mode(&self, id: TabId, desktop: bool) -> Result<(), PortError> {
+        Ok(self.0.set_desktop_mode(id.0, desktop)?)
     }
 }
 
@@ -233,6 +242,9 @@ mod tests {
         }
         fn set_muted(&self, id: u64, muted: bool) -> Result<(), AdapterError> {
             self.0.set_muted(TabId(id), muted).map_err(err)
+        }
+        fn set_desktop_mode(&self, id: u64, desktop: bool) -> Result<(), AdapterError> {
+            self.0.set_desktop_mode(TabId(id), desktop).map_err(err)
         }
     }
 

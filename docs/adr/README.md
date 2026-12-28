@@ -38,3 +38,4 @@ privacy default.
 | [0025](0025-find-in-page.md) | Find in page | Accepted |
 | [0026](0026-page-zoom.md) | Page zoom per site | Accepted |
 | [0027](0027-tab-audio.md) | Sound in tabs | Accepted |
+| [0028](0028-desktop-site.md) | Request desktop site | Accepted |

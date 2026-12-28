@@ -240,6 +240,8 @@ pub struct TabInfo {
     pub playing_audio: bool,
     /// The user muted the tab: show a crossed-out speaker.
     pub muted: bool,
+    /// The tab asks for desktop pages: check "Request desktop site".
+    pub desktop_mode: bool,
 }
 
 /// A find-in-page search and its matches.
@@ -287,6 +289,7 @@ impl From<&api::Tab> for TabInfo {
             find: t.find.as_ref().map(FindInfo::from),
             playing_audio: t.playing_audio,
             muted: t.muted,
+            desktop_mode: t.desktop_mode,
         }
     }
 }

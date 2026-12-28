@@ -39,6 +39,8 @@ pub struct Tab {
     pub playing_audio: bool,
     /// The user muted the tab; it stays muted across pages.
     pub muted: bool,
+    /// The tab asks for desktop pages ("Request desktop site", ADR 0028).
+    pub desktop_mode: bool,
 }
 
 /// Most tabs playing sound that discarding spares (ADR 0027), so pages
@@ -91,6 +93,7 @@ impl Tab {
             find: None,
             playing_audio: false,
             muted: false,
+            desktop_mode: false,
         }
     }
 
@@ -132,6 +135,7 @@ impl std::fmt::Debug for Tab {
             .field("find", &self.find)
             .field("playing_audio", &self.playing_audio)
             .field("muted", &self.muted)
+            .field("desktop_mode", &self.desktop_mode)
             .finish_non_exhaustive()
     }
 }

@@ -208,3 +208,15 @@ fn a_shell_can_show_sound_and_mute_a_tab() {
     assert!(snap.tabs[0].muted);
     assert!(engine.tab(pb_api::TabId(tab)).unwrap().muted);
 }
+
+#[test]
+fn a_shell_can_request_the_desktop_site() {
+    let (engine, core) = new_core();
+    let tab = open(&core, "https://a.example/", false);
+    let snap = core
+        .dispatch(BrowserCommand::SetDesktopMode { tab, desktop: true })
+        .unwrap();
+    assert!(snap.tabs[0].desktop_mode);
+    assert!(snap.tabs[0].loading, "the page reloads");
+    assert!(engine.tab(pb_api::TabId(tab)).unwrap().desktop);
+}

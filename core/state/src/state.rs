@@ -67,6 +67,7 @@ impl BrowserState {
             Command::ReopenClosedTab => self.reopen_closed(),
             Command::ReopenClosedTabAt(i) => self.reopen_closed_at(i),
             Command::SetTabMuted { tab, muted } => self.set_muted(tab, muted),
+            Command::SetDesktopMode { tab, desktop } => self.set_desktop_mode(tab, desktop),
             Command::ClearClosedTabs => {
                 self.closed = Arc::default();
                 Ok(Vec::new())
@@ -307,6 +308,27 @@ impl BrowserState {
             return Ok(Vec::new());
         }
         Ok(vec![Effect::SetMuted(id, muted)])
+    }
+
+    /// Switch desktop pages on or off and reload the page in the new
+    /// mode. A tab without a view only remembers the choice, which its
+    /// next view gets.
+    fn set_desktop_mode(&mut self, id: TabId, desktop: bool) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.tabs[i].desktop_mode == desktop {
+            return Ok(Vec::new());
+        }
+        let tab = self.tab_mut(i);
+        tab.desktop_mode = desktop;
+        if tab.discarded {
+            return Ok(Vec::new());
+        }
+        let mut effects = vec![Effect::SetDesktopMode(id, desktop)];
+        if tab.url.is_some() {
+            tab.start_loading();
+            effects.push(Effect::Reload(id));
+        }
+        Ok(effects)
     }
 
     /// Up to [`crate::MAX_AUDIBLE_SPARED`] tabs playing sound are spared:
