@@ -46,9 +46,12 @@ page, opened 300 times, right before that one") without the key.
   in commit order until a checkpoint. So a copy of the file can still
   hint at which rows were written recently, and in which order, even
   though no value says so. `DataStore::compact` (VACUUM, then a log
-  truncate) rewrites the file in key order and removes that trace;
-  shells run it on the store's background queue at most once a day
-  (after the launch expiry), so the window is at most a day of browsing.
+  truncate) rewrites the file in key order and removes that trace.
+  Shells run it once a day on the store's background queue, whatever
+  the retention setting: at launch when a day has passed, and from the
+  platform's daily background-task scheduler while the app stays open
+  (batched, per the battery rule). The trace covers the writes since the
+  last compaction, normally under a day of browsing.
   The upgrade compacts too. Hiding placement fully would need a
   different storage engine, which is out of scope.
 

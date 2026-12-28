@@ -347,3 +347,75 @@ fn regression_an_upgrade_from_version_2_seals_counts_and_order() {
     assert_eq!(leftovers, 0, "old table, index or pending cleanup left");
     assert_eq!(exact_times_left(&db.bytes(), &times), 0);
 }
+
+/// Pages ranked by where their sealed `meta` sits in the database file.
+fn placement(db: &TempDb) -> Vec<usize> {
+    // Callers close the store first, which checkpoints the log into the file.
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    let metas: Vec<(Vec<u8>, Vec<u8>)> = conn
+        .prepare("SELECT url_key, meta FROM history")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    drop(conn);
+    let file = std::fs::read(&db.0).unwrap();
+    let mut by_offset: Vec<(usize, Vec<u8>)> = metas
+        .into_iter()
+        .map(|(key, meta)| {
+            let at = file.windows(meta.len()).position(|w| w == meta).unwrap();
+            (at, key)
+        })
+        .collect();
+    by_offset.sort();
+    // Rank of each page, by its key, so two files can be compared.
+    let mut sorted: Vec<&Vec<u8>> = by_offset.iter().map(|(_, k)| k).collect();
+    sorted.sort();
+    by_offset
+        .iter()
+        .map(|(_, k)| sorted.iter().position(|s| *s == k).unwrap())
+        .collect()
+}
+
+#[test]
+fn regression_compaction_removes_write_order_from_row_placement() {
+    let secrets = InMemorySecureStore::default();
+    let urls: Vec<String> = (0..24).map(|n| format!("https://page{n}.test/")).collect();
+    // The same pages, under the same key, written in two different orders.
+    let write = |name: &str, order: &[usize]| {
+        let db = TempDb::new(name);
+        {
+            let mut s =
+                DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
+            for &i in order {
+                s.record(&[visit(&urls[i])]).unwrap();
+            }
+        }
+        db
+    };
+    let forward: Vec<usize> = (0..urls.len()).collect();
+    let backward: Vec<usize> = (0..urls.len()).rev().collect();
+    let a = write("place-a", &forward);
+    let b = write("place-b", &backward);
+    assert_ne!(
+        placement(&a),
+        placement(&b),
+        "test setup: placement follows write order before compaction"
+    );
+    for db in [&a, &b] {
+        let mut s = DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
+        s.compact().unwrap();
+        assert_eq!(
+            std::fs::metadata(with_suffix(&db.0, "-wal")).map_or(0, |m| m.len()),
+            0,
+            "the log is truncated"
+        );
+        assert_eq!(s.history_len().unwrap(), urls.len());
+    }
+    assert_eq!(
+        placement(&a),
+        placement(&b),
+        "after compaction, placement depends only on the pages"
+    );
+}

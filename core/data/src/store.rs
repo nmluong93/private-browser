@@ -285,8 +285,9 @@ impl DataStore {
     /// sit in the file and which log frames changed say nothing about
     /// when pages were visited (ADR 0016). New rows are placed in write
     /// order until the next compaction. Rewrites the whole file: shells
-    /// call it on the store's background queue at most once a day, e.g.
-    /// after `expire_history` at launch, never on the UI thread.
+    /// call it once a day on the store's background queue (at launch when
+    /// a day has passed, and from the daily background-task scheduler
+    /// while the app stays open), never on the UI thread.
     pub fn compact(&mut self) -> Result<(), Error> {
         self.conn.execute_batch("VACUUM")?;
         self.scrub_wal()

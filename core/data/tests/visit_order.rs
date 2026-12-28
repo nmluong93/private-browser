@@ -41,16 +41,21 @@ fn deletes_and_clears_keep_listing_and_eviction_in_step() {
     s.warm_up().unwrap();
     s.delete_history(&page(1)).unwrap();
     assert_eq!(urls(&s, 10, 0), [page(2), page(0)]);
-    assert_eq!(urls(&s, 10, 1), [page(0)], "no stale key shifts offsets");
+    assert_eq!(urls(&s, 1, 1), [page(0)], "no stale key shifts offsets");
 
     // An old page expires; a recent one is cleared by range.
     p.advance_ms(10 * HOUR);
     s.record(&[visit(&page(3))]).unwrap();
+    s.record(&[visit(&page(8))]).unwrap();
     assert_eq!(s.expire_history(5 * HOUR).unwrap(), 2);
-    assert_eq!(urls(&s, 10, 0), [page(3)]);
+    assert_eq!(urls(&s, 10, 0), [page(8), page(3)]);
+    assert_eq!(urls(&s, 1, 1), [page(3)], "expired keys left the order");
     s.record(&[visit(&page(4))]).unwrap();
+    p.advance_ms(3 * HOUR);
+    s.record(&[visit(&page(9))]).unwrap();
     s.clear_history_range(HistoryRange::LastHour).unwrap();
-    assert!(urls(&s, 10, 0).is_empty());
+    assert_eq!(urls(&s, 1, 0), [page(4)], "cleared keys left the order");
+    assert_eq!(urls(&s, 1, 2), [page(3)]);
 
     s.record(&[visit(&page(5))]).unwrap();
     s.clear_history().unwrap();
@@ -144,12 +149,12 @@ fn regression_a_version_2_file_upgrades_with_its_real_counts_and_order() {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        // Order and counts by key position: the last key is newest, with
-        // the most visits.
-        for (i, key) in keys.iter().enumerate() {
+        // An order that is not key order (2, 3, 1), with a count that
+        // says which place each row had.
+        for (key, seq) in keys.iter().zip([2i64, 3, 1]) {
             conn.execute(
                 "UPDATE history SET seq = ?1, visits = ?2 WHERE url_key = ?3",
-                rusqlite::params![i as i64 + 1, (i as i64 + 1) * 10, key],
+                rusqlite::params![seq, seq * 10, key],
             )
             .unwrap();
         }

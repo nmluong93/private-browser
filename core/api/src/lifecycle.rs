@@ -23,6 +23,11 @@ pub struct ExitPlan {
 
 /// What the shell does with its own files at launch, after
 /// [`Core::on_launch`].
+///
+/// Separately from this plan, shells call `DataStore::compact` once a day
+/// on the store's background queue: at launch if the last run was a day
+/// ago or more, and, for an app that stays open, from the platform's
+/// daily background-task scheduler, batched with other work (ADR 0016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchPlan {
     /// Call `DataStore::clear_history` (on its background queue) and delete
@@ -36,9 +41,8 @@ pub struct LaunchPlan {
     /// remain and that Burn retries it.
     pub website_data_cleared: bool,
     /// Call `DataStore::expire_history` with this age, on the store's
-    /// background queue, after `warm_up`, then `DataStore::compact` if it
-    /// has not run in the past day. `None` when history is kept until the
-    /// limit or cleared anyway.
+    /// background queue, after `warm_up`. `None` when history is kept
+    /// until the limit or cleared anyway.
     pub expire_history_older_than_ms: Option<u64>,
 }
 
