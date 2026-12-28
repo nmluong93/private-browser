@@ -54,6 +54,14 @@ pub enum BrowserCommand {
     /// Reopen the last closed tab, or every tab the last "close other
     /// tabs" or "close tabs to the right" closed.
     ReopenClosedTab,
+    /// Reopen one tab from `BrowserCore::recently_closed`, by its position
+    /// in that list (0 is the most recent), focused and loaded.
+    ReopenClosedTabAt {
+        /// Position in the list.
+        position: u32,
+    },
+    /// Forget every closed tab ("Clear recently closed").
+    ClearClosedTabs,
     /// Move a tab within its group (pinned or not).
     MoveTab {
         /// Tab.
@@ -141,6 +149,10 @@ impl From<BrowserCommand> for api::Command {
             BrowserCommand::Reload { tab } => Self::Reload(T(tab)),
             BrowserCommand::Stop { tab } => Self::Stop(T(tab)),
             BrowserCommand::ReopenClosedTab => Self::ReopenClosedTab,
+            BrowserCommand::ReopenClosedTabAt { position } => {
+                Self::ReopenClosedTabAt(usize::try_from(position).unwrap_or(usize::MAX))
+            }
+            BrowserCommand::ClearClosedTabs => Self::ClearClosedTabs,
             BrowserCommand::MoveTab { tab, to } => Self::MoveTab {
                 tab: T(tab),
                 // u32 always fits; clamped to the strip anyway.

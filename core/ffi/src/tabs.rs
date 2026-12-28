@@ -92,4 +92,36 @@ impl BrowserCore {
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
         ids(self.lock().snapshot().find_tabs(&query, private, limit))
     }
+
+    /// The "recently closed" list, most recent first, at most `limit`
+    /// (never more than 25). Private tabs are never in it. Reopen one with
+    /// `BrowserCommand::ReopenClosedTabAt`.
+    pub fn recently_closed(&self, limit: u32) -> Vec<ClosedTabInfo> {
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        self.lock()
+            .snapshot()
+            .recently_closed(limit)
+            .into_iter()
+            .map(|c| ClosedTabInfo {
+                url: c.url,
+                title: c.title,
+            })
+            .collect()
+    }
+}
+
+/// A closed tab in the "recently closed" list.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ClosedTabInfo {
+    /// Its page.
+    pub url: String,
+    /// Its title, if it had one.
+    pub title: Option<String>,
+}
+
+// URLs and titles are user data: never print them.
+impl std::fmt::Debug for ClosedTabInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClosedTabInfo")
+    }
 }

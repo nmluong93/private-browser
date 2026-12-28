@@ -174,3 +174,24 @@ fn a_shell_can_find_in_page_and_show_the_matches() {
     );
     assert_eq!(pb_ffi::max_find_query_chars(), 256);
 }
+
+#[test]
+fn a_shell_can_list_and_reopen_recently_closed_tabs() {
+    let (_, core) = new_core();
+    let a = open(&core, "https://a.example/", false);
+    let b = open(&core, "https://b.example/", false);
+    open(&core, "https://c.example/", false);
+    core.dispatch(BrowserCommand::CloseTab { tab: a }).unwrap();
+    core.dispatch(BrowserCommand::CloseTab { tab: b }).unwrap();
+    let list = core.recently_closed(10);
+    let urls: Vec<&str> = list.iter().map(|c| c.url.as_str()).collect();
+    assert_eq!(urls, ["https://b.example/", "https://a.example/"]);
+    assert!(!format!("{list:?}").contains("example"));
+    assert_eq!(core.recently_closed(1).len(), 1);
+    core.dispatch(BrowserCommand::ReopenClosedTabAt { position: 1 })
+        .unwrap();
+    assert_eq!(core.recently_closed(10).len(), 1);
+    core.dispatch(BrowserCommand::ClearClosedTabs).unwrap();
+    assert!(core.recently_closed(10).is_empty());
+    assert!(core.dispatch(BrowserCommand::ReopenClosedTab).is_err());
+}

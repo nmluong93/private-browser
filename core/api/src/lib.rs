@@ -61,7 +61,7 @@ pub use pb_shields::{
 pub use pb_state::Error as StateError;
 pub use pb_state::{
     BrowserState, Command, FindInPage, MAX_CLOSED_TABS, MAX_FIND_QUERY_CHARS, MAX_TABS,
-    RestoredTab, Tab,
+    RecentlyClosed, RestoredTab, Tab,
 };
 pub use permissions::{PermissionAnswer, PermissionPrompt};
 pub use recency::DEFAULT_LIVE_TABS;

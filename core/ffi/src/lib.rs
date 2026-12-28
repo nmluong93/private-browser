@@ -51,7 +51,7 @@ pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use requests::RequestDecision;
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
 pub use stats::ProtectionStatsInfo;
-pub use tabs::TabRetentionKind;
+pub use tabs::{ClosedTabInfo, TabRetentionKind};
 pub use types::{
     AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
     EnginePrivacyInfo, FindInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,

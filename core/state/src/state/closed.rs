@@ -28,7 +28,58 @@ impl std::fmt::Debug for ClosedTab {
     }
 }
 
+/// A closed tab for the "recently closed" list.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecentlyClosed {
+    /// Its page.
+    pub url: String,
+    /// Its title, if it had one.
+    pub title: Option<String>,
+}
+
+// URLs and titles are user data: never print them.
+impl std::fmt::Debug for RecentlyClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RecentlyClosed")
+    }
+}
+
 impl BrowserState {
+    /// Closed tabs that can be reopened, most recent first, at most
+    /// `limit` (and never more than [`MAX_CLOSED_TABS`]). Private tabs are
+    /// never in it.
+    pub fn recently_closed(&self, limit: usize) -> Vec<RecentlyClosed> {
+        let limit = limit.min(self.closed.len());
+        let mut out = Vec::with_capacity(limit);
+        out.extend(
+            self.closed
+                .iter()
+                .rev()
+                .take(limit)
+                .map(|c| RecentlyClosed {
+                    url: c.url.clone(),
+                    title: c.title.clone(),
+                }),
+        );
+        out
+    }
+
+    /// Reopen the tab at `position` in [`Self::recently_closed`], focused
+    /// and loaded, where it was.
+    pub(super) fn reopen_closed_at(&mut self, position: usize) -> Result<Vec<Effect>, Error> {
+        let Some(i) = position
+            .checked_add(1)
+            .and_then(|n| self.closed.len().checked_sub(n))
+        else {
+            return Err(Error::NothingToReopen);
+        };
+        if self.tabs.len() >= MAX_TABS {
+            return Err(Error::TooManyTabs { limit: MAX_TABS });
+        }
+        let c = Arc::make_mut(&mut self.closed).remove(i);
+        self.insert_tab(c.index, Some(c.url), c.title, false, c.pinned)
+    }
+
     /// Remember tabs one command closed, as one batch. `removed` holds each
     /// tab's position before the command, in increasing order, and whether
     /// it was focused; `self.tabs` already holds the tabs that stayed.

@@ -4,6 +4,7 @@ use pb_ports::{FindRequest, TabId};
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
 use closed::ClosedTab;
+pub use closed::RecentlyClosed;
 pub use search::MAX_TAB_QUERY_BYTES;
 
 /// Most tabs open at once. Opening or restoring past this fails.
@@ -64,6 +65,11 @@ impl BrowserState {
             Command::Reload(id) => self.reload(id),
             Command::Stop(id) => self.stop(id),
             Command::ReopenClosedTab => self.reopen_closed(),
+            Command::ReopenClosedTabAt(i) => self.reopen_closed_at(i),
+            Command::ClearClosedTabs => {
+                self.closed = Arc::default();
+                Ok(Vec::new())
+            }
             Command::MoveTab { tab, to } => self.move_tab(tab, to),
             Command::SetTabPinned { tab, pinned } => self.set_pinned(tab, pinned),
             Command::DuplicateTab(id) => self.duplicate(id),

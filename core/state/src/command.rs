@@ -46,6 +46,12 @@ pub enum Command {
     /// [`Command::CloseOtherTabs`], [`Command::CloseTabsToRight`] or
     /// [`Command::CloseTabs`] closed.
     ReopenClosedTab,
+    /// Reopen one tab from [`crate::BrowserState::recently_closed`], by
+    /// its position in that list (0 is the most recent), focused and
+    /// loaded. The rest of its batch stays closed.
+    ReopenClosedTabAt(usize),
+    /// Forget every closed tab ("Clear recently closed").
+    ClearClosedTabs,
     /// Move a tab to another position. Pinned tabs stay before the others,
     /// so the position is kept within the tab's own group.
     MoveTab {
@@ -166,6 +172,8 @@ impl std::fmt::Debug for Command {
             Self::Reload(t) => write!(f, "Reload({})", t.0),
             Self::Stop(t) => write!(f, "Stop({})", t.0),
             Self::ReopenClosedTab => f.write_str("ReopenClosedTab"),
+            Self::ReopenClosedTabAt(i) => write!(f, "ReopenClosedTabAt({i})"),
+            Self::ClearClosedTabs => f.write_str("ClearClosedTabs"),
             Self::MoveTab { tab, to } => write!(f, "MoveTab({}, to: {to})", tab.0),
             Self::SetTabPinned { tab, pinned } => {
                 write!(f, "SetTabPinned({}, {pinned})", tab.0)
