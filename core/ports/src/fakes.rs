@@ -48,6 +48,8 @@ pub enum EngineCall {
     SetZoom(TabId, u16),
     /// `set_muted` was called.
     SetMuted(TabId, bool),
+    /// `set_desktop_mode` was called.
+    SetDesktopMode(TabId, bool),
 }
 
 /// What the fake engine knows about one tab.
@@ -63,6 +65,8 @@ pub struct FakeTab {
     pub zoom: Option<u16>,
     /// Muted by `set_muted`.
     pub muted: bool,
+    /// Asking for desktop pages (`set_desktop_mode`).
+    pub desktop: bool,
 }
 
 impl FakeTab {
@@ -302,6 +306,12 @@ impl EnginePort for FakeEngine {
             return Err(PortError::Unsupported);
         }
         self.with_tab(id, EngineCall::SetMuted(id, muted), |t| t.muted = muted)
+    }
+
+    fn set_desktop_mode(&self, id: TabId, desktop: bool) -> Result<(), PortError> {
+        self.with_tab(id, EngineCall::SetDesktopMode(id, desktop), |t| {
+            t.desktop = desktop;
+        })
     }
 }
 

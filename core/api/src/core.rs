@@ -225,7 +225,7 @@ impl Core {
         // Stored URLs (reopened, woken, restored tabs) are upgraded here.
         if !effects.is_empty() {
             self.upgrade_loads(&mut next, &mut effects)?;
-            remute_new_views(&next, &mut effects);
+            restore_view_settings(&next, &mut effects);
         }
         if burn {
             return self.finish_burn(next, &mut effects);
@@ -533,30 +533,43 @@ impl Core {
             Effect::Stop(id) => engine.stop(id)?,
             Effect::Find(id, request) => engine.find(id, &request)?,
             Effect::SetMuted(id, muted) => engine.set_muted(id, muted)?,
+            Effect::SetDesktopMode(id, desktop) => engine.set_desktop_mode(id, desktop)?,
         }
         Ok(())
     }
 }
 
-/// A muted tab's new view starts unmuted: mute it right after it opens,
-/// before its page loads, so an autoplaying page makes no sound.
-fn remute_new_views(state: &BrowserState, effects: &mut Vec<Effect>) {
-    let muted = |id: TabId| state.tab(id).is_some_and(|t| t.muted);
+/// A new view starts unmuted and in the default page mode: give a muted
+/// or desktop-mode tab its settings right after the view opens and before
+/// its page loads, so autoplay stays silent and the first page is the
+/// desktop one.
+fn restore_view_settings(state: &BrowserState, effects: &mut Vec<Effect>) {
+    let settings = |id: TabId| {
+        state
+            .tab(id)
+            .map_or((false, false), |t| (t.muted, t.desktop_mode))
+    };
     if !effects
         .iter()
-        .any(|e| matches!(e, Effect::OpenTab { id, .. } if muted(*id)))
+        .any(|e| matches!(e, Effect::OpenTab { id, .. } if settings(*id) != (false, false)))
     {
         return;
     }
-    let mut out = Vec::with_capacity(effects.len() + 1);
+    let mut out = Vec::with_capacity(effects.len() + 2);
     for e in effects.drain(..) {
-        let remute = match &e {
-            Effect::OpenTab { id, .. } if muted(*id) => Some(*id),
+        let opened = match &e {
+            Effect::OpenTab { id, .. } => Some(*id),
             _ => None,
         };
         out.push(e);
-        if let Some(id) = remute {
-            out.push(Effect::SetMuted(id, true));
+        if let Some(id) = opened {
+            let (muted, desktop) = settings(id);
+            if muted {
+                out.push(Effect::SetMuted(id, true));
+            }
+            if desktop {
+                out.push(Effect::SetDesktopMode(id, true));
+            }
         }
     }
     *effects = out;

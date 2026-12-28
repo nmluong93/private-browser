@@ -62,6 +62,14 @@ pub enum BrowserCommand {
     },
     /// Forget every closed tab ("Clear recently closed").
     ClearClosedTabs,
+    /// "Request desktop site" on or off; the page reloads in the new mode
+    /// and the tab keeps it for later pages.
+    SetDesktopMode {
+        /// Tab.
+        tab: u64,
+        /// Desktop pages.
+        desktop: bool,
+    },
     /// Mute or unmute a tab; it stays muted across pages.
     SetTabMuted {
         /// Tab.
@@ -161,6 +169,10 @@ impl From<BrowserCommand> for api::Command {
             }
             BrowserCommand::ClearClosedTabs => Self::ClearClosedTabs,
             BrowserCommand::SetTabMuted { tab, muted } => Self::SetTabMuted { tab: T(tab), muted },
+            BrowserCommand::SetDesktopMode { tab, desktop } => Self::SetDesktopMode {
+                tab: T(tab),
+                desktop,
+            },
             BrowserCommand::MoveTab { tab, to } => Self::MoveTab {
                 tab: T(tab),
                 // u32 always fits; clamped to the strip anyway.

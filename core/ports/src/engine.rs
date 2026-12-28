@@ -246,6 +246,12 @@ impl EngineEvent {
 ///   delegate and `MediaSession.muteAudio`). Without it (WebKit has no
 ///   public per-view mute or audibility API), `set_muted` returns
 ///   `Unsupported` and no `AudioChanged` is sent.
+/// - `set_desktop_mode` makes the tab's view ask for desktop pages
+///   (desktop user agent and viewport) or the platform's default, for
+///   loads from then on; the core reloads the page after. A new view
+///   starts in the default mode. WebKit: `WKWebpagePreferences.
+///   preferredContentMode`; GeckoView: `GeckoSessionSettings` user-agent
+///   and viewport modes.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
@@ -277,6 +283,8 @@ pub trait EnginePort: Send + Sync {
     fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError>;
     /// Mute or unmute the tab (ADR 0027).
     fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError>;
+    /// Ask for desktop or default pages in the tab (ADR 0028).
+    fn set_desktop_mode(&self, id: TabId, desktop: bool) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

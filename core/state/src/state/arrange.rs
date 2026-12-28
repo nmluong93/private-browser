@@ -62,7 +62,18 @@ impl BrowserState {
         let i = self.index_of(id)?;
         let source = &self.tabs[i];
         let (url, title, private) = (source.url.clone(), source.title.clone(), source.private);
-        self.insert_tab(i + 1, url, title, private, false)
+        let desktop = source.desktop_mode;
+        let effects = self.insert_tab(i + 1, url, title, private, false)?;
+        // The copy shows the page the same way.
+        let copy = effects.iter().find_map(|e| match e {
+            Effect::OpenTab { id, .. } => Some(*id),
+            _ => None,
+        });
+        if desktop && let Some(copy) = copy {
+            let at = self.index_of(copy)?;
+            self.tab_mut(at).desktop_mode = true;
+        }
+        Ok(effects)
     }
 
     pub(super) fn close_others(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {

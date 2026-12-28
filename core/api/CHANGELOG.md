@@ -6,6 +6,11 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Request desktop site (ADR 0028). New `Command::SetDesktopMode`,
+  `Effect::SetDesktopMode` and `Tab::desktop_mode`. FFI:
+  `BrowserCommand::SetDesktopMode` and `TabInfo::desktop_mode`.
+  **Breaking:** `EnginePort` and `EngineAdapter` gain `set_desktop_mode`,
+  and exhaustive matches on `Command` and `Effect` need the new variants.
 - Sound in tabs (ADR 0027). New `EngineEvent::AudioChanged`,
   `Command::SetTabMuted`, `Effect::SetMuted`, `Tab::playing_audio` and
   `Tab::muted`, `Tab::audible`, `MAX_AUDIBLE_SPARED` and the

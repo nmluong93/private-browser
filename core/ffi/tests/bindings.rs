@@ -345,6 +345,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn set_muted(&self, id: u64, muted: bool) -> Result<(), pb_ffi::AdapterError> {
         self.inner.set_muted(id, muted)
     }
+    fn set_desktop_mode(&self, id: u64, desktop: bool) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.set_desktop_mode(id, desktop)
+    }
 }
 
 #[test]
