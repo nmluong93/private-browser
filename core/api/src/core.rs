@@ -178,7 +178,18 @@ impl Core {
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
         // A tab became live: the budget may discard an older one after.
-        let wakes = effects.iter().any(|e| matches!(e, Effect::OpenTab { .. }));
+        // A sleeping background tab woken by a load (navigate, reload)
+        // is not active, so it is named to keep it from the budget.
+        let mut wakes = false;
+        let mut woken = None;
+        for e in &effects {
+            if let Effect::OpenTab { id, .. } = e {
+                wakes = true;
+                if Some(*id) != next.active() {
+                    woken = Some(*id);
+                }
+            }
+        }
         // Stored URLs (reopened, woken, restored tabs) are upgraded here.
         if !effects.is_empty() {
             self.upgrade_loads(&mut next, &mut effects)?;
@@ -201,8 +212,11 @@ impl Core {
         }
         self.state = next;
         self.recency.touch(self.state.active());
+        if let Some(tab) = woken {
+            self.recency.touch_background(tab);
+        }
         if wakes {
-            self.enforce_live_tab_limit();
+            self.enforce_live_tab_limit(woken);
         }
         self.after_private_tabs_closed(had_private);
         if let Some(tab) = loads.map(|t| t.or(self.state.active())) {
@@ -335,12 +349,11 @@ impl Core {
             _ => None,
         };
         let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
-        if !self.cleaned_links.is_empty()
-            && matches!(
-                event,
-                EngineEvent::LoadFinished(_) | EngineEvent::LoadFailed { .. }
-            )
-        {
+        let load_ended = matches!(
+            event,
+            EngineEvent::LoadFinished(_) | EngineEvent::LoadFailed { .. }
+        );
+        if !self.cleaned_links.is_empty() && load_ended {
             self.end_link_cleaning(tab, None);
         }
         let changed = self.state.apply_event(event, validate_page_url);
@@ -349,6 +362,11 @@ impl Core {
         }
         if let (true, Some(new_visit)) = (changed, kind) {
             self.queue_history(tab, new_visit);
+        }
+        // Loading tabs are spared by the live-tab budget (ADR 0021); once
+        // a load ends, one over the budget can sleep.
+        if changed && load_ended && self.enforce_live_tab_limit(None) > 0 {
+            return true;
         }
         changed
     }

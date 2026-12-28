@@ -31,10 +31,11 @@ impl BrowserCore {
     }
 
     /// Open tabs, most recently used first, at most `limit`: for "switch
-    /// to the previous tab" and a recent-first tab switcher.
-    pub fn recent_tabs(&self, limit: u32) -> Vec<u64> {
+    /// to the previous tab" and a recent-first tab switcher. Pass
+    /// `private` as the window's mode so the modes never mix.
+    pub fn recent_tabs(&self, private: Option<bool>, limit: u32) -> Vec<u64> {
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        ids(self.lock().recent_tabs(limit))
+        ids(self.lock().recent_tabs(private, limit))
     }
 
     /// Open tabs whose title or address contains `query`, ignoring case,

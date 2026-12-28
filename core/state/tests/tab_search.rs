@@ -52,6 +52,8 @@ fn search_keeps_private_and_normal_tabs_apart_when_asked() {
 fn search_handles_non_ascii_titles() {
     let (s, [.., d]) = browser();
     assert_eq!(s.find_tabs("CAFÉ", None, 10), [d]);
+    assert_eq!(s.find_tabs("é m", None, 10), [d]);
+    assert!(s.find_tabs("cafés", None, 10).is_empty());
 }
 
 #[test]

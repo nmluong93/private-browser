@@ -7,7 +7,7 @@ version bump and a migration note here.
 ## 0.1.0 (unreleased)
 
 - Live-tab budget, recent tabs and tab search (ADR 0021). New
-  `Core::set_live_tab_limit`, `live_tab_limit`, `recent_tabs` and
+  `Core::set_live_tab_limit`, `live_tab_limit`, `recent_tabs(private, limit)` and
   `DEFAULT_LIVE_TABS` (8, on by default: older background tabs are now
   discarded when a tab becomes live); `BrowserState::find_tabs` and
   `MAX_TAB_QUERY_BYTES`. FFI: `BrowserCore::set_live_tab_limit`,

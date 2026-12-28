@@ -78,17 +78,23 @@ fn bench(c: &mut Criterion) {
         );
     });
     c.bench_function("wake_tab_over_live_budget_100_tabs", |b| {
-        // Each switch wakes a sleeping tab and puts the oldest to sleep.
+        // Each switch wakes a sleeping tab; once it loads, the oldest sleeps.
         let ids: Vec<_> = core.snapshot().tabs().iter().map(|t| t.id).collect();
         let mut i = 0;
         b.iter(|| {
             i = (i + 1) % TABS;
-            black_box(core.dispatch(Command::ActivateTab(ids[i])).unwrap())
+            core.dispatch(Command::ActivateTab(ids[i])).unwrap();
+            // The load ends; the oldest live tab goes to sleep.
+            black_box(core.handle_engine_event(EngineEvent::LoadFinished(ids[i])))
         });
     });
     c.bench_function("find_tabs_100_tabs", |b| {
         let snap = core.snapshot();
         b.iter(|| black_box(snap.find_tabs(black_box("ARTICLE?id=99"), None, 8)));
+    });
+    c.bench_function("find_tabs_100_tabs_non_ascii", |b| {
+        let snap = core.snapshot();
+        b.iter(|| black_box(snap.find_tabs(black_box("ÉTUDE"), None, 8)));
     });
     c.bench_function("engine_event_progress_100_tabs", |b| {
         let mut percent = 0u8;

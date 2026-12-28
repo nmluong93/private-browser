@@ -37,6 +37,18 @@ impl Recency {
         self.order.truncate(MAX_TABS);
     }
 
+    /// `tab` was woken in the background (a load in a sleeping tab that
+    /// is not active): it counts as used just now, second only to the
+    /// active tab.
+    pub(crate) fn touch_background(&mut self, tab: TabId) {
+        if let Some(i) = self.order.iter().position(|t| *t == tab) {
+            self.order.remove(i);
+        }
+        let at = usize::from(!self.order.is_empty());
+        self.order.insert(at, tab);
+        self.order.truncate(MAX_TABS);
+    }
+
     pub(crate) fn prune(&mut self, state: &BrowserState) {
         self.order.retain(|t| state.tab(*t).is_some());
     }
@@ -45,10 +57,19 @@ impl Recency {
         self.order = VecDeque::new();
     }
 
-    pub(crate) fn recent(&self, state: &BrowserState, limit: usize) -> Vec<TabId> {
+    pub(crate) fn recent(
+        &self,
+        state: &BrowserState,
+        private: Option<bool>,
+        limit: usize,
+    ) -> Vec<TabId> {
         self.order
             .iter()
-            .filter(|t| state.tab(**t).is_some())
+            .filter(|t| {
+                state
+                    .tab(**t)
+                    .is_some_and(|t| private.is_none_or(|p| t.private == p))
+            })
             .copied()
             .take(limit)
             .collect()
@@ -57,8 +78,16 @@ impl Recency {
     /// Background tabs to discard so at most `limit` normal tabs stay
     /// live: the least recently used first. Private tabs are never
     /// counted or discarded, since a discarded private tab would lose its
-    /// page for good. Tabs never active count as oldest. O(n log n).
-    pub(crate) fn over_budget(&self, state: &BrowserState, limit: usize) -> Vec<TabId> {
+    /// page for good. Loading tabs are kept (a load cut short loses its
+    /// page and its history visit), and so is `woken`, the tab the
+    /// command just loaded. Tabs never active count as oldest.
+    /// O(n log n).
+    pub(crate) fn over_budget(
+        &self,
+        state: &BrowserState,
+        limit: usize,
+        woken: Option<TabId>,
+    ) -> Vec<TabId> {
         let active = state.active();
         let live = state
             .tabs()
@@ -77,7 +106,13 @@ impl Recency {
         let mut candidates: Vec<(usize, TabId)> = state
             .tabs()
             .iter()
-            .filter(|t| !t.discarded && !t.private && Some(t.id) != active)
+            .filter(|t| {
+                !t.discarded
+                    && !t.private
+                    && !t.loading
+                    && Some(t.id) != active
+                    && Some(t.id) != woken
+            })
             .map(|t| (rank.get(&t.id).copied().unwrap_or(usize::MAX), t.id))
             .collect();
         // Oldest (highest rank) first.
@@ -98,7 +133,7 @@ impl Core {
     /// many tabs were discarded now.
     pub fn set_live_tab_limit(&mut self, limit: usize) -> usize {
         self.live_tab_limit = limit;
-        self.enforce_live_tab_limit()
+        self.enforce_live_tab_limit(None)
     }
 
     /// The live-tab budget; `0` means none.
@@ -106,20 +141,24 @@ impl Core {
         self.live_tab_limit
     }
 
-    /// Open tabs, most recently active first, at most `limit`: for
+    /// Open tabs, most recently used first, at most `limit`: for
     /// "switch to the previous tab" and a recent-first tab switcher.
-    pub fn recent_tabs(&self, limit: usize) -> Vec<TabId> {
-        self.recency.recent(&self.state, limit)
+    /// `private` keeps only private (`Some(true)`) or normal
+    /// (`Some(false)`) tabs, so a window never jumps to the other mode.
+    pub fn recent_tabs(&self, private: Option<bool>, limit: usize) -> Vec<TabId> {
+        self.recency.recent(&self.state, private, limit)
     }
 
     /// Discard background tabs over the budget, best effort like the
     /// memory-pressure discard: a tab the engine fails to close is still
     /// marked discarded, and reloads when activated.
-    pub(crate) fn enforce_live_tab_limit(&mut self) -> usize {
+    pub(crate) fn enforce_live_tab_limit(&mut self, woken: Option<TabId>) -> usize {
         if self.live_tab_limit == 0 {
             return 0;
         }
-        let victims = self.recency.over_budget(&self.state, self.live_tab_limit);
+        let victims = self
+            .recency
+            .over_budget(&self.state, self.live_tab_limit, woken);
         let mut discarded = 0;
         for tab in victims {
             if let Ok(effects) = self.state.apply(Command::DiscardTab(tab)) {

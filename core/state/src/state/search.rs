@@ -12,6 +12,8 @@ impl BrowserState {
     /// Tabs whose title or address contains `query`, in display order, at
     /// most `limit`. Case is ignored (fully for ASCII, by Unicode lower
     /// case otherwise). An empty or over-long query matches nothing.
+    /// Addresses are matched as stored (punycode hosts, percent-encoded
+    /// paths), so non-ASCII input finds a tab by its title only.
     ///
     /// `private` keeps only private (`Some(true)`) or normal
     /// (`Some(false)`) tabs, so a private window never suggests the
@@ -40,7 +42,7 @@ impl BrowserState {
 enum Needle<'a> {
     Ascii(&'a [u8]),
     /// Lower-cased once per search.
-    Unicode(String),
+    Unicode(Vec<char>),
 }
 
 impl<'a> Needle<'a> {
@@ -48,7 +50,7 @@ impl<'a> Needle<'a> {
         if query.is_ascii() {
             Self::Ascii(query.as_bytes())
         } else {
-            Self::Unicode(query.to_lowercase())
+            Self::Unicode(query.chars().flat_map(char::to_lowercase).collect())
         }
     }
 
@@ -58,8 +60,11 @@ impl<'a> Needle<'a> {
                 .as_bytes()
                 .windows(n.len())
                 .any(|w| w.eq_ignore_ascii_case(n)),
-            // Rare (non-ASCII input), so one lower-cased copy is fine.
-            Self::Unicode(n) => hay.to_lowercase().contains(n.as_str()),
+            // Compared lazily from each start: no copy of the hay.
+            Self::Unicode(n) => hay.char_indices().any(|(i, _)| {
+                let mut lower = hay[i..].chars().flat_map(char::to_lowercase);
+                n.iter().all(|c| lower.next() == Some(*c))
+            }),
         }
     }
 }
