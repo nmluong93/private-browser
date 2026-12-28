@@ -38,16 +38,21 @@ CLAUDE.md security rule 1 says any new outgoing request needs an ADR.
   - Values change in every new session, so a site cannot recognize a
     returning visitor.
 - Session keys come from the platform's secure random source at launch
-  (`Core::start_fingerprinting`). They are held in memory only and wiped
-  on drop.
-  - Normal and private tabs use different keys.
-  - Burn replaces both keys with an HMAC of the old ones, so the old keys
-    cannot be computed from the new.
+  (`Core::start_fingerprinting`, 64 bytes). They are held in memory only
+  and wiped on drop.
+  - Normal and private tabs use independent keys; neither is derived from
+    the other.
+  - Each key is replaced only by an HMAC of itself. Burn replaces both, so
+    no current key can recompute an earlier one.
   - Closing the last private tab replaces the private key, so each private
     session is a new identity.
+- The plan is per top-level page. The shell applies it to every frame of
+  that page, including third-party, `about:blank` and `blob:` frames, so a
+  tracker iframe sees different values on each site that embeds it.
 - If the protection is on and keys are missing, `fingerprint_plan` fails
-  instead of returning nothing. A shell bug cannot load pages unprotected
-  without the shell noticing.
+  instead of returning nothing. The shell's script injection then fails
+  visibly. Shells call `start_fingerprinting` before `on_launch`; the core
+  does not block loads made before that call.
 - When shields are off for a site, every protection is off there, so one
   switch fixes a broken site.
 - `hmac` and `sha2` are already vetted in ADR 0006, at the same pinned

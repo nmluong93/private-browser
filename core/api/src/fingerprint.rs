@@ -8,8 +8,9 @@ use crate::{Core, Error};
 
 impl Core {
     /// Start a fingerprinting session with fresh keys from the platform's
-    /// secure random source. Call once at launch, before the first page
-    /// loads. Keys live in memory only; Burn replaces them.
+    /// secure random source. Call once at launch, before `on_launch` or any
+    /// command that loads a page: the core does not stop loads made before
+    /// this call, it only refuses to hand out plans. Keys live in memory only; Burn replaces them.
     pub fn start_fingerprinting(&mut self, platform: &dyn PlatformPort) -> Result<(), Error> {
         let mut random = zeroize::Zeroizing::new([0u8; FINGERPRINT_KEY_BYTES]);
         platform.fill_random(random.as_mut_slice())?;
@@ -17,8 +18,12 @@ impl Core {
         Ok(())
     }
 
-    /// The noise plan for the page `page_url` about to load in `tab`, for
-    /// the shell's document-start script. `None` when the protection is
+    /// The noise plan for the top-level page `top_level_url` about to load
+    /// in `tab`, for the shell's document-start script. The shell applies
+    /// this one plan to every frame of the page, third-party and
+    /// `about:blank`/`blob:` frames included: frames never get a plan of
+    /// their own, so a tracker iframe sees different values on every site
+    /// that embeds it. `None` when the protection is
     /// off, the page is not a web page, or the user turned shields off for
     /// the site (shields off means every protection off, so a broken site
     /// can always be fixed from one switch).
@@ -29,7 +34,7 @@ impl Core {
     pub fn fingerprint_plan(
         &self,
         tab: TabId,
-        page_url: &str,
+        top_level_url: &str,
     ) -> Result<Option<FingerprintPlan>, Error> {
         let t = self
             .state
@@ -38,7 +43,7 @@ impl Core {
         if !self.policy.block_fingerprinting {
             return Ok(None);
         }
-        let Some(site) = site_host(page_url) else {
+        let Some(site) = site_host(top_level_url) else {
             return Ok(None);
         };
         if self.exceptions.covers_host(&site) {

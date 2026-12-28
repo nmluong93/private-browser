@@ -116,6 +116,26 @@ fn closing_the_last_private_tab_starts_a_new_private_identity() {
 }
 
 #[test]
+fn leaving_private_browsing_starts_a_new_private_identity() {
+    let mut b = started();
+    let p = open(&mut b, "https://a.example/", true);
+    let _p2 = open(&mut b, "https://b.example/", true);
+    let before = b
+        .core
+        .fingerprint_plan(p, "https://a.example/")
+        .unwrap()
+        .unwrap();
+    b.core.dispatch(Command::CloseAllPrivateTabs).unwrap();
+    let p = open(&mut b, "https://a.example/", true);
+    let after = b
+        .core
+        .fingerprint_plan(p, "https://a.example/")
+        .unwrap()
+        .unwrap();
+    assert_ne!(before.seed, after.seed);
+}
+
+#[test]
 fn burn_gives_every_site_a_new_identity() {
     let mut b = started();
     let t = open(&mut b, "https://a.example/", false);

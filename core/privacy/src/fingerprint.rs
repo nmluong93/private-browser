@@ -8,12 +8,12 @@
 //! recognize a returning visitor. A site sees the same values on every page
 //! within a session, so it does not break (ADR 0009).
 //!
-//! Seeds come from a 32-byte session key held only in memory. Normal and
-//! private tabs use different keys, so a site cannot link the two.
-//! [`FingerprintKeys::rotate`] replaces both with keys that cannot be
-//! traced back to the old ones (Burn), and
-//! [`FingerprintKeys::rotate_private`] replaces the private one (when the
-//! last private tab closes).
+//! Seeds come from two independent 32-byte session keys held only in
+//! memory, one for normal and one for private tabs, so a site cannot link
+//! the two. Each key is replaced only from itself, by a one-way step:
+//! [`FingerprintKeys::rotate`] replaces both (Burn) and
+//! [`FingerprintKeys::rotate_private`] the private one (when the last
+//! private tab closes). Neither current key can recompute an earlier one.
 
 use std::fmt;
 
@@ -24,10 +24,10 @@ use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Bytes of random input [`FingerprintKeys::from_random`] needs.
-pub const FINGERPRINT_KEY_BYTES: usize = 32;
+/// Bytes of random input [`FingerprintKeys::from_random`] needs: one
+/// independent 32-byte key each for normal and private tabs.
+pub const FINGERPRINT_KEY_BYTES: usize = 64;
 
-const PRIVATE_LABEL: &[u8] = b"pb-privacy/fingerprint/private/v1";
 const ROTATE_LABEL: &[u8] = b"pb-privacy/fingerprint/rotate/v1";
 const SITE_LABEL: &[u8] = b"pb-privacy/fingerprint/site/v1\0";
 
@@ -49,8 +49,10 @@ impl FingerprintKeys {
     /// source).
     pub fn from_random(random: [u8; FINGERPRINT_KEY_BYTES]) -> Self {
         let random = Zeroizing::new(random);
-        let normal = Zeroizing::new(*random);
-        let private = derive(&normal, PRIVATE_LABEL);
+        let mut normal = Zeroizing::new([0u8; 32]);
+        let mut private = Zeroizing::new([0u8; 32]);
+        normal.copy_from_slice(&random[..32]);
+        private.copy_from_slice(&random[32..]);
         Self { normal, private }
     }
 
@@ -58,9 +60,7 @@ impl FingerprintKeys {
     /// made before: the old keys cannot be computed from the new ones.
     pub fn rotate(&mut self) {
         self.normal = derive(&self.normal, ROTATE_LABEL);
-        self.private = derive(&self.normal, PRIVATE_LABEL);
-        // Domain-separate from the normal key's next rotation too.
-        self.private = derive(&self.private, ROTATE_LABEL);
+        self.rotate_private();
     }
 
     /// Replace the private-tab key only.
@@ -133,7 +133,29 @@ mod tests {
     use super::*;
 
     fn keys(b: u8) -> FingerprintKeys {
-        FingerprintKeys::from_random([b; 32])
+        let mut r = [b; 64];
+        r[32..].fill(b.wrapping_add(0x55));
+        FingerprintKeys::from_random(r)
+    }
+
+    #[test]
+    fn regression_the_normal_key_cannot_recompute_a_private_key() {
+        // Two sessions with the same normal key but different private
+        // halves: the private seeds must differ, so they cannot come from
+        // the normal key.
+        let mut a = [1u8; 64];
+        let mut b = [1u8; 64];
+        a[32..].fill(2);
+        b[32..].fill(3);
+        let (a, b) = (
+            FingerprintKeys::from_random(a),
+            FingerprintKeys::from_random(b),
+        );
+        assert_eq!(a.plan("x.example", false), b.plan("x.example", false));
+        assert_ne!(
+            a.plan("x.example", true).seed,
+            b.plan("x.example", true).seed
+        );
     }
 
     #[test]

@@ -75,7 +75,7 @@ impl std::fmt::Debug for BreakageReportInfo {
 #[uniffi::export]
 impl BrowserCore {
     /// Start fingerprinting protection with fresh session keys. Call once
-    /// at launch, before the first page loads.
+    /// at launch, before `on_launch` and before any page loads.
     pub fn start_fingerprinting(
         &self,
         platform: Arc<dyn PlatformAdapter>,
@@ -85,16 +85,17 @@ impl BrowserCore {
             .start_fingerprinting(&PlatformBridge(platform))?)
     }
 
-    /// The plan for `page_url` about to load in `tab`; `None` when the
+    /// The plan for the top-level page `top_level_url` about to load in
+    /// `tab`; apply it to every frame of that page. `None` when the
     /// protection does not apply there.
     pub fn fingerprint_plan(
         &self,
         tab: u64,
-        page_url: String,
+        top_level_url: String,
     ) -> Result<Option<FingerprintPlanInfo>, BrowserError> {
         Ok(self
             .lock()
-            .fingerprint_plan(TabId(tab), &page_url)?
+            .fingerprint_plan(TabId(tab), &top_level_url)?
             .map(|p| FingerprintPlanInfo {
                 seed: p.seed.to_vec(),
                 hardware_concurrency: p.hardware_concurrency,
