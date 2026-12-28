@@ -19,7 +19,7 @@ use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 
-use crate::{Error, FilterList, MAX_LIST_BYTES, MAX_LISTS, Resources};
+use crate::{Error, FilterList, MAX_LIST_BYTES, MAX_LISTS, Redirects, Resources};
 
 /// Largest bundle accepted, in bytes. Checked before anything else, so a
 /// hostile server cannot make the browser hash or hold more.
@@ -122,6 +122,20 @@ impl VerifiedBundle {
             })
             .map(|(_, l)| l)
             .collect()
+    }
+
+    /// The redirect resources in the bundle, checked (ADR 0014). Empty
+    /// when it has none, so `$redirect=` rules just block.
+    pub fn redirects(&self) -> Result<Redirects, Error> {
+        let mut all = Redirects::default();
+        for (_, list) in self
+            .lists
+            .iter()
+            .filter(|(c, _)| *c == ListCategory::Resources)
+        {
+            all.append(Redirects::parse(list.text())?)?;
+        }
+        Ok(all)
     }
 
     /// The scriptlet resources in the bundle, checked. Empty when it has

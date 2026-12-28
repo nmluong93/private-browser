@@ -13,8 +13,9 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
 use pb_shields::{
-    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, RequestInfo, ResourceType,
-    Resources, TrustedKeys, bundle_body, bundle_signing_message, compile, verify_bundle,
+    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, Redirects, RequestInfo,
+    ResourceType, Resources, TrustedKeys, bundle_body, bundle_signing_message, compile,
+    verify_bundle,
 };
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
@@ -69,6 +70,39 @@ fn bench(c: &mut Criterion) {
         b.iter(|| {
             for r in &reqs {
                 black_box(matcher.decide(black_box(r)));
+            }
+        });
+    });
+
+    // Redirect rules on the same list: a redirected request, one whose
+    // redirect is excepted, and one that matches only a redirect-rule
+    // (ADR 0014). `adblock-rust` builds the stand-in for all three.
+    let mut redirect_text = list().into_text();
+    redirect_text.push_str("||analytics.example^$script,redirect=noop.js\n");
+    redirect_text.push_str("@@||analytics.example/ok.js$script\n");
+    redirect_text.push_str("||cdn.example/lib.js$script,redirect-rule=noop.js\n");
+    let noop = r#"[{"name":"noop.js","aliases":[],"kind":{"mime":"application/javascript"},"content":"KGZ1bmN0aW9uKCl7fSkoKTs="}]"#;
+    let redirecting = Matcher::new(vec![FilterList::new(redirect_text).unwrap()])
+        .unwrap()
+        .with_redirects(Redirects::parse(noop).unwrap());
+    let page = "https://news.example/";
+    let redirect_reqs = [
+        RequestInfo::new(
+            "https://analytics.example/ga.js",
+            page,
+            ResourceType::Script,
+        ),
+        RequestInfo::new(
+            "https://analytics.example/ok.js",
+            page,
+            ResourceType::Script,
+        ),
+        RequestInfo::new("https://cdn.example/lib.js", page, ResourceType::Script),
+    ];
+    c.bench_function("matcher_decide_3_redirect_matches", |b| {
+        b.iter(|| {
+            for r in &redirect_reqs {
+                black_box(redirecting.decide(black_box(r)));
             }
         });
     });

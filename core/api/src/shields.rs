@@ -70,14 +70,27 @@ pub fn compile_bundle(
     let bundle = verify_bundle(bytes, keys, request.min_version.checked_sub(1))?;
     let version = bundle.version;
     let resources = bundle.resources()?;
+    let redirects = match request.strategy {
+        BlockingStrategy::PerRequest => Some(bundle.redirects()?),
+        BlockingStrategy::Declarative(_) => None,
+    };
     let lists = bundle.select(request.cookie_banners);
     // Scriptlets work the same for every strategy: declarative engines
     // cannot express them as rules, so the core answers for them too.
     let page_scripts = PageScripts::new(&lists, resources);
+    let compiled = match compile(request.strategy, lists)? {
+        // Only the core answers per-request engines, so only they can
+        // serve redirect stand-ins (ADR 0014); declarative rules block.
+        Compiled::Matcher(m) => Compiled::Matcher(match redirects {
+            Some(r) => m.with_redirects(r),
+            None => m,
+        }),
+        rules => rules,
+    };
     Ok(CompiledBundle {
         version,
         cookie_banners: request.cookie_banners,
-        compiled: compile(request.strategy, lists)?,
+        compiled,
         page_scripts,
     })
 }

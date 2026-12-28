@@ -66,6 +66,7 @@ traffic analysis. These are noted so no feature claims to cover them.
 | T13 | Supply-chain compromise of a dependency | Committed lockfile; every dependency pinned exactly; ADR per crypto/network/parser crate; `cargo deny` for advisories, licenses, sources and banned crates (ADR 0010) | Workspace, CI | Done |
 | T14 | Memory-unsafe code in the core | `unsafe` forbidden; FFI only through UniFFI glue | Workspace lints | Done |
 | T15 | A list or resource runs harmful script in pages | Scriptlets only from signed bundles; only function-style resources, called with JSON-quoted arguments; `trusted-*` scriptlets and permissioned resources dropped; names, sizes and counts bounded; page scripts over 1 MiB dropped; off where shields are off (ADR 0012) | `pb-shields`, shell injection | Core done, shells pending |
+| T16 | A list serves harmful content in place of a blocked request | Stand-ins only from signed bundles; only plain content types, no permissions or `trusted-*`; a rule can only name one; served only for requests that are blocked anyway; off where shields are off (ADR 0014) | `pb-shields` | Core done, shells pending |
 
 ## Open items
 

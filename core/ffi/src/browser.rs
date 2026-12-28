@@ -356,15 +356,17 @@ pub struct CompiledRules {
 /// Decides network requests for per-request engines, on any thread.
 #[derive(uniffi::Object)]
 pub struct RequestMatcher {
-    shared: api::SharedMatcher,
+    pub(crate) shared: api::SharedMatcher,
 }
 
 #[uniffi::export]
 impl RequestMatcher {
     /// Whether to block a request for `url` made by the page at `page_url`.
+    /// True for redirected requests too; engines that can serve a
+    /// stand-in use [`decide`](Self::decide) instead.
     pub fn should_block(&self, url: String, page_url: String, kind: ResourceKind) -> bool {
         let request = RequestInfo::new(url, page_url, kind.into());
-        self.shared.decide(&request) == api::Decision::Block
+        self.shared.decide(&request).blocks()
     }
 
     /// When a page starts loading: the stylesheet hiding its site's ad

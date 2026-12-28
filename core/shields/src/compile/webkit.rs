@@ -5,6 +5,7 @@ use adblock::lists::{FilterSet, ParseOptions};
 use pb_ports::{RuleFormat, RulePayload};
 use serde_json::Value;
 
+use super::redirect_rules::redirects_as_blocks;
 use crate::list::check_count;
 use crate::{Error, FilterList, SiteExceptions};
 
@@ -23,8 +24,11 @@ const RESERVED_RULES: usize = 1;
 /// skip recompiling (an expensive WebKit step) when nothing changed.
 pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
     check_count(&lists)?;
-    let important = important_rules(&lists);
-    let mut rules = to_content_blocking(lists.into_iter().map(FilterList::into_text))?;
+    // Rewrite redirect rules first, so the important rules repeated
+    // below are the rewritten ones too.
+    let texts = redirects_as_blocks(lists.into_iter().map(FilterList::into_text).collect());
+    let important = important_rules(&texts);
+    let mut rules = to_content_blocking(texts.into_iter())?;
     // WebKit has no `$important`, and `adblock-rust` puts every exception
     // (`ignore-previous-rules`) last. Repeating the important block rules
     // after them makes them win over exceptions, as on per-request engines.
@@ -100,9 +104,9 @@ fn to_content_blocking(texts: impl Iterator<Item = String>) -> Result<Vec<CbRule
 }
 
 /// Network block rules carrying the `important` option, one per line.
-fn important_rules(lists: &[FilterList]) -> String {
+fn important_rules(texts: &[String]) -> String {
     let mut out = String::new();
-    for line in lists.iter().flat_map(|l| l.text().lines()) {
+    for line in texts.iter().flat_map(|t| t.lines()) {
         if is_important_block_rule(line) {
             out.push_str(line);
             out.push('\n');
@@ -292,5 +296,36 @@ mod tests {
             append_site_exceptions(b"not json", &ex),
             Err(Error::CompileFailed)
         );
+    }
+
+    #[test]
+    fn regression_redirect_rules_still_block_on_webkit() {
+        let rules = rules_for(
+            "||analytics.example/ga.js$script,redirect=noop.js\n||pixel.example^$redirect=1x1.gif",
+        );
+        let blocks = actions(&rules).iter().filter(|a| **a == "block").count();
+        assert_eq!(blocks, 2, "{rules:?}");
+        let filters: Vec<&str> = rules
+            .iter()
+            .filter_map(|r| r.pointer("/trigger/url-filter").and_then(Value::as_str))
+            .collect();
+        assert!(
+            filters.iter().any(|f| f.contains("analytics")),
+            "{filters:?}"
+        );
+        assert!(filters.iter().any(|f| f.contains("pixel")), "{filters:?}");
+    }
+
+    #[test]
+    fn regression_important_redirect_rules_still_beat_exceptions_on_webkit() {
+        let rules = rules_for("||a.example^$redirect=noop.js,important\n@@||a.example^");
+        // The important block rule is repeated after the exception.
+        assert_eq!(actions(&rules).last(), Some(&"block"), "{rules:?}");
+    }
+
+    #[test]
+    fn regression_rewrite_rules_still_block_on_webkit() {
+        let rules = rules_for("||a.example^$script,rewrite=abp-resource:blank-js");
+        assert!(actions(&rules).contains(&"block"), "{rules:?}");
     }
 }

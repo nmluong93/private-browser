@@ -10,6 +10,7 @@
 mod core;
 mod error;
 mod fingerprint;
+mod https_fallback;
 mod lifecycle;
 mod load_errors;
 mod report;

@@ -99,12 +99,36 @@ impl fmt::Debug for RequestInfo {
 }
 
 /// The matcher's answer for one request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Decision {
     /// Let the request through.
     Allow,
     /// Cancel the request.
     Block,
+    /// Cancel the request and answer it with this `data:` URL instead (a
+    /// harmless stand-in from the signed bundle, ADR 0014). Engines that
+    /// cannot serve it treat this as [`Decision::Block`].
+    Redirect(String),
+}
+
+impl Decision {
+    /// Whether the original request must not reach the network (blocked
+    /// or redirected).
+    pub fn blocks(&self) -> bool {
+        !matches!(self, Self::Allow)
+    }
+}
+
+// A redirect body is list content, not user data, but it can be large:
+// print only the kind.
+impl std::fmt::Debug for Decision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Allow => write!(f, "Allow"),
+            Self::Block => write!(f, "Block"),
+            Self::Redirect(url) => write!(f, "Redirect({} bytes)", url.len()),
+        }
+    }
 }
 
 #[cfg(test)]

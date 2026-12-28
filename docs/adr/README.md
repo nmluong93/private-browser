@@ -24,3 +24,4 @@ privacy default.
 | [0011](0011-history-retention-and-coarse-visit-times.md) | History retention, clearing recent history and coarse visit times | Accepted |
 | [0012](0012-scriptlets.md) | Scriptlets from signed bundles | Accepted |
 | [0013](0013-load-errors-and-https-fallback.md) | Load errors and the HTTPS-only fallback | Accepted |
+| [0014](0014-redirect-stand-ins.md) | Redirect stand-ins from signed bundles | Accepted |
