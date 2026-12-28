@@ -76,10 +76,12 @@ fn list_parameters_come_off_addresses_the_core_loads_on_every_engine() {
 
 #[test]
 fn shells_clean_links_the_page_follows() {
-    let b = with_rules(EngineKind::WebKit);
+    let mut b = with_rules(EngineKind::WebKit);
+    let t = open(&mut b, "https://news.example/");
     assert_eq!(
         b.core
             .clean_link(
+                t,
                 "https://shop.example/x?ref_src=tw&q=1",
                 "https://news.example/"
             )
@@ -88,17 +90,17 @@ fn shells_clean_links_the_page_follows() {
     );
     assert_eq!(
         b.core
-            .clean_link("https://a.example/?fbclid=1", "")
+            .clean_link(t, "https://a.example/?fbclid=1", "")
             .as_deref(),
         Some("https://a.example/"),
         "built-in parameters too"
     );
     // Nothing to remove: let the navigation go on, even if the parser
     // would spell the address differently.
-    assert_eq!(b.core.clean_link("https://A.example/?q=1", ""), None);
-    assert_eq!(b.core.clean_link("https://a.example/", ""), None);
+    assert_eq!(b.core.clean_link(t, "https://A.example/?q=1", ""), None);
+    assert_eq!(b.core.clean_link(t, "https://a.example/", ""), None);
     assert_eq!(
-        b.core.clean_link("javascript:alert(1)?gad_source=1", ""),
+        b.core.clean_link(t, "javascript:alert(1)?gad_source=1", ""),
         None
     );
 }
@@ -112,13 +114,14 @@ fn nothing_is_cleaned_when_the_user_turned_it_off() {
             ..PrivacyPolicy::default()
         })
         .unwrap();
-    open(&mut b, "https://news.example/?gad_source=1");
+    let t = open(&mut b, "https://news.example/?gad_source=1");
     assert_eq!(
         loaded(&b).as_deref(),
         Some("https://news.example/?gad_source=1")
     );
     assert_eq!(
-        b.core.clean_link("https://news.example/?gad_source=1", ""),
+        b.core
+            .clean_link(t, "https://news.example/?gad_source=1", ""),
         None
     );
 }
@@ -151,4 +154,57 @@ fn without_a_bundle_only_built_in_cleaning_applies() {
         loaded(&b).as_deref(),
         Some("https://news.example/?gad_source=1")
     );
+}
+
+#[test]
+fn a_site_that_redirects_back_is_let_through_instead_of_looping() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://news.example/");
+    let dirty = "https://shop.example/x?ref_src=tw";
+    assert_eq!(
+        b.core.clean_link(t, dirty, "").as_deref(),
+        Some("https://shop.example/x")
+    );
+    // The server sends the browser back to the address with the
+    // parameter: the second time it goes through.
+    assert_eq!(b.core.clean_link(t, dirty, ""), None);
+    // Other tabs are not affected, and later links are cleaned again.
+    let other = open(&mut b, "https://news.example/");
+    assert!(b.core.clean_link(other, dirty, "").is_some());
+    assert!(b.core.clean_link(t, dirty, "").is_some());
+}
+
+#[test]
+fn followed_links_keep_built_in_cleaning_where_shields_are_off() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    b.core
+        .set_site_exceptions(pb_api::SiteExceptions::from_hosts(["shop.example"]).unwrap())
+        .unwrap();
+    let t = open(&mut b, "https://news.example/");
+    assert_eq!(
+        b.core
+            .clean_link(t, "https://shop.example/x?ref_src=tw&fbclid=1", "")
+            .as_deref(),
+        Some("https://shop.example/x?ref_src=tw")
+    );
+}
+
+#[test]
+fn pages_allowed_over_plain_http_are_cleaned_too() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "http://old.example/");
+    b.core
+        .handle_engine_event(pb_api::EngineEvent::LoadStarted(t));
+    b.core.handle_engine_event(pb_api::EngineEvent::LoadFailed {
+        tab: t,
+        error: pb_api::LoadError::TimedOut,
+    });
+    b.core.continue_over_http(t).unwrap();
+    b.core
+        .dispatch(Command::Navigate {
+            tab: t,
+            url: "http://old.example/page?gad_source=1&id=2".into(),
+        })
+        .unwrap();
+    assert_eq!(loaded(&b).as_deref(), Some("http://old.example/page?id=2"));
 }

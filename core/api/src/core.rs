@@ -37,6 +37,9 @@ pub struct Core {
     pub(crate) page_scripts: Option<PageScripts>,
     /// `$removeparam` rules from the installed bundle (ADR 0017).
     pub(crate) param_rules: Option<ParamRules>,
+    /// Addresses `clean_link` cleaned recently, per tab, so a site that
+    /// redirects back is let through instead of looping. Memory only.
+    pub(crate) cleaned_links: VecDeque<(TabId, String)>,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -81,6 +84,7 @@ impl Core {
             rules_cookie_banners: false,
             page_scripts: None,
             param_rules: None,
+            cleaned_links: VecDeque::new(),
             state: BrowserState::default(),
             history: VecDeque::new(),
             fingerprint: None,
@@ -170,6 +174,10 @@ impl Core {
         }
         if closes {
             self.https.prune(&self.state);
+            if !self.cleaned_links.is_empty() {
+                let state = &self.state;
+                self.cleaned_links.retain(|(t, _)| state.tab(*t).is_some());
+            }
         }
         // A tab that closed or left its site drops its "not now"s.
         // Switching tabs changes no URL (and is per-keystroke hot).
@@ -200,6 +208,7 @@ impl Core {
         self.history = VecDeque::new();
         self.https.clear();
         self.permissions.clear();
+        self.cleaned_links = VecDeque::new();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
             self.run(last).map_err(|_| Error::BurnIncomplete)?;

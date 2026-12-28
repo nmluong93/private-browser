@@ -14,47 +14,89 @@ use adblock::request::Request;
 
 use crate::{FilterList, MAX_URL_BYTES};
 
-/// Most `$removeparam` lines kept from all lists together.
+/// Most `$removeparam` lines kept from all lists together, for each kind
+/// (rules, their `badfilter` lines, exceptions), so a long list of one
+/// kind cannot push out another.
 pub const MAX_PARAM_RULES: usize = 10_000;
 
-/// The `$removeparam` rules of a rule set.
+/// The `$removeparam` rules of a rule set, with their exceptions.
+///
+/// `adblock-rust` refuses `@@...$removeparam=x` exceptions and never
+/// consults exceptions when removing parameters, so exceptions get
+/// engines of their own here:
+/// - `@@...$removeparam=x` keeps `x` where it applies (`keep`);
+/// - a bare `@@...$removeparam` leaves the whole address alone there
+///   (`skip`).
 pub struct ParamRules {
-    engine: Engine,
+    remove: Engine,
+    keep: Engine,
+    skip: Engine,
     rules: usize,
 }
 
-impl ParamRules {
-    /// Build from the same lists the blocking rules come from. Only
-    /// network lines with a `removeparam=` option are parsed (and their
-    /// `badfilter` lines); everything else is skipped.
-    pub fn new(lists: &[FilterList]) -> Self {
+/// One kind of line, collected under its own bound.
+#[derive(Default)]
+struct Kind {
+    text: String,
+    count: usize,
+}
+
+impl Kind {
+    fn push(&mut self, line: &str) {
+        if self.count < MAX_PARAM_RULES {
+            self.text.push_str(line);
+            self.text.push('\n');
+            self.count += 1;
+        }
+    }
+
+    fn engine(self) -> Engine {
         let mut set = FilterSet::new(false);
         let opts = ParseOptions {
             rule_types: RuleTypes::NetworkOnly,
             ..ParseOptions::default()
         };
-        let mut rules = 0;
+        if !self.text.is_empty() {
+            set.add_filter_list(self.text, opts);
+        }
+        Engine::new_with_filter_set(set)
+    }
+}
+
+impl ParamRules {
+    /// Build from the same lists the blocking rules come from. Only
+    /// network lines with a `removeparam` option are parsed; everything
+    /// else is skipped.
+    pub fn new(lists: &[FilterList]) -> Self {
+        let mut rules = Kind::default();
+        let mut badfilters = Kind::default();
+        let mut keep = Kind::default();
+        let mut skip = Kind::default();
         for list in lists {
-            let mut text = String::new();
-            for line in list.text().lines().filter(|l| is_param_rule(l)) {
-                if rules == MAX_PARAM_RULES {
-                    break;
+            for line in list.text().lines() {
+                let Some(line) = ParamLine::parse(line) else {
+                    continue;
+                };
+                match line {
+                    ParamLine::Rule(l) if l.contains("badfilter") => badfilters.push(l),
+                    ParamLine::Rule(l) => rules.push(l),
+                    ParamLine::Keep(l) => keep.push(&l),
+                    ParamLine::Skip(l) => skip.push(&l),
                 }
-                text.push_str(line.trim());
-                text.push('\n');
-                rules += 1;
-            }
-            if !text.is_empty() {
-                set.add_filter_list(text, opts);
             }
         }
+        let count = rules.count;
+        // `badfilter` lines must sit in the same engine as their targets.
+        rules.text.push_str(&badfilters.text);
         Self {
-            engine: Engine::new_with_filter_set(set),
-            rules,
+            remove: rules.engine(),
+            keep: keep.engine(),
+            skip: skip.engine(),
+            rules: count,
         }
     }
 
-    /// Number of `$removeparam` lines given to the parser (a few may
+    /// Number of `$removeparam` rules given to the parser (a few may
     /// still be refused by it, such as regex or negated parameters).
     pub fn rule_count(&self) -> usize {
         self.rules
@@ -62,15 +104,17 @@ impl ParamRules {
 
     /// `page_url` without the parameters the rules remove, when any
     /// apply; `None` otherwise. `source_url` is the page the navigation
-    /// came from (empty for the address bar). Only `http(s)` addresses up
-    /// to [`MAX_URL_BYTES`] are cleaned: a longer one is left whole rather
+    /// came from (empty for the address bar). Only the query changes,
+    /// never the path or fragment. Only `http(s)` addresses up to
+    /// [`MAX_URL_BYTES`] are cleaned: a longer one is left whole rather
     /// than cut.
     pub fn clean(&self, page_url: &str, source_url: &str) -> Option<String> {
+        let query_at = page_url.find('?')?;
         if self.rules == 0
             || page_url.len() > MAX_URL_BYTES
             || source_url.len() > MAX_URL_BYTES
-            || !page_url.contains('?')
-            || !(page_url.starts_with("https://") || page_url.starts_with("http://"))
+            || page_url.find('#').is_some_and(|h| h < query_at)
+            || !is_web(page_url)
         {
             return None;
         }
@@ -80,10 +124,19 @@ impl ParamRules {
             source_url
         };
         let req = Request::new(page_url, source, "document", "GET").ok()?;
-        self.engine
-            .check_network_request(&req)
-            .rewritten_url
-            .filter(|u| u != page_url)
+        let removed = self.remove.check_network_request(&req).rewritten_url?;
+        if self.skip.check_network_request(&req).should_block() {
+            return None;
+        }
+        let mut drop = removed_keys(page_url, &removed);
+        if let Some(kept) = self.keep.check_network_request(&req).rewritten_url {
+            let excepted = removed_keys(page_url, &kept);
+            drop.retain(|k| !excepted.contains(k));
+        }
+        if drop.is_empty() {
+            return None;
+        }
+        Some(without_keys(page_url, query_at, &drop))
     }
 }
 
@@ -93,18 +146,104 @@ impl std::fmt::Debug for ParamRules {
     }
 }
 
-/// A network rule (not a comment or cosmetic rule) with a `removeparam=`
-/// option. Cheap: no allocation.
-fn is_param_rule(line: &str) -> bool {
-    let line = line.trim();
-    if line.starts_with('!') || line.starts_with('[') || line.contains("##") || line.contains("#@#")
-    {
-        return false;
+fn is_web(url: &str) -> bool {
+    let lower = |p: &str| {
+        url.get(..p.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(p))
+    };
+    lower("https://") || lower("http://")
+}
+
+/// The query of `url` (between the first `?` and the next `#`).
+fn query(url: &str) -> &str {
+    let Some((_, rest)) = url.split_once('?') else {
+        return "";
+    };
+    rest.split_once('#').map_or(rest, |(q, _)| q)
+}
+
+/// Keys whose `key=value` pairs (non-empty value) are in `before` and not
+/// in `after`: what a removal took out, the way `adblock-rust` removes.
+fn removed_keys<'a>(before: &'a str, after: &str) -> Vec<&'a str> {
+    let after = query(after);
+    let mut keys: Vec<&str> = query(before)
+        .split('&')
+        .filter_map(|p| p.split_once('='))
+        .filter(|(_, v)| !v.is_empty())
+        .filter(|(k, v)| !after.split('&').any(|p| p.split_once('=') == Some((k, v))))
+        .map(|(k, _)| k)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// `url` without the `key=value` pairs (non-empty value) for `keys`.
+fn without_keys(url: &str, query_at: usize, keys: &[&str]) -> String {
+    let rest = &url[query_at + 1..];
+    let (q, fragment) = match rest.find('#') {
+        Some(h) => (&rest[..h], &rest[h..]),
+        None => (rest, ""),
+    };
+    let kept: Vec<&str> = q
+        .split('&')
+        .filter(|p| match p.split_once('=') {
+            Some((k, v)) => v.is_empty() || !keys.contains(&k),
+            None => true,
+        })
+        .collect();
+    let mut out = String::with_capacity(url.len());
+    out.push_str(&url[..query_at]);
+    if !kept.is_empty() && kept != [""] {
+        out.push('?');
+        out.push_str(&kept.join("&"));
     }
-    line.rsplit_once('$').is_some_and(|(_, opts)| {
-        opts.split(',')
-            .any(|o| o.trim().starts_with("removeparam="))
-    })
+    out.push_str(fragment);
+    out
+}
+
+/// A list line that matters here.
+enum ParamLine<'a> {
+    /// A `$removeparam=` rule or its `badfilter`, as written.
+    Rule(&'a str),
+    /// `@@...$removeparam=x`, rewritten as the rule it exempts.
+    Keep(String),
+    /// A bare `@@...$removeparam`, rewritten as a document match.
+    Skip(String),
+}
+
+impl<'a> ParamLine<'a> {
+    fn parse(line: &'a str) -> Option<Self> {
+        let line = line.trim();
+        if line.starts_with('!')
+            || line.starts_with('[')
+            || line.contains("##")
+            || line.contains("#@#")
+        {
+            return None;
+        }
+        let (pattern, opts) = line.rsplit_once('$')?;
+        let has = |name: &str| opts.split(',').any(|o| o.trim() == name);
+        let has_value = opts
+            .split(',')
+            .any(|o| o.trim().starts_with("removeparam="));
+        let Some(exempt) = pattern.strip_prefix("@@") else {
+            return has_value.then_some(Self::Rule(line));
+        };
+        if has_value {
+            return Some(Self::Keep(format!("{exempt}${opts}")));
+        }
+        if has("removeparam") {
+            let rest: Vec<&str> = opts
+                .split(',')
+                .map(str::trim)
+                .filter(|o| *o != "removeparam")
+                .chain(["document"])
+                .collect();
+            return Some(Self::Skip(format!("{exempt}${}", rest.join(","))));
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -132,6 +271,73 @@ mod tests {
         assert_eq!(r.clean("https://other.example/x?ref_src=tw", ""), None);
         assert_eq!(r.clean("https://a.example/p?id=7", ""), None);
         assert_eq!(r.clean("https://a.example/p", ""), None);
+    }
+
+    #[test]
+    fn exceptions_keep_their_parameter_or_the_whole_address() {
+        let r = rules(
+            "$removeparam=gad_source\n$removeparam=ref\n\
+             @@||pay.example^$removeparam=ref\n@@||login.example^$removeparam\n",
+        );
+        assert_eq!(
+            r.clean("https://pay.example/?gad_source=1&ref=2", "")
+                .as_deref(),
+            Some("https://pay.example/?ref=2")
+        );
+        assert_eq!(
+            r.clean("https://login.example/?gad_source=1&ref=2", ""),
+            None
+        );
+        assert_eq!(
+            r.clean("https://news.example/?gad_source=1&ref=2", "")
+                .as_deref(),
+            Some("https://news.example/")
+        );
+    }
+
+    #[test]
+    fn a_question_mark_in_the_fragment_is_not_a_query() {
+        let r = rules("$removeparam=gad_source\n");
+        assert_eq!(r.clean("https://a.example/#/r?gad_source=1", ""), None);
+        assert_eq!(
+            r.clean("https://a.example/?gad_source=1&x=1#/r?gad_source=1", "")
+                .as_deref(),
+            Some("https://a.example/?x=1#/r?gad_source=1")
+        );
+    }
+
+    #[test]
+    fn rules_can_depend_on_the_page_navigated_from() {
+        let r = rules("$removeparam=src,domain=news.example\n");
+        assert_eq!(
+            r.clean("https://shop.example/?src=n", "https://news.example/")
+                .as_deref(),
+            Some("https://shop.example/")
+        );
+        assert_eq!(
+            r.clean("https://shop.example/?src=n", "https://other.example/"),
+            None
+        );
+    }
+
+    #[test]
+    fn badfilters_past_the_rule_cap_still_apply() {
+        let mut text: String = (0..MAX_PARAM_RULES)
+            .map(|i| format!("$removeparam=p{i}\n"))
+            .collect();
+        text.push_str("$removeparam=p1,badfilter\n");
+        let r = rules(&text);
+        assert_eq!(r.clean("https://a.example/?p1=x", ""), None);
+        assert_eq!(
+            r.clean("https://a.example/?p2=x", "").as_deref(),
+            Some("https://a.example/")
+        );
+    }
+
+    #[test]
+    fn upper_case_schemes_are_cleaned_too() {
+        let r = rules("$removeparam=gad_source\n");
+        assert!(r.clean("HTTPS://a.example/?gad_source=1", "").is_some());
     }
 
     #[test]

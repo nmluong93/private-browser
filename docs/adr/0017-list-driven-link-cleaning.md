@@ -23,20 +23,38 @@ all, so even the built-in list did not apply to them.
   bundle's `$removeparam` lines (and their `badfilter` lines), at most
   10,000, into an `adblock-rust` engine. It is built next to the
   scriptlets in `compile_bundle`, for every blocking strategy. It costs
-  about 2 ms to build and 1.75 µs per address.
+  about 2 ms to build and 3 µs per address (rules and both exception
+  engines).
 - **Addresses the core loads** (new tab, navigation, address bar) lose
   list parameters after the built-in cleaning, while
   `strip_tracking_params` is on and shields are on for the destination
   site. Turning shields off for a site turns the list rules off there,
   like the rest of the lists; the built-in list stays, since it is a
   privacy setting of its own.
+- **Exceptions.** `adblock-rust` refuses `@@...$removeparam=x` and
+  never consults exceptions when removing parameters, so exceptions get
+  engines of their own:
+  - `@@...$removeparam=x` keeps `x` where it applies;
+  - a bare `@@...$removeparam` leaves the whole address alone there.
+
+  These are the sites (often sign-in or payment) that list authors
+  exempt to avoid breakage. Rules, their `badfilter` lines and
+  exceptions each have their own 10,000-line bound, so one kind cannot
+  push out another. Only the query changes, never a `?` inside the
+  fragment (hash-routed apps).
 - **Links and redirects** the engine starts: shells call
-  `Core::clean_link(url, source_url)` from the main-frame navigation
-  callback (WebKit `decidePolicyFor navigationAction`, GeckoView
-  `onLoadRequest`). It applies the built-in list and the list rules. On
-  `Some`, the shell cancels and loads the clean address in the same tab.
-  It returns `None` unless a parameter was actually removed, so a
-  differently spelled but equal address never causes a reload.
+  `Core::clean_link(tab, url, source_url)` from the main-frame
+  navigation callback (WebKit `decidePolicyFor navigationAction`,
+  GeckoView `onLoadRequest`). This covers GET loads only, never form
+  submissions (the body would be lost), back/forward or reload. It
+  applies the built-in list and the list rules. On `Some`, the shell
+  cancels and dispatches `Navigate` with the clean address in the same
+  tab. It returns `None` unless a parameter was actually removed, so a
+  differently spelled but equal address never causes a reload. A site
+  that redirects back to the address with its parameters is let through
+  the second time: the core remembers the last 16 addresses it cleaned
+  (per tab, in memory, dropped when the tab closes and on Burn), so
+  cleaning never loops.
 - Only `http(s)` addresses up to `MAX_URL_BYTES` are cleaned. A longer
   one is left whole rather than cut. Rules only remove parameters; they
   cannot add, change or redirect, and only a signed bundle can supply

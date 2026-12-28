@@ -66,7 +66,7 @@ budget_ns = 900_000                # measured 280 µs for 50 pages
 context = "opening the history screen, background thread"
 
 [benchmarks.param_rules_clean_1k_rules]
-budget_ns = 6_000                  # measured 1.75 µs
+budget_ns = 9_000                  # measured 3.0 µs (rules, exceptions, skips)
 context = "each navigation and followed link (ADR 0017)"
 
 [benchmarks.page_cosmetics_23k_rules]

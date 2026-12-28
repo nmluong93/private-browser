@@ -74,14 +74,17 @@ impl std::fmt::Debug for BreakageReportInfo {
 
 #[uniffi::export]
 impl BrowserCore {
-    /// The address to load instead of `url` when tracking parameters come
-    /// off it (built-in and filter-list `$removeparam` rules, ADR 0017),
-    /// or `None` to let the navigation go on. Call from the engine's
-    /// main-frame navigation callback for loads the core did not start
-    /// (links, redirects); on `Some`, cancel and load the clean address in
-    /// the same tab. `source_url` is the page navigated from, or empty.
-    pub fn clean_link(&self, url: String, source_url: String) -> Option<String> {
-        self.lock().clean_link(&url, &source_url)
+    /// The address to load instead of `url` in `tab` when tracking
+    /// parameters come off it (built-in and filter-list `$removeparam`
+    /// rules, ADR 0017), or `None` to let the navigation go on. Call from
+    /// the engine's main-frame navigation callback for GET loads the core
+    /// did not start (links, redirects), never for form submissions,
+    /// back/forward or reload. On `Some`, cancel and dispatch `Navigate`
+    /// with the clean address in the same tab. `source_url` is the page
+    /// navigated from, or empty. A site that redirects back is let
+    /// through the second time.
+    pub fn clean_link(&self, tab: u64, url: String, source_url: String) -> Option<String> {
+        self.lock().clean_link(TabId(tab), &url, &source_url)
     }
 
     /// Scriptlet script for a document, or an empty string (ADR 0012):
