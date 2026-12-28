@@ -87,6 +87,14 @@ fn regression_a_replayed_or_older_bundle_cannot_roll_rules_back() {
 }
 
 #[test]
+fn a_first_install_takes_any_version_and_updates_must_be_newer() {
+    let k = key(1);
+    let keys = trusted(&[&k]);
+    assert!(verify_bundle(&bundle(&k, 0, &[]), &keys, None).is_ok());
+    assert!(verify_bundle(&bundle(&k, 5, &[]), &keys, Some(4)).is_ok());
+}
+
+#[test]
 fn any_changed_byte_breaks_the_signature() {
     let k = key(1);
     let keys = trusted(&[&k]);

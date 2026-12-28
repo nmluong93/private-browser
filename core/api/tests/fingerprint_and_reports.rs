@@ -116,6 +116,21 @@ fn closing_the_last_private_tab_starts_a_new_private_identity() {
 }
 
 #[test]
+fn closing_private_tabs_before_fingerprinting_starts_is_harmless() {
+    let mut b = browser();
+    let p = open(&mut b, "https://a.example/", true);
+    b.core.dispatch(Command::CloseTab(p)).unwrap();
+    b.core.start_fingerprinting(&FakePlatform::new(1)).unwrap();
+    let p = open(&mut b, "https://a.example/", true);
+    assert!(
+        b.core
+            .fingerprint_plan(p, "https://a.example/")
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
 fn leaving_private_browsing_starts_a_new_private_identity() {
     let mut b = started();
     let p = open(&mut b, "https://a.example/", true);
