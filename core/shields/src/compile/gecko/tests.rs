@@ -281,3 +281,25 @@ fn too_many_rules_are_refused() {
         Err(Error::TooManyRules { .. })
     ));
 }
+
+#[test]
+fn regression_hash_inside_an_anchored_network_rule_is_not_cosmetic() {
+    // `adblock` reads lines starting with `|` as network rules.
+    let r = one("||a.example/x##y");
+    assert_eq!(r["condition"]["urlFilter"], "||a.example/x##y");
+    assert!(rules("a.example##.ad").is_empty());
+    assert!(rules("a.example$$script").is_empty());
+}
+
+#[test]
+fn regression_a_repeated_regex_takes_one_slot() {
+    let mut text = "/dup[0-9]/\n".repeat(5);
+    text.extend((0..MAX_GECKO_REGEX_RULES).map(|n| format!("/ads{n}[0-9]+/\n")));
+    let r = rules(&text);
+    assert_eq!(r.len(), MAX_GECKO_REGEX_RULES);
+    assert_eq!(r[0]["condition"]["regexFilter"], "dup[0-9]");
+    assert_eq!(
+        r.last().unwrap()["condition"]["regexFilter"],
+        "ads998[0-9]+"
+    );
+}

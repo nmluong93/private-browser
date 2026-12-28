@@ -3,19 +3,12 @@ use std::sync::Arc;
 use pb_ports::TabId;
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
+use closed::ClosedTab;
 
 /// Most tabs open at once. Opening or restoring past this fails.
 pub const MAX_TABS: usize = 500;
 /// Most closed tabs remembered for [`Command::ReopenClosedTab`].
 pub const MAX_CLOSED_TABS: usize = 25;
-
-/// A closed non-private tab that can be reopened.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct ClosedTab {
-    url: String,
-    title: Option<String>,
-    index: usize,
-}
 
 /// All browser state the UI renders.
 ///
@@ -27,12 +20,7 @@ pub struct BrowserState {
     active: Option<TabId>,
     next_id: u64,
     closed: Arc<Vec<ClosedTab>>,
-}
-
-impl std::fmt::Debug for ClosedTab {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ClosedTab({})", self.index)
-    }
+    next_batch: u64,
 }
 
 impl BrowserState {
@@ -75,6 +63,11 @@ impl BrowserState {
             Command::Reload(id) => self.reload(id),
             Command::Stop(id) => self.stop(id),
             Command::ReopenClosedTab => self.reopen_closed(),
+            Command::MoveTab { tab, to } => self.move_tab(tab, to),
+            Command::SetTabPinned { tab, pinned } => self.set_pinned(tab, pinned),
+            Command::DuplicateTab(id) => self.duplicate(id),
+            Command::CloseOtherTabs(id) => self.close_others(id),
+            Command::CloseTabsToRight(id) => self.close_to_right(id),
             Command::CloseAllPrivateTabs => self.close_all_private(),
             Command::DiscardTab(id) => self.discard(id),
             Command::DiscardBackgroundTabs => Ok(self.discard_background()),
@@ -85,15 +78,16 @@ impl BrowserState {
 
     fn open_tab(&mut self, url: Option<String>, private: bool) -> Result<Vec<Effect>, Error> {
         let index = self.tabs.len();
-        self.insert_tab(index, url, None, private)
+        self.insert_tab(index, url, None, private, false)
     }
 
-    fn insert_tab(
+    pub(crate) fn insert_tab(
         &mut self,
         index: usize,
         url: Option<String>,
         title: Option<String>,
         private: bool,
+        pinned: bool,
     ) -> Result<Vec<Effect>, Error> {
         if self.tabs.len() >= MAX_TABS {
             return Err(Error::TooManyTabs { limit: MAX_TABS });
@@ -101,8 +95,9 @@ impl BrowserState {
         let id = self.allocate_id();
         let mut tab = Tab::new(id, url.clone(), private);
         tab.title = title;
+        tab.pinned = pinned;
         tab.loading = url.is_some();
-        let index = index.min(self.tabs.len());
+        let index = self.clamp_to_group(index, pinned, self.tabs.len());
         Arc::make_mut(&mut self.tabs).insert(index, Arc::new(tab));
         self.active = Some(id);
 
@@ -111,41 +106,27 @@ impl BrowserState {
         Ok(effects)
     }
 
-    fn allocate_id(&mut self) -> TabId {
+    pub(crate) fn allocate_id(&mut self) -> TabId {
         self.next_id += 1;
         TabId(self.next_id)
     }
 
     fn close_tab(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
+        let was_active = self.active == Some(id);
         let tab = Arc::make_mut(&mut self.tabs).remove(i);
-        if !tab.private
-            && let Some(url) = tab.url.clone()
-        {
-            self.remember_closed(ClosedTab {
-                url,
-                title: tab.title.clone(),
-                index: i,
-            });
-        }
+        let discarded = tab.discarded;
+        self.remember_closed(vec![(i, tab, was_active)]);
         if self.active == Some(id) {
             // Focus the tab that slid into this position, else the new last tab.
             self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
         }
         let mut effects = Vec::with_capacity(3);
-        if !tab.discarded {
+        if !discarded {
             effects.push(Effect::CloseTab(id));
         }
         effects.extend(self.wake_active()?);
         Ok(effects)
-    }
-
-    fn remember_closed(&mut self, closed: ClosedTab) {
-        let stack = Arc::make_mut(&mut self.closed);
-        if stack.len() == MAX_CLOSED_TABS {
-            stack.remove(0);
-        }
-        stack.push(closed);
     }
 
     fn activate(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {
@@ -160,7 +141,7 @@ impl BrowserState {
 
     /// Reopen the active tab in the engine if it is discarded, so the
     /// visible tab always has a view.
-    fn wake_active(&mut self) -> Result<Vec<Effect>, Error> {
+    pub(crate) fn wake_active(&mut self) -> Result<Vec<Effect>, Error> {
         let Some(id) = self.active else {
             return Ok(Vec::new());
         };
@@ -241,15 +222,6 @@ impl BrowserState {
         }
         self.tab_mut(i).loading = false;
         Ok(vec![Effect::Stop(id)])
-    }
-
-    fn reopen_closed(&mut self) -> Result<Vec<Effect>, Error> {
-        let Some(closed) = self.closed.last().cloned() else {
-            return Err(Error::NothingToReopen);
-        };
-        let effects = self.insert_tab(closed.index, Some(closed.url), closed.title, false)?;
-        Arc::make_mut(&mut self.closed).pop();
-        Ok(effects)
     }
 
     fn close_all_private(&mut self) -> Result<Vec<Effect>, Error> {
@@ -335,16 +307,23 @@ impl BrowserState {
         let mut focus = None;
         let tabs = Arc::make_mut(&mut self.tabs);
         tabs.reserve(restored.len());
+        let mut any_pinned = false;
         for (n, r) in restored.into_iter().enumerate() {
             self.next_id += 1;
             let id = TabId(self.next_id);
             let mut tab = Tab::new(id, Some(r.url), false);
             tab.title = r.title;
+            tab.pinned = r.pinned;
+            any_pinned |= r.pinned;
             tab.discarded = true;
             tabs.push(Arc::new(tab));
             if active == Some(n) {
                 focus = Some(id);
             }
+        }
+        if any_pinned {
+            // Pinned tabs first; a stable sort keeps each group's order.
+            tabs.sort_by_key(|t| !t.pinned);
         }
         // Without a saved focus, a browser with no tab shown shows the last one.
         if let Some(id) = focus.or_else(|| self.active.or(self.tabs.last().map(|t| t.id))) {
@@ -365,5 +344,7 @@ impl BrowserState {
     }
 }
 
+mod arrange;
+mod closed;
 #[cfg(test)]
 mod tests;

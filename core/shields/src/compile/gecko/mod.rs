@@ -52,20 +52,22 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
         .flat_map(|t| t.lines())
         .filter_map(badfilter_target)
         .collect();
+    let mut seen = HashSet::new();
     let converted: Vec<Converted> = texts
         .iter()
         .flat_map(|t| t.lines())
         .map(str::trim)
         .filter(|line| !disabled.contains(&normalized(line)))
         .filter_map(convert)
+        // Deduplicated first, so a repeated regex takes one slot.
+        .filter(|rule| seen.insert(rule.value.to_string()))
         .collect();
     // Regex slots go to exceptions first: a dropped exception blocks too
     // much, a dropped block rule only too little.
     let regex_exceptions = converted.iter().filter(|r| r.regex && r.allows).count();
     let mut block_slots = MAX_GECKO_REGEX_RULES.saturating_sub(regex_exceptions);
     let mut allow_slots = MAX_GECKO_REGEX_RULES;
-    let mut seen = HashSet::new();
-    let mut rules: Vec<Value> = Vec::new();
+    let mut rules: Vec<Value> = Vec::with_capacity(converted.len());
     for rule in converted {
         if rule.regex {
             let slots = if rule.allows {
@@ -78,10 +80,7 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
             }
             *slots -= 1;
         }
-        let key = rule.value.to_string();
-        if seen.insert(key) {
-            rules.push(rule.value);
-        }
+        rules.push(rule.value);
     }
     let limit = MAX_GECKO_RULES - 1;
     if rules.len() > limit {
@@ -251,10 +250,20 @@ fn convert(line: &str) -> Option<Converted> {
     })
 }
 
+/// Whether `adblock` reads the line as something other than a network
+/// rule, by its own test: a line starting with `|` or `@@|` is always a
+/// network rule; otherwise a `#` followed within four bytes by another
+/// `#` makes it cosmetic, and `$$` (AdGuard HTML rules) unsupported.
 fn is_cosmetic(line: &str) -> bool {
-    ["##", "#@#", "#?#", "#$#", "#%#", "#@$#", "#@?#", "#@%#"]
-        .iter()
-        .any(|m| line.contains(m))
+    if line.starts_with('|') || line.starts_with("@@|") {
+        return false;
+    }
+    let b = line.as_bytes();
+    let cosmetic = b.iter().position(|&c| c == b'#').is_some_and(|i| {
+        let after = &b[i + 1..b.len().min(i + 5)];
+        after.contains(&b'#')
+    });
+    cosmetic || line.contains("$$")
 }
 
 /// A DNR `urlFilter` for an ABP pattern: `Some(None)` when it matches every

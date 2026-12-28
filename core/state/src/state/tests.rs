@@ -22,6 +22,7 @@ fn restored(url: &str) -> RestoredTab {
     RestoredTab {
         url: url.into(),
         title: Some("T".into()),
+        pinned: false,
     }
 }
 

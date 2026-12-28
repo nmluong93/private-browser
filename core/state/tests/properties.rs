@@ -6,6 +6,29 @@ use pb_ports::{EngineEvent, LoadError, TabId};
 use pb_state::{BrowserState, Command, MAX_TITLE_CHARS, sanitize_title};
 use proptest::prelude::*;
 
+/// Commands over a handful of tab ids, valid or not.
+fn command() -> impl Strategy<Value = Command> {
+    let tab = (1..=12u64).prop_map(TabId);
+    prop_oneof![
+        (any::<bool>(), any::<bool>()).prop_map(|(page, private)| Command::OpenTab {
+            url: page.then(|| "https://a.test/".to_owned()),
+            private,
+        }),
+        tab.clone().prop_map(Command::CloseTab),
+        tab.clone().prop_map(Command::ActivateTab),
+        tab.clone().prop_map(Command::DiscardTab),
+        (tab.clone(), 0..15usize).prop_map(|(tab, to)| Command::MoveTab { tab, to }),
+        (tab.clone(), any::<bool>())
+            .prop_map(|(tab, pinned)| Command::SetTabPinned { tab, pinned }),
+        tab.clone().prop_map(Command::DuplicateTab),
+        tab.clone().prop_map(Command::CloseOtherTabs),
+        tab.prop_map(Command::CloseTabsToRight),
+        Just(Command::ReopenClosedTab),
+        Just(Command::CloseAllPrivateTabs),
+        Just(Command::DiscardBackgroundTabs),
+    ]
+}
+
 fn event(tabs: u64) -> impl Strategy<Value = EngineEvent> {
     let tab = (1..=tabs + 1).prop_map(TabId);
     prop_oneof![
@@ -67,6 +90,33 @@ proptest! {
             prop_assert!(!(t.loading && t.load_error.is_some()));
             if let Some(u) = &t.url {
                 prop_assert!(u.starts_with("https://"));
+            }
+        }
+    }
+
+    /// Any sequence of commands keeps the strip valid: pinned tabs first,
+    /// ids unique, focus on an open tab with a view, and a failed command
+    /// changes nothing.
+    #[test]
+    fn any_command_sequence_keeps_the_tab_strip_valid(
+        cmds in prop::collection::vec(command(), 0..80),
+    ) {
+        let mut s = BrowserState::default();
+        for cmd in cmds {
+            let before = s.clone();
+            if s.apply(cmd).is_err() {
+                prop_assert_eq!(&s, &before);
+            }
+            let tabs = s.tabs();
+            let pinned = s.pinned_count();
+            prop_assert!(tabs[pinned..].iter().all(|t| !t.pinned));
+            let mut ids: Vec<u64> = tabs.iter().map(|t| t.id.0).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            prop_assert_eq!(ids.len(), tabs.len());
+            match s.active_tab() {
+                Some(t) => prop_assert!(!t.discarded),
+                None => prop_assert!(tabs.is_empty()),
             }
         }
     }

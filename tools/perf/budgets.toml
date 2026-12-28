@@ -21,6 +21,14 @@ context = "requests that match redirect rules (ADR 0014); product limit 0.1 ms p
 budget_ns = 400                    # measured 123 ns
 context = "every tab switch from the UI thread"
 
+[benchmarks.dispatch_move_tab_100_tabs]
+budget_ns = 5_000                  # measured 1.3 us (copy-on-write of the tab list)
+context = "each step of a tab drag on the UI thread"
+
+[benchmarks.close_others_and_reopen_100_tabs]
+budget_ns = 150_000                # measured 36 us, including both commands
+context = "close other tabs, then undo, from the UI thread"
+
 [benchmarks.dispatch_navigate_100_tabs]
 budget_ns = 8_000                  # measured 2.5 µs
 context = "every navigation from the UI thread"

@@ -9,7 +9,7 @@ pub use webkit::SimulatedWebKitTarget;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::{
     EngineCapabilities, EnginePort, EnginePrivacy, PlatformPort, PortError, RuleFormat,
@@ -78,7 +78,7 @@ impl FakeTab {
 #[derive(Debug, Default)]
 pub struct FakeEngine {
     caps: EngineCapabilities,
-    fail_loads: bool,
+    fail_loads: AtomicBool,
     fail_closes: bool,
     fail_clears: bool,
     tabs: Mutex<BTreeMap<TabId, FakeTab>>,
@@ -101,9 +101,15 @@ impl FakeEngine {
     pub fn with_failing_loads(caps: EngineCapabilities) -> Self {
         Self {
             caps,
-            fail_loads: true,
+            fail_loads: AtomicBool::new(true),
             ..Self::default()
         }
+    }
+
+    /// Start or stop failing every `load_url` with [`PortError::Platform`],
+    /// to fail one step of a longer scenario.
+    pub fn set_failing_loads(&self, fail: bool) {
+        self.fail_loads.store(fail, Ordering::Relaxed);
     }
 
     /// A fault-injection fake whose `clear_website_data` always fails with
@@ -193,7 +199,7 @@ impl EnginePort for FakeEngine {
         if !lock(&self.tabs).contains_key(&id) {
             return Err(PortError::UnknownTab(id.0));
         }
-        if self.fail_loads {
+        if self.fail_loads.load(Ordering::Relaxed) {
             return Err(PortError::Platform("injected load failure".into()));
         }
         self.with_tab(id, EngineCall::Load(id, url.to_owned()), |t| {

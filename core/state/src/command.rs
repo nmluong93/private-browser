@@ -7,6 +7,8 @@ pub struct RestoredTab {
     pub url: String,
     /// Last known title, shown while the tab is a placeholder.
     pub title: Option<String>,
+    /// Whether the tab was pinned.
+    pub pinned: bool,
 }
 
 /// A user intent sent from the UI to the core.
@@ -39,8 +41,35 @@ pub enum Command {
     Reload(TabId),
     /// Stop loading the tab's page.
     Stop(TabId),
-    /// Reopen the most recently closed non-private tab at its old position.
+    /// Reopen the most recently closed non-private tabs at their old
+    /// positions: the last tab closed alone, or every tab one
+    /// [`Command::CloseOtherTabs`] or [`Command::CloseTabsToRight`] closed.
     ReopenClosedTab,
+    /// Move a tab to another position. Pinned tabs stay before the others,
+    /// so the position is kept within the tab's own group.
+    MoveTab {
+        /// Tab to move.
+        tab: TabId,
+        /// New position in the tab strip, clamped to the tab's group.
+        to: usize,
+    },
+    /// Pin or unpin a tab. A pinned tab moves to the end of the pinned
+    /// group, an unpinned one to the start of the others.
+    SetTabPinned {
+        /// Target tab.
+        tab: TabId,
+        /// Pin (`true`) or unpin.
+        pinned: bool,
+    },
+    /// Open a copy of a tab's page next to it, with the same private flag,
+    /// and focus it. The copy is not pinned.
+    DuplicateTab(TabId),
+    /// Close every unpinned tab except this one, and focus it. Undone in
+    /// one step by [`Command::ReopenClosedTab`].
+    CloseOtherTabs(TabId),
+    /// Close every unpinned tab after this one. Undone in one step by
+    /// [`Command::ReopenClosedTab`].
+    CloseTabsToRight(TabId),
     /// Close every private tab at once ("leave private browsing").
     CloseAllPrivateTabs,
     /// Drop a background tab's engine view to save memory, keeping it as a
@@ -114,6 +143,13 @@ impl std::fmt::Debug for Command {
             Self::Reload(t) => write!(f, "Reload({})", t.0),
             Self::Stop(t) => write!(f, "Stop({})", t.0),
             Self::ReopenClosedTab => f.write_str("ReopenClosedTab"),
+            Self::MoveTab { tab, to } => write!(f, "MoveTab({}, to: {to})", tab.0),
+            Self::SetTabPinned { tab, pinned } => {
+                write!(f, "SetTabPinned({}, {pinned})", tab.0)
+            }
+            Self::DuplicateTab(t) => write!(f, "DuplicateTab({})", t.0),
+            Self::CloseOtherTabs(t) => write!(f, "CloseOtherTabs({})", t.0),
+            Self::CloseTabsToRight(t) => write!(f, "CloseTabsToRight({})", t.0),
             Self::CloseAllPrivateTabs => f.write_str("CloseAllPrivateTabs"),
             Self::DiscardTab(t) => write!(f, "DiscardTab({})", t.0),
             Self::DiscardBackgroundTabs => f.write_str("DiscardBackgroundTabs"),
@@ -157,7 +193,8 @@ mod tests {
             Command::RestoreTabs {
                 tabs: vec![RestoredTab {
                     url: secret.into(),
-                    title: Some("Secret title".into())
+                    title: Some("Secret title".into()),
+                    pinned: true,
                 }],
                 active: Some(0)
             }

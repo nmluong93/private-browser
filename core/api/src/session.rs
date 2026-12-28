@@ -27,7 +27,13 @@ impl Core {
             if Some(tab.id) == self.state.active() {
                 active = json!(tabs.len());
             }
-            tabs.push(json!({ "url": url, "title": tab.title }));
+            let mut entry = json!({ "url": url, "title": tab.title });
+            if tab.pinned {
+                // Only when set, so sessions stay small and older readers
+                // see the same shape.
+                entry["pinned"] = Value::Bool(true);
+            }
+            tabs.push(entry);
         }
         json!({ "version": 1, "active": active, "tabs": tabs })
             .to_string()
@@ -98,7 +104,11 @@ fn decode(bytes: &[u8]) -> Result<Decoded, Error> {
                 None | Some(Value::Null) => None,
                 Some(t) => sanitize_title(t.as_str().ok_or(DataError::Malformed)?),
             };
-            Ok(validate_page_url(url).map(|url| RestoredTab { url, title }))
+            let pinned = match e.get("pinned") {
+                None | Some(Value::Null) => false,
+                Some(p) => p.as_bool().ok_or(DataError::Malformed)?,
+            };
+            Ok(validate_page_url(url).map(|url| RestoredTab { url, title, pinned }))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok((tabs, active))
@@ -133,6 +143,7 @@ mod tests {
             br#"{"version":1,"tabs":[{"title":"no url"}]}"#,
             br#"{"version":1,"tabs":[],"active":-1}"#,
             br#"{"version":1,"tabs":[{"url":"https://a.test/","title":5}]}"#,
+            br#"{"version":1,"tabs":[{"url":"https://a.test/","pinned":"yes"}]}"#,
         ] {
             assert!(decode(bad).is_err(), "{}", String::from_utf8_lossy(bad));
         }

@@ -122,6 +122,7 @@ impl Core {
     /// for this command is closed again.
     ///
     /// Commands that close many tabs at once ([`Command::CloseAllPrivateTabs`],
+    /// [`Command::CloseOtherTabs`], [`Command::CloseTabsToRight`],
     /// [`Command::DiscardBackgroundTabs`]) first run the effects that can
     /// fail the command (showing the newly focused tab), then close tabs
     /// best effort: a tab the engine fails to close is still gone from the
@@ -152,11 +153,20 @@ impl Core {
         let activates = matches!(cmd, Command::ActivateTab(_));
         let bulk_close = matches!(
             cmd,
-            Command::CloseAllPrivateTabs | Command::DiscardBackgroundTabs
+            Command::CloseAllPrivateTabs
+                | Command::DiscardBackgroundTabs
+                | Command::CloseOtherTabs(_)
+                | Command::CloseTabsToRight(_)
         );
         // Only closing commands can end the private session; skip the scan
         // for everything else (activate and navigate are per-keystroke hot).
-        let closes = matches!(cmd, Command::CloseTab(_) | Command::CloseAllPrivateTabs);
+        let closes = matches!(
+            cmd,
+            Command::CloseTab(_)
+                | Command::CloseAllPrivateTabs
+                | Command::CloseOtherTabs(_)
+                | Command::CloseTabsToRight(_)
+        );
         let had_private = closes && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
