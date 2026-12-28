@@ -25,6 +25,18 @@ context = "every tab switch from the UI thread"
 budget_ns = 5_000                  # measured 1.3 us (copy-on-write of the tab list)
 context = "each step of a tab drag on the UI thread"
 
+[benchmarks.wake_tab_over_live_budget_100_tabs]
+budget_ns = 12_000                 # measured 3.9 us: wake one tab, finish its load, put the oldest to sleep
+context = "switching to a sleeping tab from the UI thread (ADR 0021)"
+
+[benchmarks.find_tabs_100_tabs]
+budget_ns = 25_000                 # measured 7.2 us
+context = "tab search and switch-to-tab rows, per keystroke on the UI thread"
+
+[benchmarks.find_tabs_100_tabs_non_ascii]
+budget_ns = 80_000                 # measured 26 us (lower-cased lazily, no copies)
+context = "tab search with non-ASCII input, per keystroke on the UI thread"
+
 [benchmarks.close_others_and_reopen_100_tabs]
 budget_ns = 150_000                # measured 36 us, including both commands
 context = "close other tabs, then undo, from the UI thread"

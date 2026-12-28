@@ -292,6 +292,44 @@ fn a_tampered_row_is_skipped_not_shown() {
 }
 
 #[test]
+fn forget_keeps_a_damaged_row_it_cannot_read_and_burn_removes_it() {
+    let db = TempDb::new("tamper-forget");
+    let secrets = InMemorySecureStore::default();
+    {
+        let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+        s.record(&[
+            visit("https://a.test/", None),
+            visit("https://b.test/", None),
+        ])
+        .unwrap();
+    }
+    let rows = |db: &TempDb| -> i64 {
+        rusqlite_open(&db.0)
+            .query_row("SELECT count(*) FROM history", [], |r| r.get(0))
+            .unwrap()
+    };
+    rusqlite_open(&db.0)
+        .execute_batch(
+            "UPDATE history SET url = (SELECT url FROM history ORDER BY url_key DESC LIMIT 1)
+             WHERE url_key = (SELECT url_key FROM history ORDER BY url_key LIMIT 1);",
+        )
+        .unwrap();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    let readable = s.history(10, 0).unwrap().remove(0).url;
+    let site = readable
+        .trim_start_matches("https://")
+        .trim_end_matches('/');
+    assert_eq!(s.forget_site(site).unwrap(), 1);
+    assert_eq!(
+        rows(&db),
+        1,
+        "the damaged row cannot be matched, so it stays"
+    );
+    s.clear_history().unwrap();
+    assert_eq!(rows(&db), 0);
+}
+
+#[test]
 fn a_moved_visit_count_is_skipped_not_shown() {
     let db = TempDb::new("tamper-meta");
     let secrets = InMemorySecureStore::default();

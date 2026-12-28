@@ -16,6 +16,8 @@ impl DataStore {
     /// `pb_privacy::site_host` gives it: lowercase, without `www.`).
     /// Bookmarks stay. Decrypts every page to find them, so it runs on the
     /// store's background queue. Returns how many pages were removed.
+    /// A page that fails to decrypt (a damaged row) cannot be matched and
+    /// is kept, as in `history_rows`; Burn still removes it.
     pub fn forget_site(&mut self, site: &str) -> Result<usize, Error> {
         let site = check_site(site)?;
         self.load_order()?;
