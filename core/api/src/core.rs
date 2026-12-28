@@ -12,6 +12,7 @@ use pb_state::{BrowserState, Command, Effect};
 
 use crate::Error;
 use crate::https_fallback::{HttpsFallback, is_http};
+use crate::inactive::TabUse;
 use crate::permissions::Permissions;
 use crate::recency::{DEFAULT_LIVE_TABS, Recency};
 use crate::stats::Stats;
@@ -61,6 +62,8 @@ pub struct Core {
     pub(crate) live_tab_limit: usize,
     /// Blocked-request counts for the protection summary (ADR 0023).
     pub(crate) stats: Stats,
+    /// The day each tab was last active (ADR 0024). Memory only.
+    pub(crate) tab_use: TabUse,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -102,6 +105,7 @@ impl Core {
             recency: Recency::default(),
             live_tab_limit: DEFAULT_LIVE_TABS,
             stats: Stats::default(),
+            tab_use: TabUse::default(),
         })
     }
 
@@ -134,6 +138,7 @@ impl Core {
     ///
     /// Commands that close many tabs at once ([`Command::CloseAllPrivateTabs`],
     /// [`Command::CloseOtherTabs`], [`Command::CloseTabsToRight`],
+    /// [`Command::CloseTabs`],
     /// [`Command::DiscardBackgroundTabs`]) first run the effects that can
     /// fail the command (showing the newly focused tab), then close tabs
     /// best effort: a tab the engine fails to close is still gone from the
@@ -168,6 +173,7 @@ impl Core {
                 | Command::DiscardBackgroundTabs
                 | Command::CloseOtherTabs(_)
                 | Command::CloseTabsToRight(_)
+                | Command::CloseTabs(_)
         );
         // Only closing commands can end the private session; skip the scan
         // for everything else (activate and navigate are per-keystroke hot).
@@ -177,8 +183,10 @@ impl Core {
                 | Command::CloseAllPrivateTabs
                 | Command::CloseOtherTabs(_)
                 | Command::CloseTabsToRight(_)
+                | Command::CloseTabs(_)
         );
         let had_private = closes && self.state.tabs().iter().any(|t| t.private);
+        let was_active = self.state.active();
         let mut next = self.state.clone();
         let mut effects = next.apply(cmd)?;
         // A tab became live: the budget may discard an older one after.
@@ -216,6 +224,10 @@ impl Core {
         }
         self.state = next;
         self.recency.touch(self.state.active());
+        // The tab left and the tab shown were both in use today.
+        let today = self.stats.today();
+        self.tab_use.touch(was_active, today);
+        self.tab_use.touch(self.state.active(), today);
         if let Some(tab) = woken {
             self.recency.touch_background(tab);
         }
@@ -228,6 +240,7 @@ impl Core {
         }
         if closes {
             self.recency.prune(&self.state);
+            self.tab_use.prune(&self.state);
             self.https.prune(&self.state);
             if !self.cleaned_links.is_empty() {
                 let state = &self.state;
@@ -261,6 +274,7 @@ impl Core {
         }
         self.state = next;
         self.recency.clear();
+        self.tab_use.clear();
         self.stats.reset();
         self.history = VecDeque::new();
         self.https.clear();

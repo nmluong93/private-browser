@@ -43,7 +43,8 @@ pub enum Command {
     Stop(TabId),
     /// Reopen the most recently closed non-private tabs at their old
     /// positions: the last tab closed alone, or every tab one
-    /// [`Command::CloseOtherTabs`] or [`Command::CloseTabsToRight`] closed.
+    /// [`Command::CloseOtherTabs`], [`Command::CloseTabsToRight`] or
+    /// [`Command::CloseTabs`] closed.
     ReopenClosedTab,
     /// Move a tab to another position. Pinned tabs stay before the others,
     /// so the position is kept within the tab's own group.
@@ -70,6 +71,12 @@ pub enum Command {
     /// Close every unpinned tab after this one. Undone in one step by
     /// [`Command::ReopenClosedTab`].
     CloseTabsToRight(TabId),
+    /// Close these tabs (ids no longer open are skipped), undone in one
+    /// step by [`Command::ReopenClosedTab`]. Only the last
+    /// [`crate::MAX_CLOSED_TABS`] closed can be reopened, so shells confirm
+    /// before closing more at once. If the active tab closes, the tab that
+    /// slid into its place is focused.
+    CloseTabs(Vec<TabId>),
     /// Close every private tab at once ("leave private browsing").
     CloseAllPrivateTabs,
     /// Drop a background tab's engine view to save memory, keeping it as a
@@ -150,6 +157,7 @@ impl std::fmt::Debug for Command {
             Self::DuplicateTab(t) => write!(f, "DuplicateTab({})", t.0),
             Self::CloseOtherTabs(t) => write!(f, "CloseOtherTabs({})", t.0),
             Self::CloseTabsToRight(t) => write!(f, "CloseTabsToRight({})", t.0),
+            Self::CloseTabs(t) => write!(f, "CloseTabs({} tabs)", t.len()),
             Self::CloseAllPrivateTabs => f.write_str("CloseAllPrivateTabs"),
             Self::DiscardTab(t) => write!(f, "DiscardTab({})", t.0),
             Self::DiscardBackgroundTabs => f.write_str("DiscardBackgroundTabs"),

@@ -69,6 +69,7 @@ impl BrowserState {
             Command::DuplicateTab(id) => self.duplicate(id),
             Command::CloseOtherTabs(id) => self.close_others(id),
             Command::CloseTabsToRight(id) => self.close_to_right(id),
+            Command::CloseTabs(ids) => self.close_tabs(&ids),
             Command::CloseAllPrivateTabs => self.close_all_private(),
             Command::DiscardTab(id) => self.discard(id),
             Command::DiscardBackgroundTabs => Ok(self.discard_background()),

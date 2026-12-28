@@ -63,6 +63,51 @@ impl HistoryRetention {
     }
 }
 
+/// When to close normal tabs nobody has used for a while (ADR 0024).
+/// Off by default; pinned and private tabs are never closed by it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TabRetention {
+    /// Keep tabs until the user closes them (the default).
+    #[default]
+    Never,
+    /// Close tabs unused for a day.
+    OneDay,
+    /// Close tabs unused for a week.
+    OneWeek,
+    /// Close tabs unused for 30 days.
+    OneMonth,
+}
+
+impl TabRetention {
+    /// Every choice, in the order settings show them.
+    pub const ALL: [TabRetention; 4] = [Self::Never, Self::OneDay, Self::OneWeek, Self::OneMonth];
+
+    /// Stable identifier used in settings files.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::OneDay => "1d",
+            Self::OneWeek => "7d",
+            Self::OneMonth => "30d",
+        }
+    }
+
+    /// The choice with this [`id`](Self::id).
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.id() == id)
+    }
+
+    /// Whole days a tab may go unused, or `None` to keep tabs.
+    pub fn max_idle_days(self) -> Option<u32> {
+        match self {
+            Self::Never => None,
+            Self::OneDay => Some(1),
+            Self::OneWeek => Some(7),
+            Self::OneMonth => Some(30),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +129,16 @@ mod tests {
         assert!(ages.windows(2).all(|w| w[0] < w[1]));
         assert!(HistoryRetention::ALL.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(HistoryRetention::Forever.max_age_ms(), None);
+    }
+
+    #[test]
+    fn tab_retention_ids_round_trip_and_default_to_never() {
+        for r in TabRetention::ALL {
+            assert_eq!(TabRetention::from_id(r.id()), Some(r));
+        }
+        assert_eq!(TabRetention::default(), TabRetention::Never);
+        assert_eq!(TabRetention::Never.max_idle_days(), None);
+        assert_eq!(TabRetention::OneWeek.max_idle_days(), Some(7));
+        assert_eq!(TabRetention::from_id("2d"), None);
     }
 }

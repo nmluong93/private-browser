@@ -1,9 +1,44 @@
 #![forbid(unsafe_code)]
 //! Tab memory budget, recent-first order and tab search (ADR 0021).
 
-use pb_api::TabId;
+use pb_api::{TabId, TabRetention};
 
 use crate::BrowserCore;
+
+/// When to close normal tabs nobody has used for a while (ADR 0024).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TabRetentionKind {
+    /// Keep tabs until the user closes them (default).
+    Never,
+    /// After a day unused.
+    OneDay,
+    /// After a week unused.
+    OneWeek,
+    /// After 30 days unused.
+    OneMonth,
+}
+
+impl From<TabRetentionKind> for TabRetention {
+    fn from(r: TabRetentionKind) -> Self {
+        match r {
+            TabRetentionKind::Never => Self::Never,
+            TabRetentionKind::OneDay => Self::OneDay,
+            TabRetentionKind::OneWeek => Self::OneWeek,
+            TabRetentionKind::OneMonth => Self::OneMonth,
+        }
+    }
+}
+
+impl From<TabRetention> for TabRetentionKind {
+    fn from(r: TabRetention) -> Self {
+        match r {
+            TabRetention::Never => Self::Never,
+            TabRetention::OneDay => Self::OneDay,
+            TabRetention::OneWeek => Self::OneWeek,
+            TabRetention::OneMonth => Self::OneMonth,
+        }
+    }
+}
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -36,6 +71,16 @@ impl BrowserCore {
     pub fn recent_tabs(&self, private: Option<bool>, limit: u32) -> Vec<u64> {
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
         ids(self.lock().recent_tabs(private, limit))
+    }
+
+    /// Close normal tabs left unused longer than the policy's
+    /// `close_inactive_tabs` allows, as one undoable batch; never pinned,
+    /// private or active tabs. Call after `on_launch` and after
+    /// `set_stats_day` when returning to the foreground. Returns how many
+    /// closed; redraw from `snapshot` when it is not zero.
+    pub fn close_inactive_tabs(&self) -> Result<u32, crate::BrowserError> {
+        let (_, n) = self.lock().close_inactive_tabs()?;
+        Ok(to_u32(n))
     }
 
     /// Open tabs whose title or address contains `query`, ignoring case,

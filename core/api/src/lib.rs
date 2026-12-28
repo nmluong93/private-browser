@@ -13,6 +13,7 @@ mod error;
 mod fingerprint;
 mod forget;
 mod https_fallback;
+mod inactive;
 mod lifecycle;
 mod link_cleaning;
 mod load_errors;
@@ -43,7 +44,7 @@ pub use pb_ports::{
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
     AddressInput, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES, Permission,
-    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
+    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions, TabRetention,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
@@ -56,7 +57,7 @@ pub use pb_shields::{
     bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
-pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
+pub use pb_state::{BrowserState, Command, MAX_CLOSED_TABS, MAX_TABS, RestoredTab, Tab};
 pub use permissions::{PermissionAnswer, PermissionPrompt};
 pub use recency::DEFAULT_LIVE_TABS;
 pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VERSION};

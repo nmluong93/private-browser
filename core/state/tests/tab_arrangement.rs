@@ -356,3 +356,37 @@ fn forgotten_closed_tabs_cannot_be_reopened() {
     s.apply(Command::ReopenClosedTab).unwrap();
     assert_eq!(urls(&s), ["https://0.test/", "https://2.test/"]);
 }
+
+#[test]
+fn closing_chosen_tabs_is_one_undo_and_skips_unknown_ids() {
+    let (mut s, ids) = strip(5);
+    s.apply(Command::ActivateTab(ids[0])).unwrap();
+    let effects = s
+        .apply(Command::CloseTabs(vec![ids[1], ids[3], TabId(999)]))
+        .unwrap();
+    assert_eq!(
+        effects,
+        [Effect::CloseTab(ids[1]), Effect::CloseTab(ids[3])]
+    );
+    assert_eq!(
+        urls(&s),
+        ["https://0.test/", "https://2.test/", "https://4.test/"]
+    );
+    assert_eq!(s.active(), Some(ids[0]));
+    s.apply(Command::ReopenClosedTab).unwrap();
+    assert_eq!(s.tabs().len(), 5);
+    assert_eq!(urls(&s)[1], "https://1.test/");
+    assert_eq!(urls(&s)[3], "https://3.test/");
+}
+
+#[test]
+fn closing_chosen_tabs_including_the_active_one_focuses_its_neighbour() {
+    let (mut s, ids) = strip(4);
+    s.apply(Command::ActivateTab(ids[1])).unwrap();
+    s.apply(Command::CloseTabs(vec![ids[1], ids[2]])).unwrap();
+    assert_eq!(s.active(), Some(ids[3]));
+    let (mut s, ids) = strip(3);
+    s.apply(Command::CloseTabs(ids.clone())).unwrap();
+    assert!(s.tabs().is_empty() && s.active().is_none());
+    assert!(s.apply(Command::CloseTabs(Vec::new())).unwrap().is_empty());
+}

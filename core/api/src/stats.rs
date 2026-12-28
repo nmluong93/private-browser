@@ -48,6 +48,11 @@ impl Stats {
         slot.1 = slot.1.saturating_add(count);
     }
 
+    /// The day set by [`Core::set_stats_day`]; `0` if never set.
+    pub(crate) fn today(&self) -> u32 {
+        self.today
+    }
+
     /// Forget every count (Burn), keeping today's date.
     pub(crate) fn reset(&mut self) {
         *self = Self {
@@ -85,6 +90,8 @@ impl Core {
     /// them with it.
     pub fn set_stats_day(&mut self, day: u32) {
         self.stats.today = day;
+        // The shown tab is in use on the new day (ADR 0024).
+        self.tab_use.touch(self.state.active(), day);
     }
 
     /// The protection summary to show: ads and trackers blocked today,

@@ -112,6 +112,7 @@ impl Core {
                 }
                 self.state = next;
                 self.recency.clear();
+                self.tab_use.clear();
                 self.stats.reset();
                 self.history.clear();
                 self.https.clear();

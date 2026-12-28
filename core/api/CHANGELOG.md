@@ -6,6 +6,15 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Closing inactive tabs and chosen tabs (ADR 0024). New
+  `Command::CloseTabs`, `Core::close_inactive_tabs`, `TabRetention` and
+  `PrivacyPolicy::close_inactive_tabs` (default `Never`; settings key
+  `"close_inactive_tabs"`). Sessions gain an optional per-tab `"used"`
+  day. FFI: `BrowserCommand::CloseTabs`, `BrowserCore::close_inactive_tabs`,
+  `TabRetentionKind` and `PolicyInfo::close_inactive_tabs`. **Breaking:**
+  exhaustive matches on `Command` need the new variant, and code that
+  builds `PolicyInfo` or `PrivacyPolicy` field by field needs the new
+  field.
 - Protection summary (ADR 0023). New `Core::set_stats_day`,
   `protection_stats`, `ProtectionStats` and `STATS_DAYS`. The counts are
   saved in the session file (new optional `"stats"` field; older

@@ -1,4 +1,4 @@
-use crate::{HistoryRetention, SearchEngine};
+use crate::{HistoryRetention, SearchEngine, TabRetention};
 
 /// Privacy settings. [`Default`] is the shipped configuration, and every
 /// field defaults to the most private choice (privacy is the default state).
@@ -29,6 +29,9 @@ pub struct PrivacyPolicy {
     /// default (ADR 0011): long enough for address-bar suggestions to
     /// learn, short enough that old browsing does not pile up.
     pub history_retention: HistoryRetention,
+    /// Close normal tabs left unused this long (ADR 0024). Off by
+    /// default; not a privacy setting, so it never makes a policy weaker.
+    pub close_inactive_tabs: TabRetention,
 }
 
 impl Default for PrivacyPolicy {
@@ -43,6 +46,7 @@ impl Default for PrivacyPolicy {
             block_fingerprinting: true,
             clear_on_exit: false,
             history_retention: HistoryRetention::ThreeMonths,
+            close_inactive_tabs: TabRetention::Never,
         }
     }
 }
