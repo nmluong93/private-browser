@@ -7,6 +7,7 @@
 //!
 //! The public API follows semver; record every change in `CHANGELOG.md`.
 
+mod address_bar;
 mod core;
 mod error;
 mod fingerprint;
@@ -24,6 +25,7 @@ mod shields;
 mod stats;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
+pub use address_bar::{AddressRow, AddressRows, MAX_SAVED_ROWS, MAX_TAB_ROWS};
 pub use error::{DataError, Error};
 pub use forget::ForgetPlan;
 pub use lifecycle::{ExitPlan, LaunchPlan};

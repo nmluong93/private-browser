@@ -11,12 +11,18 @@ version bump and a migration note here.
   saved in the session file (new optional `"stats"` field; older
   sessions still restore). Burn resets them. FFI: the same
   `BrowserCore` methods and `ProtectionStatsInfo`. Additive.
+- Address bar rows and inline completion (ADR 0022). New
+  `Core::address_bar_rows`, `AddressRow`, `AddressRows` and
+  `MAX_TAB_ROWS`. FFI: `BrowserCore::address_bar_rows`, `AddressRowInfo`
+  and `AddressBarInfo`. Additive.
 - Live-tab budget, recent tabs and tab search (ADR 0021). New
   `Core::set_live_tab_limit`, `live_tab_limit`, `recent_tabs(private, limit)` and
   `DEFAULT_LIVE_TABS` (8, on by default: older background tabs are now
   discarded when a tab becomes live); `BrowserState::find_tabs` and
   `MAX_TAB_QUERY_BYTES`. FFI: `BrowserCore::set_live_tab_limit`,
-  `live_tab_limit`, `recent_tabs` and `find_tabs`. Additive.
+  `live_tab_limit`, `recent_tabs` and `find_tabs`. **Behaviour change:**
+  older background tabs are now discarded by default; call
+  `set_live_tab_limit(0)` for the old behaviour.
 - Crash-safe Burn and "Forget this site" (ADR 0020). **Breaking:**
   `Core::on_launch` takes `burn_pending` (from `DataStore::burn_pending`)
   and `LaunchPlan` gains `finish_burn`; `EnginePort` gains
