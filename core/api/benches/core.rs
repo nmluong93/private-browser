@@ -129,6 +129,11 @@ fn bench(c: &mut Criterion) {
     c.bench_function("address_bar_classify_search", |b| {
         b.iter(|| black_box(core.classify_address_bar(black_box("private browser benchmarks"))));
     });
+    c.bench_function("duplicate_tabs_100_tabs", |b| {
+        // "Close duplicate tabs" scans every tab once.
+        let snap = core.snapshot();
+        b.iter(|| black_box(snap.duplicate_tabs()));
+    });
     c.bench_function("url_changed_zoomed_site_100_tabs", |b| {
         // A tab moving between a zoomed site and an unzoomed one: the core
         // looks up each site's zoom and sets it on the view.

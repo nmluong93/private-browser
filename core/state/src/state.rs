@@ -403,6 +403,7 @@ impl BrowserState {
 
 mod arrange;
 mod closed;
+mod duplicates;
 mod find;
 mod search;
 #[cfg(test)]
