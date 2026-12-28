@@ -299,3 +299,12 @@ fn long_or_non_ascii_input_is_safe() {
     assert_eq!(rows.completion, None);
     assert!(rows.rows.len() <= 1);
 }
+
+#[test]
+fn regression_non_ascii_input_longer_than_four_bytes_does_not_panic() {
+    let mut b = browser();
+    let t = open(&mut b, "https://jp.example/", "日本語", false);
+    let rows = b.core.address_bar_rows("日本", false, None, &[], 10);
+    assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == t));
+    assert_eq!(rows.completion, None);
+}

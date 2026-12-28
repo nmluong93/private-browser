@@ -230,8 +230,16 @@ fn host_starts_with(url: &str, input: &str) -> bool {
 /// The candidate host as completed for `input`: matched without `www.`
 /// first, then with it (so `ww` still reaches `www.` hosts).
 fn completes<'h>(host: &'h str, input: &str) -> Option<&'h str> {
+    // Hosts are stored ASCII (punycode): non-ASCII input never matches,
+    // and must not be sliced by bytes.
+    if !input.is_ascii() {
+        return None;
+    }
     let bare = host.strip_prefix("www.").unwrap_or(host);
-    let wants_www = input.len() >= 4 && input[..4].eq_ignore_ascii_case("www.");
+    let wants_www = input
+        .as_bytes()
+        .get(..4)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"www."));
     let prefix_of = |h: &'h str| {
         (h.len() > input.len()
             && h.is_char_boundary(input.len())
@@ -308,6 +316,13 @@ mod tests {
         let creds = [page("https://bob:pw@bank.example/")];
         assert_eq!(complete("bo", &creds), None);
         assert_eq!(complete("ba", &creds), None);
+    }
+
+    #[test]
+    fn regression_completes_never_slices_multibyte_input() {
+        assert_eq!(completes("www.example.com", "日本"), None);
+        assert_eq!(completes("www.example.com", "wwwé"), None);
+        assert_eq!(completes("www.example.com", "ww"), Some("www.example.com"));
     }
 
     #[test]
