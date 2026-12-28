@@ -42,7 +42,7 @@ pub use pb_ports::{
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
     AddressInput, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES, Permission,
-    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
+    PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions, TabRetention,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{

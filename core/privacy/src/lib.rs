@@ -23,4 +23,4 @@ pub use link_cleaning::{CleanedUrl, clean_url, is_tracking_param};
 pub use navigation::prepare_navigation;
 pub use permissions::{MAX_PERMISSION_SITES, Permission, PermissionChoice, SitePermissions};
 pub use policy::PrivacyPolicy;
-pub use retention::HistoryRetention;
+pub use retention::{HistoryRetention, TabRetention};

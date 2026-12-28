@@ -164,6 +164,7 @@ impl Core {
                 | Command::DiscardBackgroundTabs
                 | Command::CloseOtherTabs(_)
                 | Command::CloseTabsToRight(_)
+                | Command::CloseTabs(_)
         );
         // Only closing commands can end the private session; skip the scan
         // for everything else (activate and navigate are per-keystroke hot).
@@ -173,6 +174,7 @@ impl Core {
                 | Command::CloseAllPrivateTabs
                 | Command::CloseOtherTabs(_)
                 | Command::CloseTabsToRight(_)
+                | Command::CloseTabs(_)
         );
         let had_private = closes && self.state.tabs().iter().any(|t| t.private);
         let mut next = self.state.clone();

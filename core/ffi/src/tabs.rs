@@ -1,9 +1,44 @@
 #![forbid(unsafe_code)]
 //! Tab memory budget, recent-first order and tab search (ADR 0021).
 
-use pb_api::TabId;
+use pb_api::{TabId, TabRetention};
 
 use crate::BrowserCore;
+
+/// When to close normal tabs nobody has used for a while (ADR 0024).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TabRetentionKind {
+    /// Keep tabs until the user closes them (default).
+    Never,
+    /// After a day unused.
+    OneDay,
+    /// After a week unused.
+    OneWeek,
+    /// After 30 days unused.
+    OneMonth,
+}
+
+impl From<TabRetentionKind> for TabRetention {
+    fn from(r: TabRetentionKind) -> Self {
+        match r {
+            TabRetentionKind::Never => Self::Never,
+            TabRetentionKind::OneDay => Self::OneDay,
+            TabRetentionKind::OneWeek => Self::OneWeek,
+            TabRetentionKind::OneMonth => Self::OneMonth,
+        }
+    }
+}
+
+impl From<TabRetention> for TabRetentionKind {
+    fn from(r: TabRetention) -> Self {
+        match r {
+            TabRetention::Never => Self::Never,
+            TabRetention::OneDay => Self::OneDay,
+            TabRetention::OneWeek => Self::OneWeek,
+            TabRetention::OneMonth => Self::OneMonth,
+        }
+    }
+}
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)

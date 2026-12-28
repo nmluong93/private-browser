@@ -6,6 +6,7 @@
 
 use pb_privacy::{
     HistoryRetention, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
+    TabRetention,
 };
 use pb_shields::SiteExceptions;
 use serde_json::{Map, Value, json};
@@ -43,6 +44,7 @@ impl Settings {
                 "block_fingerprinting": p.block_fingerprinting,
                 "clear_on_exit": p.clear_on_exit,
                 "history_retention": p.history_retention.id(),
+                "close_inactive_tabs": p.close_inactive_tabs.id(),
             },
             "shields_off_sites": self.site_exceptions.hosts(),
             "site_permissions": permissions_json(&self.site_permissions),
@@ -99,6 +101,13 @@ impl Settings {
                         Some(v) => v
                             .as_str()
                             .and_then(HistoryRetention::from_id)
+                            .ok_or(DataError::Malformed)?,
+                    },
+                    close_inactive_tabs: match p.get("close_inactive_tabs") {
+                        None => defaults.close_inactive_tabs,
+                        Some(v) => v
+                            .as_str()
+                            .and_then(TabRetention::from_id)
                             .ok_or(DataError::Malformed)?,
                     },
                 }

@@ -83,6 +83,22 @@ impl BrowserState {
         Ok(effects)
     }
 
+    pub(super) fn close_tabs(&mut self, ids: &[TabId]) -> Result<Vec<Effect>, Error> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: std::collections::HashSet<TabId> = ids.iter().copied().collect();
+        let active_pos = self.active.and_then(|a| self.index_of(a).ok());
+        let mut effects = self.close_where(|_, t| ids.contains(&t.id));
+        if self.active.is_none_or(|a| self.index_of(a).is_err()) {
+            self.active = active_pos
+                .and_then(|p| self.tabs.get(p).or_else(|| self.tabs.last()))
+                .map(|t| t.id);
+            effects.extend(self.wake_active()?);
+        }
+        Ok(effects)
+    }
+
     /// Close the tabs `close` picks as one batch for
     /// [`crate::Command::ReopenClosedTab`]: engine closes for the tabs
     /// that have a view, in strip order.

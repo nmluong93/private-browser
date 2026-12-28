@@ -4,7 +4,7 @@
 
 use pb_api as api;
 
-use crate::HistoryRetentionKind;
+use crate::{HistoryRetentionKind, TabRetentionKind};
 use crate::load_errors::LoadErrorKind;
 
 /// What the engine can do, reported once by the engine adapter.
@@ -160,6 +160,8 @@ pub struct PolicyInfo {
     pub clear_on_exit: bool,
     /// How long history keeps a page.
     pub history_retention: HistoryRetentionKind,
+    /// Close normal tabs left unused this long.
+    pub close_inactive_tabs: TabRetentionKind,
 }
 
 impl From<PolicyInfo> for api::PrivacyPolicy {
@@ -174,6 +176,7 @@ impl From<PolicyInfo> for api::PrivacyPolicy {
             block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
             history_retention: p.history_retention.into(),
+            close_inactive_tabs: p.close_inactive_tabs.into(),
         }
     }
 }
@@ -190,6 +193,7 @@ impl From<api::PrivacyPolicy> for PolicyInfo {
             block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
             history_retention: p.history_retention.into(),
+            close_inactive_tabs: p.close_inactive_tabs.into(),
         }
     }
 }
