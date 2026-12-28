@@ -68,6 +68,22 @@ pub enum BrowserError {
         /// Short reason.
         reason: String,
     },
+    /// The history and bookmarks store failed; `reason` is a code.
+    #[error("storage: {reason}")]
+    Storage {
+        /// Short code-like reason.
+        reason: String,
+    },
+    /// The bookmark limit is reached.
+    #[error("bookmark limit reached")]
+    TooManyBookmarks,
+    /// A URL or title is too long to store.
+    #[error("too long to store")]
+    TooLongToStore,
+    /// Burn closed every tab but could not finish deleting website data;
+    /// ask the user to burn again.
+    #[error("burn did not finish")]
+    BurnIncomplete,
     /// Compiled rules were already installed; compile again for an update.
     #[error("compiled rules were already installed")]
     RulesAlreadyUsed,
@@ -102,6 +118,14 @@ impl From<api::Error> for BrowserError {
             api::Error::Data(d) => Self::InvalidData {
                 reason: d.to_string(),
             },
+            api::Error::Store(d) => match d {
+                api::StoreError::TooManyBookmarks => Self::TooManyBookmarks,
+                api::StoreError::TooLong => Self::TooLongToStore,
+                other => Self::Storage {
+                    reason: other.to_string(),
+                },
+            },
+            api::Error::BurnIncomplete => Self::BurnIncomplete,
             api::Error::NotAWebPage => Self::NotAWebPage,
             api::Error::PrivateTab => Self::PrivateTab,
         }

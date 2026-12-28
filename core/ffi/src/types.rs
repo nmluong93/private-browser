@@ -308,6 +308,10 @@ pub enum BrowserCommand {
     ReopenClosedTab,
     /// Close every private tab.
     CloseAllPrivateTabs,
+    /// Erase everything: website data, every tab, closed tabs. The shell
+    /// then clears history (`BrowserData::clear_history`) and the saved
+    /// session.
+    Burn,
     /// Drop a background tab's view to save memory.
     DiscardTab {
         /// Tab.
@@ -329,6 +333,7 @@ impl From<BrowserCommand> for api::Command {
             BrowserCommand::Stop { tab } => Self::Stop(T(tab)),
             BrowserCommand::ReopenClosedTab => Self::ReopenClosedTab,
             BrowserCommand::CloseAllPrivateTabs => Self::CloseAllPrivateTabs,
+            BrowserCommand::Burn => Self::Burn,
             BrowserCommand::DiscardTab { tab } => Self::DiscardTab(T(tab)),
         }
     }

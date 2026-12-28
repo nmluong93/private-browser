@@ -1,0 +1,93 @@
+//! Signed list updates through the bindings. The signing key comes from a
+//! fixed test seed and signs nothing else.
+
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use std::sync::Arc;
+
+use ed25519_dalek::{Signer, SigningKey};
+use pb_api::{bundle_body, bundle_signing_message};
+use pb_ffi::{BrowserCore, BrowserError, ResourceKind, default_policy};
+use pb_ports::fakes::FakeEngine;
+use support::{EngineFake, PerRequestFake, caps};
+
+fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
+    let mut b = bundle_body(version, &[list]).unwrap();
+    b.extend_from_slice(&key.sign(&bundle_signing_message(&b)).to_bytes());
+    b
+}
+
+fn core() -> Arc<BrowserCore> {
+    BrowserCore::new(
+        Arc::new(EngineFake(Arc::new(FakeEngine::with_capabilities(caps(
+            true,
+        ))))),
+        Arc::new(PerRequestFake),
+        default_policy(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_shell_installs_a_signed_update_and_refuses_a_replay() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let core = core();
+    assert_eq!(core.rules_version(), None);
+
+    let rules = core
+        .compile_bundle(signed(&key, 1, "||ads.example^\n"), trusted.clone())
+        .unwrap();
+    core.install_rules(rules).unwrap();
+    assert_eq!(core.rules_version(), Some(1));
+    let matcher = core.request_matcher().unwrap();
+    assert!(matcher.should_block(
+        "https://ads.example/x.js".into(),
+        "https://site.test/".into(),
+        ResourceKind::Script
+    ));
+
+    let replay = core.compile_bundle(signed(&key, 1, ""), trusted);
+    assert!(matches!(replay, Err(BrowserError::Shields { .. })));
+}
+
+#[test]
+fn bad_trusted_keys_and_forged_bundles_are_refused() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let core = core();
+    assert!(
+        core.compile_bundle(signed(&key, 1, ""), vec![vec![1, 2, 3]])
+            .is_err()
+    );
+    let other = SigningKey::from_bytes(&[1; 32]);
+    let err = core
+        .compile_bundle(
+            signed(&other, 1, ""),
+            vec![key.verifying_key().to_bytes().to_vec()],
+        )
+        .err()
+        .unwrap();
+    assert_eq!(
+        err,
+        BrowserError::Shields {
+            reason: "bundle signature does not verify".into()
+        }
+    );
+}
+
+#[test]
+fn a_restored_version_refuses_older_bundles_after_a_restart() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let trusted = vec![key.verifying_key().to_bytes().to_vec()];
+    let core = core();
+    core.restore_rules_version(5);
+    assert!(
+        core.compile_bundle(signed(&key, 4, ""), trusted.clone())
+            .is_err()
+    );
+    let saved = core.compile_bundle(signed(&key, 5, ""), trusted).unwrap();
+    core.install_rules(saved).unwrap();
+    assert_eq!(core.rules_version(), Some(5));
+}

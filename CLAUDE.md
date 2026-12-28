@@ -14,6 +14,7 @@ core/                 Rust workspace (all shared logic lives here)
   state/              tabs, sessions, navigation, settings (command -> state reducer)
   shields/            ad/tracker filtering, list updates, one compiler per rule format
   privacy/            cookie, HTTPS-only, GPC and link-cleaning policy
+  data/               encrypted history, bookmarks and suggestions (SQLite)
   ports/              port traits, capabilities, fakes, conformance tests
 shells/
   apple/              SwiftUI app, iOS + macOS targets (not started)
@@ -24,8 +25,7 @@ scripts/              CI and developer scripts
 .claude/              Claude Code agents, commands and settings
 ```
 
-Crates are named `pb-<dir>` (e.g. `core/privacy` is `pb-privacy`). Planned but
-not yet created: `core/data` (encrypted SQLite store via `rusqlite`).
+Crates are named `pb-<dir>` (e.g. `core/privacy` is `pb-privacy`).
 
 ## Architecture rules (non-negotiable)
 
@@ -49,9 +49,10 @@ These come from the agreed plan. The reviewer agent enforces them.
 
 ```
 pb-ffi -> pb-api
-pb-api -> pb-state, pb-shields, pb-privacy, pb-ports
+pb-api -> pb-state, pb-shields, pb-privacy, pb-data, pb-ports
 pb-state -> pb-ports
 pb-shields -> pb-ports
+pb-data -> pb-ports
 pb-privacy -> (none of ours)
 pb-ports -> (none of ours)
 ```

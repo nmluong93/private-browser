@@ -78,6 +78,7 @@ impl BrowserState {
             Command::CloseAllPrivateTabs => self.close_all_private(),
             Command::DiscardTab(id) => self.discard(id),
             Command::DiscardBackgroundTabs => Ok(self.discard_background()),
+            Command::Burn => Ok(self.burn()),
             Command::RestoreTabs { tabs, active } => self.restore(tabs, active),
         }
     }
@@ -270,6 +271,25 @@ impl BrowserState {
             effects.extend(self.wake_active()?);
         }
         Ok(effects)
+    }
+
+    fn burn(&mut self) -> Vec<Effect> {
+        // Clear first, as the gate: if it fails nothing is closed. Clear
+        // again last: until their tabs close, live pages can still write
+        // cookies and storage.
+        let mut effects = Vec::with_capacity(self.tabs.len() + 2);
+        effects.push(Effect::ClearWebsiteData);
+        effects.extend(
+            self.tabs
+                .iter()
+                .filter(|t| !t.discarded)
+                .map(|t| Effect::CloseTab(t.id)),
+        );
+        effects.push(Effect::ClearWebsiteData);
+        self.tabs = Arc::default();
+        self.closed = Arc::default();
+        self.active = None;
+        effects
     }
 
     fn discard(&mut self, id: TabId) -> Result<Vec<Effect>, Error> {

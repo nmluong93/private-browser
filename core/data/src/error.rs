@@ -1,0 +1,41 @@
+use thiserror::Error;
+
+/// Errors from the data store. Variants carry codes only, never URLs,
+/// titles or key material.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum Error {
+    /// SQLite failed; the value is its extended result code.
+    #[error("storage error {0}")]
+    Storage(i32),
+    /// The secure store or the platform's random source failed.
+    #[error(transparent)]
+    Port(#[from] pb_ports::PortError),
+    /// The stored key has the wrong size.
+    #[error("stored data key is invalid")]
+    InvalidKey,
+    /// A stored value failed authentication: corrupted or tampered with.
+    #[error("stored data failed integrity check")]
+    Corrupt,
+    /// The database was written by a newer version of the app.
+    #[error("database version {0} is not supported")]
+    UnsupportedVersion(i64),
+    /// A database file could not be deleted.
+    #[error("file could not be deleted")]
+    Io,
+    /// The bookmark limit is reached.
+    #[error("bookmark limit reached")]
+    TooManyBookmarks,
+    /// A URL or title is longer than the store accepts.
+    #[error("value too long")]
+    TooLong,
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        // Keep only the numeric code: messages can quote SQL values.
+        match e {
+            rusqlite::Error::SqliteFailure(f, _) => Self::Storage(f.extended_code),
+            _ => Self::Storage(-1),
+        }
+    }
+}

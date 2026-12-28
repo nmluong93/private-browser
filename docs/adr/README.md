@@ -16,3 +16,5 @@ privacy default.
 | [0003](0003-content-blocking-engine.md) | Content blocking with adblock-rust | Accepted |
 | [0004](0004-engine-events-and-saved-data.md) | Engine events, address-bar input and saved data | Accepted |
 | [0005](0005-uniffi-bindings.md) | Swift and Kotlin bindings with UniFFI in a `pb-ffi` crate | Accepted |
+| [0006](0006-encrypted-local-data.md) | Encrypted history and bookmarks in a `pb-data` crate | Accepted |
+| [0007](0007-signed-filter-lists.md) | Signed filter-list bundles with Ed25519 | Accepted |

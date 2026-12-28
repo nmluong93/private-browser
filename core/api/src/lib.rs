@@ -13,11 +13,15 @@ mod session;
 mod settings;
 mod shields;
 
-pub use crate::core::Core;
+pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
+pub use pb_data::Error as StoreError;
+pub use pb_data::{
+    Bookmark, DataStore, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY, Suggestion,
+};
 pub use pb_ports::{
-    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PortError, RuleFormat, RulePayload,
-    ShieldsTarget, TabId,
+    EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PlatformPort, PortError,
+    RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{AddressInput, PrivacyPolicy, SearchEngine};
@@ -26,9 +30,12 @@ pub use pb_shields::{
     BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,
     SharedMatcher, SiteExceptions, compile,
 };
-pub use pb_shields::{MAX_LIST_BYTES, MAX_LISTS};
+pub use pb_shields::{
+    MAX_BUNDLE_BYTES, MAX_LIST_BYTES, MAX_LISTS, MAX_TRUSTED_KEYS, TrustedKeys, VerifiedBundle,
+    bundle_body, bundle_signing_message, verify_bundle,
+};
 pub use pb_state::Error as StateError;
 pub use pb_state::{BrowserState, Command, MAX_TABS, RestoredTab, Tab};
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
-pub use shields::ShieldsStatus;
+pub use shields::{CompiledBundle, ShieldsStatus, compile_bundle};

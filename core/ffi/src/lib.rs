@@ -10,11 +10,16 @@ uniffi::setup_scaffolding!();
 
 mod adapters;
 mod browser;
+mod data;
 mod error;
 mod types;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
 pub use browser::{BrowserCore, CompiledRules, RequestMatcher};
+pub use data::{
+    BookmarkInfo, BrowserData, HistoryEntryInfo, HistoryUpdateInfo, PlatformAdapter,
+    SecureStoreAdapter, SuggestionInfo,
+};
 pub use error::{AdapterError, BrowserError};
 pub use types::{
     AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,

@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+pb-data.workspace = true
 pb-ports.workspace = true
 pb-privacy.workspace = true
 pb-shields.workspace = true
@@ -16,6 +17,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# Tests sign bundles with throwaway keys derived from fixed seeds.
+ed25519-dalek.workspace = true
 pb-ports = { workspace = true, features = ["fakes"] }
 proptest.workspace = true
 criterion.workspace = true

@@ -17,9 +17,10 @@ CORE = Path(__file__).resolve().parent.parent / "core"
 # crate -> crates of ours it may depend on (normal dependencies only).
 ALLOWED = {
     "pb-ffi": {"pb-api"},
-    "pb-api": {"pb-state", "pb-shields", "pb-privacy", "pb-ports"},
+    "pb-api": {"pb-state", "pb-shields", "pb-privacy", "pb-data", "pb-ports"},
     "pb-state": {"pb-ports"},
     "pb-shields": {"pb-ports"},
+    "pb-data": {"pb-ports"},
     "pb-privacy": set(),
     "pb-ports": set(),
 }

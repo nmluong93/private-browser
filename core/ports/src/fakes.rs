@@ -36,6 +36,8 @@ pub enum EngineCall {
     Reload(TabId),
     /// `stop` was called.
     Stop(TabId),
+    /// `clear_website_data` was called.
+    ClearWebsiteData,
 }
 
 /// What the fake engine knows about one tab.
@@ -76,6 +78,7 @@ pub struct FakeEngine {
     caps: EngineCapabilities,
     fail_loads: bool,
     fail_closes: bool,
+    fail_clears: bool,
     tabs: Mutex<BTreeMap<TabId, FakeTab>>,
     calls: Mutex<Vec<EngineCall>>,
     privacy: Mutex<Option<EnginePrivacy>>,
@@ -97,6 +100,16 @@ impl FakeEngine {
         Self {
             caps,
             fail_loads: true,
+            ..Self::default()
+        }
+    }
+
+    /// A fault-injection fake whose `clear_website_data` always fails with
+    /// [`PortError::Platform`], as when the OS refuses to delete the store.
+    pub fn with_failing_clears(caps: EngineCapabilities) -> Self {
+        Self {
+            caps,
+            fail_clears: true,
             ..Self::default()
         }
     }
@@ -217,6 +230,14 @@ impl EnginePort for FakeEngine {
         *lock(&self.privacy) = Some(settings);
         Ok(())
     }
+
+    fn clear_website_data(&self) -> Result<(), PortError> {
+        lock(&self.calls).push(EngineCall::ClearWebsiteData);
+        if self.fail_clears {
+            return Err(PortError::Platform("clear failed".into()));
+        }
+        Ok(())
+    }
 }
 
 /// Secure store fake backed by a `HashMap`.
@@ -241,12 +262,14 @@ impl SecureStore for InMemorySecureStore {
     }
 }
 
-/// Platform fake with a manually advanced clock.
+/// Platform fake with a manually advanced clock and seeded, deterministic
+/// "random" bytes (never use it for real keys).
 #[derive(Debug)]
 pub struct FakePlatform {
     data_dir: PathBuf,
     online: bool,
     now_ms: AtomicU64,
+    rng: AtomicU64,
 }
 
 impl FakePlatform {
@@ -256,6 +279,7 @@ impl FakePlatform {
             data_dir: PathBuf::from("/fake/data"),
             online: true,
             now_ms: AtomicU64::new(start_ms),
+            rng: AtomicU64::new(0x9E37_79B9_7F4A_7C15 ^ start_ms),
         }
     }
 
@@ -276,6 +300,21 @@ impl PlatformPort for FakePlatform {
 
     fn now_unix_ms(&self) -> u64 {
         self.now_ms.load(Ordering::SeqCst)
+    }
+
+    fn fill_random(&self, buf: &mut [u8]) -> Result<(), PortError> {
+        for chunk in buf.chunks_mut(8) {
+            // splitmix64: deterministic, well spread, test-only.
+            let mut z = self
+                .rng
+                .fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::SeqCst)
+                .wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            chunk.copy_from_slice(&z.to_le_bytes()[..chunk.len()]);
+        }
+        Ok(())
     }
 }
 

@@ -122,6 +122,8 @@ enum Action {
     MemoryPressure,
     /// Toggle shields for the site in a tab.
     ToggleShields { tab: usize },
+    /// Erase everything.
+    Burn,
 }
 
 fn action() -> impl Strategy<Value = Action> {
@@ -142,6 +144,7 @@ fn action() -> impl Strategy<Value = Action> {
         1 => Just(Action::ClosePrivate),
         1 => Just(Action::MemoryPressure),
         1 => tab.prop_map(|tab| Action::ToggleShields { tab }),
+        1 => Just(Action::Burn),
     ]
 }
 
@@ -191,6 +194,7 @@ fn perform(b: &mut Browser, a: &Action) -> Option<Result<(), Error>> {
             Command::ReopenClosedTab
         }
         Action::ClosePrivate => Command::CloseAllPrivateTabs,
+        Action::Burn => Command::Burn,
         Action::MemoryPressure => return Some(b.core.on_memory_pressure().map(drop)),
         Action::ToggleShields { tab: i } => {
             let t = tab(i)?;
@@ -271,6 +275,20 @@ proptest! {
             }
             b.echo_engine_events();
             check_invariants(&b)?;
+            if matches!(a, Action::Burn) {
+                let snap = b.core.snapshot();
+                prop_assert!(snap.tabs().is_empty() && !snap.can_reopen_closed_tab());
+            }
+            // History only ever names pages open in normal tabs.
+            let snap = b.core.snapshot();
+            for u in b.core.take_history_updates() {
+                prop_assert!(
+                    snap.tabs()
+                        .iter()
+                        .any(|t| !t.private && t.url.as_deref() == Some(u.url.as_str())),
+                    "history update not from a normal tab"
+                );
+            }
         }
     }
 

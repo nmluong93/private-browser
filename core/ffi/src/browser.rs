@@ -10,7 +10,8 @@ use pb_api::{self as api, BlockingStrategy, Core, FilterList, RequestInfo, TabId
 use crate::adapters::{EngineBridge, ShieldsBridge};
 use crate::{
     AddressKind, BlockingKind, BrowserCommand, BrowserError, BrowserSnapshot, EngineAdapter,
-    EngineEventInfo, PolicyInfo, ResourceKind, ShieldsAdapter, ShieldsStatusInfo,
+    EngineEventInfo, HistoryUpdateInfo, PolicyInfo, ResourceKind, ShieldsAdapter,
+    ShieldsStatusInfo,
 };
 
 /// Engine events kept while the core is busy, at most. Older ones are
@@ -53,6 +54,17 @@ impl BrowserCore {
             core: Mutex::new(core),
             inbox: Mutex::new(VecDeque::new()),
         }))
+    }
+
+    /// Visits from normal tabs since the last call, for
+    /// `BrowserData::record` on a background thread. Call after load
+    /// events; private tabs never produce any.
+    pub fn take_history_updates(&self) -> Vec<HistoryUpdateInfo> {
+        self.lock()
+            .take_history_updates()
+            .into_iter()
+            .map(Into::into)
+            .collect()
     }
 
     /// The state to render.
@@ -151,6 +163,43 @@ impl BrowserCore {
         compile_rules_for(strategy, lists)
     }
 
+    /// Verify a downloaded filter-list bundle against the app's trusted
+    /// public keys (32 bytes each) and compile it. Slow: call it on a
+    /// background thread, then [`install_rules`](Self::install_rules).
+    /// Refuses a bundle that is unsigned, signed by another key, malformed,
+    /// or not newer than the installed one; the rules in force stay.
+    pub fn compile_bundle(
+        &self,
+        bundle: Vec<u8>,
+        trusted_keys: Vec<Vec<u8>>,
+    ) -> Result<Arc<CompiledRules>, BrowserError> {
+        let (strategy, min_version) = {
+            let core = self.lock();
+            (core.blocking_strategy(), core.min_bundle_version())
+        };
+        let keys = trusted_keys
+            .iter()
+            .map(|k| <[u8; 32]>::try_from(k.as_slice()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| api::Error::from(api::ShieldsError::InvalidTrustedKey))?;
+        let keys = api::TrustedKeys::new(&keys).map_err(api::Error::from)?;
+        let compiled = api::compile_bundle(strategy, &bundle, &keys, min_version)?;
+        Ok(Arc::new(CompiledRules {
+            compiled: Mutex::new(Some(Rules::Bundle(compiled))),
+        }))
+    }
+
+    /// Version of the signed bundle in force; save it with the bundle.
+    pub fn rules_version(&self) -> Option<u64> {
+        self.lock().rules_version()
+    }
+
+    /// At launch, before installing the saved bundle: the version saved
+    /// with it. Older bundles are refused from then on.
+    pub fn restore_rules_version(&self, version: u64) {
+        self.lock().restore_rules_version(version);
+    }
+
     /// Make compiled rules active. Cheap for per-request engines; for
     /// declarative engines it hands the rules to the shields adapter.
     pub fn install_rules(&self, rules: Arc<CompiledRules>) -> Result<(), BrowserError> {
@@ -160,7 +209,12 @@ impl BrowserCore {
             .unwrap_or_else(PoisonError::into_inner)
             .take()
             .ok_or(BrowserError::RulesAlreadyUsed)?;
-        Ok(self.lock().install_rules(compiled)?)
+        let mut core = self.lock();
+        match compiled {
+            Rules::Lists(c) => core.install_rules(c)?,
+            Rules::Bundle(b) => core.install_bundle(b)?,
+        }
+        Ok(())
     }
 
     /// For per-request engines: a matcher the network thread uses without
@@ -264,15 +318,21 @@ fn compile_rules_for(
         .map_err(api::Error::from)?;
     let compiled = api::compile(strategy, lists).map_err(api::Error::from)?;
     Ok(Arc::new(CompiledRules {
-        compiled: Mutex::new(Some(compiled)),
+        compiled: Mutex::new(Some(Rules::Lists(compiled))),
     }))
+}
+
+/// Rules from lists shipped in the app, or from a verified bundle.
+enum Rules {
+    Lists(api::Compiled),
+    Bundle(api::CompiledBundle),
 }
 
 /// Filter lists compiled for one engine, installed once with
 /// [`BrowserCore::install_rules`].
 #[derive(uniffi::Object)]
 pub struct CompiledRules {
-    compiled: Mutex<Option<api::Compiled>>,
+    compiled: Mutex<Option<Rules>>,
 }
 
 /// Decides network requests for per-request engines, on any thread.

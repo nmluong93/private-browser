@@ -39,6 +39,8 @@ pub trait EngineAdapter: Send + Sync {
     fn stop(&self, id: u64) -> Result<(), AdapterError>;
     /// Apply privacy settings to all tabs, replacing earlier ones.
     fn apply_privacy(&self, settings: EnginePrivacyInfo) -> Result<(), AdapterError>;
+    /// Delete cookies, caches and site storage of the persistent store.
+    fn clear_website_data(&self) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -90,6 +92,10 @@ impl EnginePort for EngineBridge {
 
     fn apply_privacy(&self, settings: EnginePrivacy) -> Result<(), PortError> {
         Ok(self.0.apply_privacy(settings.into())?)
+    }
+
+    fn clear_website_data(&self) -> Result<(), PortError> {
+        Ok(self.0.clear_website_data()?)
     }
 }
 
@@ -169,6 +175,9 @@ mod tests {
                     https_only: s.https_only,
                 })
                 .map_err(err)
+        }
+        fn clear_website_data(&self) -> Result<(), AdapterError> {
+            self.0.clear_website_data().map_err(err)
         }
     }
 

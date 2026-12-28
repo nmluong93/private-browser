@@ -276,6 +276,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn apply_privacy(&self, s: pb_ffi::EnginePrivacyInfo) -> Result<(), pb_ffi::AdapterError> {
         self.inner.apply_privacy(s)
     }
+    fn clear_website_data(&self) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.clear_website_data()
+    }
 }
 
 #[test]
