@@ -14,6 +14,9 @@ pub struct Tab {
     pub title: Option<String>,
     /// Whether the tab uses a non-persistent data store.
     pub private: bool,
+    /// Pinned tabs always come first, in their own order, and survive
+    /// "close other tabs".
+    pub pinned: bool,
     /// A page load is in progress.
     pub loading: bool,
     /// Load progress, 0 to 100.
@@ -39,6 +42,7 @@ impl Tab {
             url,
             title: None,
             private,
+            pinned: false,
             loading: false,
             progress: 0,
             can_go_back: false,
@@ -75,6 +79,7 @@ impl std::fmt::Debug for Tab {
             .field("id", &self.id.0)
             .field("has_url", &self.url.is_some())
             .field("private", &self.private)
+            .field("pinned", &self.pinned)
             .field("loading", &self.loading)
             .field("discarded", &self.discarded)
             .field("load_error", &self.load_error)

@@ -69,3 +69,15 @@ impl pb_ports::PlatformPort for CyclingPlatform {
 fn regression_a_platform_whose_random_bytes_repeat_fails_conformance() {
     conformance::platform(&CyclingPlatform(std::sync::atomic::AtomicU8::new(0)));
 }
+
+#[test]
+fn a_fake_engine_can_start_and_stop_failing_loads() {
+    use pb_ports::EnginePort;
+    let engine = pb_ports::fakes::FakeEngine::default();
+    let tab = pb_ports::TabId(1);
+    engine.open_tab(tab, false).unwrap();
+    engine.set_failing_loads(true);
+    assert!(engine.load_url(tab, "https://a.test/").is_err());
+    engine.set_failing_loads(false);
+    assert!(engine.load_url(tab, "https://a.test/").is_ok());
+}

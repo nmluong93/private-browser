@@ -11,6 +11,7 @@ uniffi::setup_scaffolding!();
 mod adapters;
 mod bookmarks;
 mod browser;
+mod commands;
 mod data;
 mod error;
 mod history;
@@ -25,6 +26,7 @@ mod types;
 pub use adapters::{EngineAdapter, ShieldsAdapter};
 pub use bookmarks::{BookmarkFolderInfo, ImportSummaryInfo};
 pub use browser::{BrowserCore, CompiledRules, PageCosmetics, RequestMatcher};
+pub use commands::BrowserCommand;
 pub use data::{
     BookmarkInfo, BrowserData, HistoryEntryInfo, HistoryUpdateInfo, PlatformAdapter,
     SecureStoreAdapter, SuggestionInfo,
@@ -41,7 +43,7 @@ pub use protection::{BreakageKindInfo, BreakageReportInfo, FingerprintPlanInfo};
 pub use requests::RequestDecision;
 pub use sealed::{FileSealer, SealedFileKind, is_sealed_file};
 pub use types::{
-    AddressKind, BlockingKind, BrowserCommand, BrowserSnapshot, EngineCapabilitiesInfo,
-    EngineEventInfo, EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
+    AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
+    EnginePrivacyInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
     ShieldsStatusInfo, TabInfo, default_policy,
 };

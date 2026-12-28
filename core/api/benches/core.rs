@@ -59,6 +59,24 @@ fn bench(c: &mut Criterion) {
             )
         });
     });
+    c.bench_function("dispatch_move_tab_100_tabs", |b| {
+        let mut to = 0;
+        b.iter(|| {
+            to = (to + 37) % TABS;
+            black_box(core.dispatch(Command::MoveTab { tab, to }).unwrap())
+        });
+    });
+    c.bench_function("close_others_and_reopen_100_tabs", |b| {
+        b.iter_batched(
+            core_with_tabs,
+            |mut core| {
+                let keep = core.snapshot().tabs()[0].id;
+                core.dispatch(Command::CloseOtherTabs(keep)).unwrap();
+                black_box(core.dispatch(Command::ReopenClosedTab).unwrap())
+            },
+            criterion::BatchSize::LargeInput,
+        );
+    });
     c.bench_function("engine_event_progress_100_tabs", |b| {
         let mut percent = 0u8;
         b.iter(|| {

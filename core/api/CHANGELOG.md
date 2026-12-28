@@ -6,6 +6,14 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Tab arrangement: new commands `MoveTab`, `SetTabPinned`, `DuplicateTab`,
+  `CloseOtherTabs` and `CloseTabsToRight` (also on `BrowserCommand`).
+  `Tab::pinned` and `TabInfo::pinned`; `BrowserState::pinned_count`.
+  Pinned tabs always come first. `ReopenClosedTab` now reopens a whole
+  batch closed by one command. **Breaking:** `RestoredTab` has a new
+  `pinned` field; set it to `false` where tabs are built by hand. Saved
+  sessions gain an optional `"pinned": true` per tab; older sessions read
+  as before.
 - GeckoView rules (ADR 0019): `compile` and `compile_bundle` now build
   `declarativeNetRequest` rules for `RuleFormat::GeckoExtension`, and per-site
   shields work through them. New `Core::cosmetic_matcher` (also on

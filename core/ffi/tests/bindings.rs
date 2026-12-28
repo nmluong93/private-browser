@@ -410,3 +410,44 @@ fn a_shell_shows_load_errors_and_can_continue_over_http() {
         BrowserError::NoHttpFallback
     );
 }
+
+#[test]
+fn tabs_can_be_pinned_moved_duplicated_and_closed_in_batches() {
+    let (_, core) = per_request();
+    let open = |url: &str| {
+        core.dispatch(BrowserCommand::OpenTab {
+            url: Some(url.into()),
+            private: false,
+        })
+        .unwrap()
+        .active
+        .unwrap()
+    };
+    let a = open("https://a.example/");
+    let b = open("https://b.example/");
+    let snap = core
+        .dispatch(BrowserCommand::SetTabPinned {
+            tab: b,
+            pinned: true,
+        })
+        .unwrap();
+    assert!(snap.tabs[0].pinned);
+    assert_eq!(snap.tabs[0].id, b);
+    let snap = core
+        .dispatch(BrowserCommand::MoveTab { tab: a, to: 0 })
+        .unwrap();
+    assert_eq!(snap.tabs[1].id, a, "unpinned tabs stay after pinned ones");
+    let snap = core
+        .dispatch(BrowserCommand::DuplicateTab { tab: a })
+        .unwrap();
+    assert_eq!(snap.tabs.len(), 3);
+    let snap = core
+        .dispatch(BrowserCommand::CloseOtherTabs { tab: a })
+        .unwrap();
+    assert_eq!(snap.tabs.len(), 2, "the pinned tab stays");
+    assert!(snap.can_reopen_closed_tab);
+    let snap = core
+        .dispatch(BrowserCommand::CloseTabsToRight { tab: b })
+        .unwrap();
+    assert_eq!(snap.tabs.len(), 1);
+}

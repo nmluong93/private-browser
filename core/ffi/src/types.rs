@@ -211,6 +211,8 @@ pub struct TabInfo {
     pub title: Option<String>,
     /// Private tab.
     pub private: bool,
+    /// Pinned: shown first, kept by "close other tabs".
+    pub pinned: bool,
     /// A load is in progress.
     pub loading: bool,
     /// Load progress, 0 to 100.
@@ -234,6 +236,7 @@ impl From<&api::Tab> for TabInfo {
             url: t.url.clone(),
             title: t.title.clone(),
             private: t.private,
+            pinned: t.pinned,
             loading: t.loading,
             progress: t.progress,
             can_go_back: t.can_go_back,
@@ -276,89 +279,6 @@ impl std::fmt::Debug for TabInfo {
 impl std::fmt::Debug for BrowserSnapshot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "BrowserSnapshot({} tabs)", self.tabs.len())
-    }
-}
-
-/// A user action.
-#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum BrowserCommand {
-    /// Open a tab, optionally loading a URL.
-    OpenTab {
-        /// URL to load.
-        url: Option<String>,
-        /// Private tab.
-        private: bool,
-    },
-    /// Close a tab.
-    CloseTab {
-        /// Tab.
-        tab: u64,
-    },
-    /// Focus a tab.
-    ActivateTab {
-        /// Tab.
-        tab: u64,
-    },
-    /// Load a URL in a tab.
-    Navigate {
-        /// Tab.
-        tab: u64,
-        /// URL.
-        url: String,
-    },
-    /// Back.
-    GoBack {
-        /// Tab.
-        tab: u64,
-    },
-    /// Forward.
-    GoForward {
-        /// Tab.
-        tab: u64,
-    },
-    /// Reload.
-    Reload {
-        /// Tab.
-        tab: u64,
-    },
-    /// Stop loading.
-    Stop {
-        /// Tab.
-        tab: u64,
-    },
-    /// Reopen the last closed tab.
-    ReopenClosedTab,
-    /// Close every private tab.
-    CloseAllPrivateTabs,
-    /// Erase everything: website data, every tab, closed tabs. The shell
-    /// then clears history (`BrowserData::clear_history`), deletes the
-    /// saved session, and saves `export_settings` again (remembered site
-    /// permissions are forgotten).
-    Burn,
-    /// Drop a background tab's view to save memory.
-    DiscardTab {
-        /// Tab.
-        tab: u64,
-    },
-}
-
-impl From<BrowserCommand> for api::Command {
-    fn from(c: BrowserCommand) -> Self {
-        use api::TabId as T;
-        match c {
-            BrowserCommand::OpenTab { url, private } => Self::OpenTab { url, private },
-            BrowserCommand::CloseTab { tab } => Self::CloseTab(T(tab)),
-            BrowserCommand::ActivateTab { tab } => Self::ActivateTab(T(tab)),
-            BrowserCommand::Navigate { tab, url } => Self::Navigate { tab: T(tab), url },
-            BrowserCommand::GoBack { tab } => Self::GoBack(T(tab)),
-            BrowserCommand::GoForward { tab } => Self::GoForward(T(tab)),
-            BrowserCommand::Reload { tab } => Self::Reload(T(tab)),
-            BrowserCommand::Stop { tab } => Self::Stop(T(tab)),
-            BrowserCommand::ReopenClosedTab => Self::ReopenClosedTab,
-            BrowserCommand::CloseAllPrivateTabs => Self::CloseAllPrivateTabs,
-            BrowserCommand::Burn => Self::Burn,
-            BrowserCommand::DiscardTab { tab } => Self::DiscardTab(T(tab)),
-        }
     }
 }
 
@@ -554,12 +474,6 @@ impl std::fmt::Debug for AddressKind {
     }
 }
 
-impl std::fmt::Debug for BrowserCommand {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", api::Command::from(self.clone()))
-    }
-}
-
 impl std::fmt::Debug for EngineEventInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:?}", api::EngineEvent::from(self.clone()))
@@ -569,6 +483,7 @@ impl std::fmt::Debug for EngineEventInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::BrowserCommand;
 
     #[test]
     fn debug_output_hides_urls_and_titles() {

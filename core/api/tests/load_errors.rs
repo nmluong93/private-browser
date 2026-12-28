@@ -470,3 +470,25 @@ fn regression_an_exit_burn_the_engine_refuses_still_forgets_http_choices() {
     let t = open(&mut b, "http://old.example/", false);
     assert_eq!(url_of(&b, t).as_deref(), Some("https://old.example/"));
 }
+
+#[test]
+fn regression_a_duplicate_of_a_restored_http_tab_can_fall_back() {
+    let saved = br#"{"version":1,"active":1,"tabs":[
+        {"url":"http://old.example/"},{"url":"https://new.example/"}]}"#;
+    let mut b = browser();
+    let snap = b.core.restore_session(saved).unwrap();
+    // The background placeholder still holds its saved `http` address.
+    let original = snap.tabs()[0].id;
+    let copy = b
+        .core
+        .dispatch(Command::DuplicateTab(original))
+        .unwrap()
+        .active()
+        .unwrap();
+    assert_eq!(last_load(&b).as_deref(), Some("https://old.example/"));
+    fail(&mut b, copy, LoadError::ConnectionFailed);
+    assert_eq!(
+        b.core.error_page(copy).unwrap().error,
+        LoadError::HttpsUnavailable
+    );
+}
