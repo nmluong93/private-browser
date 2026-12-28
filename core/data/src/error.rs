@@ -19,6 +19,9 @@ pub enum Error {
     /// The database was written by a newer version of the app.
     #[error("database version {0} is not supported")]
     UnsupportedVersion(i64),
+    /// A database file could not be deleted.
+    #[error("file could not be deleted")]
+    Io,
     /// The bookmark limit is reached.
     #[error("bookmark limit reached")]
     TooManyBookmarks,

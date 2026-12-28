@@ -1,0 +1,116 @@
+//! Signed filter-list updates end to end: download (simulated), verify and
+//! compile off the UI thread, install, and refuse anything untrusted or old
+//! while the rules in force stay active. Runs on every engine kind.
+//!
+//! The signing key comes from a fixed test seed and signs nothing else.
+
+#![allow(clippy::unwrap_used)]
+
+mod support;
+
+use ed25519_dalek::{Signer, SigningKey};
+use pb_api::{
+    CompiledBundle, Decision, Error, RequestInfo, ResourceType, ShieldsError, TrustedKeys,
+    bundle_body, bundle_signing_message, compile_bundle,
+};
+use pb_ports::fakes::FakeEngine;
+use support::{Browser, EngineKind, caps};
+
+const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+
+fn publisher() -> SigningKey {
+    SigningKey::from_bytes(&[42; 32])
+}
+
+fn keys() -> TrustedKeys {
+    TrustedKeys::new(&[publisher().verifying_key().to_bytes()]).unwrap()
+}
+
+fn signed(key: &SigningKey, version: u64, list: &str) -> Vec<u8> {
+    let mut b = bundle_body(version, &[list]).unwrap();
+    let sig = key.sign(&bundle_signing_message(&b));
+    b.extend_from_slice(&sig.to_bytes());
+    b
+}
+
+/// What a shell does on its background thread after downloading.
+fn prepare(b: &Browser, bytes: Vec<u8>) -> Result<CompiledBundle, Error> {
+    let strategy = b.core.blocking_strategy();
+    let installed = b.core.rules_version();
+    std::thread::spawn(move || compile_bundle(strategy, &bytes, &keys(), installed))
+        .join()
+        .unwrap()
+}
+
+fn blocks(b: &Browser, url: &str) -> bool {
+    match b.kind {
+        EngineKind::PerRequest => {
+            b.core.check_request(&RequestInfo::new(
+                url,
+                "https://site.test/",
+                ResourceType::Script,
+            )) == Decision::Block
+        }
+        EngineKind::WebKit => b.webkit.would_block(url, "https://site.test/", "script"),
+    }
+}
+
+fn fresh(kind: EngineKind) -> Browser {
+    Browser::new(kind, FakeEngine::with_capabilities(caps(kind)))
+}
+
+#[test]
+fn a_signed_update_replaces_the_rules_on_every_engine() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        let v1 = prepare(&b, signed(&publisher(), 1, "||one.example^\n")).unwrap();
+        b.core.install_bundle(v1).unwrap();
+        assert!(blocks(&b, "https://one.example/a.js"), "{kind:?}");
+
+        let v2 = prepare(&b, signed(&publisher(), 2, "||two.example^\n")).unwrap();
+        b.core.install_bundle(v2).unwrap();
+        assert_eq!(b.core.rules_version(), Some(2));
+        assert!(blocks(&b, "https://two.example/a.js"), "{kind:?}");
+        assert!(!blocks(&b, "https://one.example/a.js"), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_forged_update_is_refused_and_the_old_rules_stay() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        b.core
+            .install_bundle(prepare(&b, signed(&publisher(), 1, "||ads.example^\n")).unwrap())
+            .unwrap();
+        let attacker = SigningKey::from_bytes(&[7; 32]);
+        let forged = signed(&attacker, 99, "");
+        assert_eq!(
+            prepare(&b, forged).err(),
+            Some(Error::Shields(ShieldsError::BadSignature))
+        );
+        assert_eq!(b.core.rules_version(), Some(1));
+        assert!(blocks(&b, "https://ads.example/x.js"), "{kind:?}");
+    }
+}
+
+#[test]
+fn regression_an_older_bundle_cannot_downgrade_the_rules() {
+    for kind in KINDS {
+        let mut b = fresh(kind);
+        // Both verified while nothing was installed (e.g. a slow download
+        // racing a newer one), then installed newest first.
+        let old = prepare(&b, signed(&publisher(), 3, "")).unwrap();
+        let new = prepare(&b, signed(&publisher(), 5, "||ads.example^\n")).unwrap();
+        b.core.install_bundle(new).unwrap();
+        assert_eq!(
+            b.core.install_bundle(old).err(),
+            Some(Error::Shields(ShieldsError::StaleBundle {
+                offered: 3,
+                installed: 5
+            }))
+        );
+        assert!(blocks(&b, "https://ads.example/x.js"), "{kind:?}");
+        // A replay of the same version is refused at verification too.
+        assert!(prepare(&b, signed(&publisher(), 5, "")).is_err());
+    }
+}

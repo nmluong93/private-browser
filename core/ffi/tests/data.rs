@@ -222,3 +222,20 @@ fn storage_errors_carry_no_user_data() {
     assert_eq!(err, BrowserError::TooLongToStore);
     assert!(!format!("{err:?} {err}").contains("secret"));
 }
+
+#[test]
+fn erasing_all_data_removes_the_key_and_closes_the_store() {
+    let db = TempDb::new("erase");
+    let keychain = Arc::new(Keychain::default());
+    let data =
+        BrowserData::open(db.path(), keychain.clone(), Arc::new(Device::new(false))).unwrap();
+    data.add_bookmark("https://a.test/".into(), None).unwrap();
+    data.erase().unwrap();
+    assert!(keychain.0.lock().unwrap().is_empty());
+    assert!(!db.0.exists());
+    assert!(matches!(
+        data.bookmarks(),
+        Err(BrowserError::Storage { .. })
+    ));
+    data.erase().unwrap();
+}

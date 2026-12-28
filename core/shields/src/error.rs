@@ -51,4 +51,31 @@ pub enum Error {
         /// The limit.
         limit: usize,
     },
+    /// A signed bundle is larger than
+    /// [`MAX_BUNDLE_BYTES`](crate::MAX_BUNDLE_BYTES).
+    #[error("bundle is {bytes} bytes, limit is {limit}")]
+    BundleTooLarge {
+        /// Size of the rejected bundle.
+        bytes: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// The bundle is not in the expected format.
+    #[error("bundle is malformed")]
+    BundleMalformed,
+    /// No trusted key verifies the bundle's signature.
+    #[error("bundle signature does not verify")]
+    BadSignature,
+    /// The bundle is not newer than the installed rules (replay or
+    /// downgrade).
+    #[error("bundle version {offered} is not newer than installed {installed}")]
+    StaleBundle {
+        /// Version of the rejected bundle.
+        offered: u64,
+        /// Version installed.
+        installed: u64,
+    },
+    /// A trusted public key is not a valid Ed25519 key.
+    #[error("invalid trusted key")]
+    InvalidTrustedKey,
 }

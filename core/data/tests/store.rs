@@ -310,3 +310,21 @@ fn a_secure_store_failure_is_reported() {
 fn rusqlite_open(path: &std::path::Path) -> rusqlite::Connection {
     rusqlite::Connection::open(path).unwrap()
 }
+
+#[test]
+fn erasing_deletes_the_key_and_every_file() {
+    let db = TempDb::new("erase");
+    let secrets = InMemorySecureStore::default();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    s.add_bookmark("https://a.test/", None).unwrap();
+    s.erase(&secrets).unwrap();
+    assert_eq!(secrets.get(pb_data::KEY_NAME).unwrap(), None);
+    for suffix in ["", "-wal", "-shm"] {
+        let mut p = db.0.clone().into_os_string();
+        p.push(suffix);
+        assert!(!std::path::Path::new(&p).exists(), "{suffix} left behind");
+    }
+    // A fresh store starts empty with a new key.
+    let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    assert!(s.bookmarks().unwrap().is_empty());
+}

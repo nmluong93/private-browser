@@ -43,3 +43,16 @@ version bump and a migration note here.
 - Re-exports `PortError`, `RuleFormat` and `RulePayload` for the bindings
   crate `pb-ffi` (ADR 0005), which shells now use instead of `pb-api`.
 - A tab opened with a URL starts with `loading = true`.
+- History and bookmarks (ADR 0006): re-exports `DataStore`, `HistoryUpdate`,
+  `HistoryEntry`, `Bookmark`, `Suggestion`, `StoreError`, `MAX_HISTORY` and
+  `MAX_BOOKMARKS`. New `Core::take_history_updates` and
+  `MAX_PENDING_HISTORY`. New `Error::Store`.
+- Burn: `Command::Burn` and `Core::burn`. `EnginePort` gained
+  `clear_website_data`, and `PlatformPort` gained `fill_random` (breaking
+  for adapters; pre-1.0). Re-exports `PlatformPort` and `SecureStore`.
+- Signed list updates (ADR 0007): `compile_bundle`, `CompiledBundle`,
+  `Core::install_bundle`, `Core::rules_version`, `TrustedKeys`,
+  `verify_bundle`, `VerifiedBundle`, `bundle_body`,
+  `bundle_signing_message`, `MAX_BUNDLE_BYTES` and `MAX_TRUSTED_KEYS`. New
+  `ShieldsError` variants `BundleTooLarge`, `BundleMalformed`,
+  `BadSignature`, `StaleBundle` and `InvalidTrustedKey`.

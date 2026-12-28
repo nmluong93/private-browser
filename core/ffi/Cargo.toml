@@ -25,6 +25,8 @@ thiserror.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
+# Tests sign bundles with throwaway keys derived from fixed seeds.
+ed25519-dalek.workspace = true
 pb-ports = { workspace = true, features = ["fakes"] }
 
 # The workspace forbids `unsafe`; UniFFI's generated scaffolding needs it,

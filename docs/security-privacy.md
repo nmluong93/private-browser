@@ -36,7 +36,9 @@ networking, storage, filter lists, FFI, settings or `pb-privacy`.
 - [ ] Nothing from a private tab reaches disk: history, bookmarks suggestions,
       session restore, cache, thumbnails, logs, crash data.
 - [ ] Persistent user data (history, bookmarks) is encrypted at rest with keys
-      from `SecureStore`. "Burn" / clear-data removes keys and files.
+      from `SecureStore` (ADR 0006). "Burn" deletes website data, tabs and
+      history; "Erase all data" (`DataStore::erase`) also deletes the key,
+      then the files.
 
 ## Untrusted input
 

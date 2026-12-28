@@ -25,6 +25,8 @@ pub struct Core {
     /// exceptions can change without recompiling the lists.
     pub(crate) base_rules: Option<RulePayload>,
     pub(crate) exceptions: SiteExceptions,
+    /// Version of the installed signed bundle, for anti-rollback.
+    pub(crate) rules_version: Option<u64>,
     pub(crate) state: BrowserState,
     /// Visits from non-private tabs waiting for the shell to store them
     /// (see [`Core::take_history_updates`]). Bounded: the oldest are
@@ -57,6 +59,7 @@ impl Core {
             matcher: SharedMatcher::default(),
             base_rules: None,
             exceptions: SiteExceptions::new(),
+            rules_version: None,
             state: BrowserState::default(),
             history: VecDeque::new(),
         })

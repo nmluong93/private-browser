@@ -173,7 +173,9 @@ impl From<HistoryUpdateInfo> for api::HistoryUpdate {
 /// thread. Data from private tabs never comes here.
 #[derive(uniffi::Object)]
 pub struct BrowserData {
-    store: Mutex<DataStore>,
+    /// `None` once erased.
+    store: Mutex<Option<DataStore>>,
+    secrets: Arc<dyn SecureStoreAdapter>,
 }
 
 #[uniffi::export]
@@ -187,12 +189,13 @@ impl BrowserData {
     ) -> Result<Arc<Self>, BrowserError> {
         let store = DataStore::open(
             Path::new(&path),
-            &SecureStoreBridge(secrets),
+            &SecureStoreBridge(secrets.clone()),
             Arc::new(PlatformBridge(platform)),
         )
         .map_err(api::Error::from)?;
         Ok(Arc::new(Self {
-            store: Mutex::new(store),
+            store: Mutex::new(Some(store)),
+            secrets,
         }))
     }
 
@@ -229,6 +232,17 @@ impl BrowserData {
     /// Remove all history; bookmarks stay. Part of Burn.
     pub fn clear_history(&self) -> Result<(), BrowserError> {
         self.call(DataStore::clear_history)
+    }
+
+    /// "Erase all data": delete the key, then the database files, including
+    /// bookmarks. Afterwards every call fails; open a new `BrowserData`.
+    pub fn erase(&self) -> Result<(), BrowserError> {
+        let Some(store) = self.lock().take() else {
+            return Ok(());
+        };
+        Ok(store
+            .erase(&SecureStoreBridge(self.secrets.clone()))
+            .map_err(api::Error::from)?)
     }
 
     /// Add a bookmark, or rename it if it exists.
@@ -278,10 +292,14 @@ impl BrowserData {
         &self,
         f: impl FnOnce(&mut DataStore) -> Result<T, api::StoreError>,
     ) -> Result<T, BrowserError> {
-        Ok(f(&mut self.lock()).map_err(api::Error::from)?)
+        let mut guard = self.lock();
+        let store = guard.as_mut().ok_or(BrowserError::Storage {
+            reason: "erased".into(),
+        })?;
+        Ok(f(store).map_err(api::Error::from)?)
     }
 
-    fn lock(&self) -> MutexGuard<'_, DataStore> {
+    fn lock(&self) -> MutexGuard<'_, Option<DataStore>> {
         // A panic while holding the lock leaves SQLite consistent (every
         // write is a transaction), so the store stays usable.
         self.store.lock().unwrap_or_else(PoisonError::into_inner)

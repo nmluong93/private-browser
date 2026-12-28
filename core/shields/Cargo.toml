@@ -9,12 +9,15 @@ publish.workspace = true
 
 [dependencies]
 adblock.workspace = true
+ed25519-dalek.workspace = true
 pb-ports.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+# Tests sign bundles with throwaway keys derived from fixed seeds.
+ed25519-dalek.workspace = true
 pb-ports = { workspace = true, features = ["fakes"] }
 proptest.workspace = true
 

@@ -10,8 +10,12 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
-use pb_shields::{BlockingStrategy, FilterList, Matcher, RequestInfo, ResourceType, compile};
+use pb_shields::{
+    BlockingStrategy, FilterList, Matcher, RequestInfo, ResourceType, TrustedKeys, bundle_body,
+    bundle_signing_message, compile, verify_bundle,
+};
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
 fn list() -> FilterList {
@@ -85,6 +89,15 @@ fn bench(c: &mut Criterion) {
             |l| compile(webkit, l).unwrap(),
             BatchSize::LargeInput,
         );
+    });
+    slow.bench_function("verify_bundle_1_2mb", |b| {
+        // Fixed test seed: this key signs nothing outside benchmarks.
+        let key = SigningKey::from_bytes(&[42; 32]);
+        let keys = TrustedKeys::new(&[key.verifying_key().to_bytes()]).unwrap();
+        let mut bundle = bundle_body(1, &[list().text()]).unwrap();
+        let sig = key.sign(&bundle_signing_message(&bundle));
+        bundle.extend_from_slice(&sig.to_bytes());
+        b.iter(|| verify_bundle(black_box(&bundle), &keys, None).unwrap());
     });
     slow.finish();
 }

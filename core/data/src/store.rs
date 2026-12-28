@@ -1,10 +1,10 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pb_ports::{PlatformPort, SecureStore};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::crypto::{INDEX_LEN, Keys};
+use crate::crypto::{INDEX_LEN, KEY_NAME, Keys};
 use crate::suggest::{Key, SuggestIndex};
 use crate::{Bookmark, Error, HistoryEntry, HistoryUpdate, Suggestion};
 
@@ -27,6 +27,8 @@ const SCHEMA_VERSION: i64 = 1;
 /// Private tabs never reach it: the core only reports normal tabs.
 pub struct DataStore {
     conn: Connection,
+    /// The database file; `None` in memory.
+    path: Option<PathBuf>,
     keys: Keys,
     platform: Arc<dyn PlatformPort>,
     /// Built on first use; see [`warm_up`](Self::warm_up).
@@ -44,7 +46,9 @@ impl DataStore {
         let conn = Connection::open(path)?;
         // WAL: readers never wait on the writer, fewer fsyncs per write.
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Self::init(conn, secrets, platform)
+        let mut store = Self::init(conn, secrets, platform)?;
+        store.path = Some(path.to_owned());
+        Ok(store)
     }
 
     /// A store that lives only in memory, for tests.
@@ -94,10 +98,34 @@ impl DataStore {
         let keys = Keys::load_or_create(secrets, platform.as_ref())?;
         Ok(Self {
             conn,
+            path: None,
             keys,
             platform,
             index: None,
         })
+    }
+
+    /// Delete everything this store holds, for "Erase all data": the key in
+    /// the secure store first (so any copy of the file left anywhere is
+    /// unreadable), then the database files. Burn only clears history; this
+    /// also removes bookmarks.
+    pub fn erase(self, secrets: &dyn SecureStore) -> Result<(), Error> {
+        let Self { conn, path, .. } = self;
+        conn.close().map_err(|(_, e)| Error::from(e))?;
+        secrets.delete(KEY_NAME)?;
+        let Some(path) = path else {
+            return Ok(());
+        };
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.clone().into_os_string();
+            file.push(suffix);
+            match std::fs::remove_file(&file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(Error::Io),
+            }
+        }
+        Ok(())
     }
 
     /// Build the suggestions index now (decrypts every row). Shells call it

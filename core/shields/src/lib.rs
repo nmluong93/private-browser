@@ -7,9 +7,10 @@
 //!   [`RulePayload`](pb_ports::RulePayload) for the engine (one compiler
 //!   module per [`RuleFormat`](pb_ports::RuleFormat)).
 //!
-//! Parsing and matching use `adblock-rust` (ADR 0003). Signed list
-//! downloads come in a later change.
+//! Parsing and matching use `adblock-rust` (ADR 0003). List updates are
+//! accepted only as signed bundles ([`verify_bundle`], ADR 0007).
 
+mod bundle;
 mod compile;
 mod error;
 mod exceptions;
@@ -19,6 +20,10 @@ mod request;
 mod shared;
 mod strategy;
 
+pub use bundle::{
+    MAX_BUNDLE_BYTES, MAX_TRUSTED_KEYS, TrustedKeys, VerifiedBundle, bundle_body,
+    bundle_signing_message, verify_bundle,
+};
 pub use compile::{Compiled, MAX_WEBKIT_RULES, compile, with_site_exceptions};
 pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
