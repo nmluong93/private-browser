@@ -24,7 +24,7 @@ its measured median, and `scripts/check_bench_budgets.py` fails when one
 is over budget, has no budget, or no longer runs:
 
 ```sh
-cd core && cargo bench -p pb-api -p pb-data -p pb-shields \
+cd core && rm -rf target/criterion && cargo bench -p pb-api -p pb-data -p pb-shields \
   --bench core --bench data --bench shields
 python3 ../scripts/check_bench_budgets.py
 ```

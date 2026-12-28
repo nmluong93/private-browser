@@ -6,14 +6,17 @@ Usage: check_bench_budgets.py [--criterion DIR] [--budgets FILE]
 Reads each benchmark's median from Criterion's `new/estimates.json` (in
 groups too: `DIR/<group>/<name>/new/estimates.json`) and fails if one is
 over its budget, if a budgeted benchmark has no result, or if a benchmark
-ran without a budget (every hot path must have one). Prints one line per
-benchmark and no other output, so CI logs stay short.
+ran without a budget (every hot path must have one). No results, no
+budgets or an invalid median are errors, never a pass. Delete
+`core/target/criterion` before benching so stale results cannot stand in
+for benchmarks that no longer run. Prints one line per benchmark.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -38,6 +41,8 @@ class Result:
 def load_budgets(path: Path) -> dict[str, int]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     budgets: dict[str, int] = {}
+    if not data.get("benchmarks"):
+        raise ValueError("no budgets")
     for name, entry in data.get("benchmarks", {}).items():
         budget = entry.get("budget_ns")
         if not isinstance(budget, int) or budget <= 0:
@@ -53,7 +58,12 @@ def load_medians(criterion: Path) -> dict[str, float]:
         if name in medians:
             raise ValueError(f"benchmark name {name} appears twice")
         data = json.loads(estimates.read_text(encoding="utf-8"))
-        medians[name] = float(data["median"]["point_estimate"])
+        median = float(data["median"]["point_estimate"])
+        if not math.isfinite(median) or median < 0:
+            raise ValueError(f"{name}: median is not a valid time")
+        medians[name] = median
+    if not medians:
+        raise ValueError(f"no results under {criterion}")
     return medians
 
 

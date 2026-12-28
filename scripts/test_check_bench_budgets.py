@@ -57,7 +57,8 @@ class CheckBenchBudgets(unittest.TestCase):
 
     def test_a_benchmark_without_a_budget_fails(self) -> None:
         write_result(self.criterion, "new_path", 10)
-        code, out = self.run_check("")
+        write_result(self.criterion, "fast", 10)
+        code, out = self.run_check("[benchmarks.fast]\nbudget_ns = 100\n")
         self.assertEqual(code, 1)
         self.assertIn("new_path: no budget", out)
 
@@ -74,6 +75,21 @@ class CheckBenchBudgets(unittest.TestCase):
         code, _ = self.run_check("[benchmarks.fast]\nbudget_ns = -1\n")
         self.assertEqual(code, 2)
         code, _ = self.run_check("not toml [")
+        self.assertEqual(code, 2)
+
+    def test_no_results_or_no_budgets_never_pass(self) -> None:
+        self.criterion.mkdir()
+        code, _ = self.run_check("[benchmarks.fast]\nbudget_ns = 100\n")
+        self.assertEqual(code, 2)
+        write_result(self.criterion, "fast", 10)
+        code, _ = self.run_check("")
+        self.assertEqual(code, 2)
+
+    def test_a_nan_median_is_an_error(self) -> None:
+        base = self.criterion / "fast" / "new"
+        base.mkdir(parents=True)
+        (base / "estimates.json").write_text('{"median": {"point_estimate": NaN}}')
+        code, _ = self.run_check("[benchmarks.fast]\nbudget_ns = 100\n")
         self.assertEqual(code, 2)
 
     def test_the_same_name_in_two_groups_is_an_error(self) -> None:

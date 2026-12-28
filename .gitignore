@@ -29,3 +29,4 @@ CLAUDE.local.md
 
 # OS
 .DS_Store
+__pycache__/
