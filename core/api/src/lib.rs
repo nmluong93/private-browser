@@ -61,4 +61,4 @@ pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VER
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
-pub use stats::{MAX_STATS_BYTES, ProtectionStats, STATS_DAYS};
+pub use stats::{ProtectionStats, STATS_DAYS};

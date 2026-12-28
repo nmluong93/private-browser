@@ -7,9 +7,10 @@ version bump and a migration note here.
 ## 0.1.0 (unreleased)
 
 - Protection summary (ADR 0023). New `Core::set_stats_day`,
-  `protection_stats`, `export_stats`, `import_stats`, `ProtectionStats`,
-  `STATS_DAYS` and `MAX_STATS_BYTES`. Burn resets the counts. FFI: the
-  same `BrowserCore` methods and `ProtectionStatsInfo`. Additive.
+  `protection_stats`, `ProtectionStats` and `STATS_DAYS`. The counts are
+  saved in the session file (new optional `"stats"` field; older
+  sessions still restore). Burn resets them. FFI: the same
+  `BrowserCore` methods and `ProtectionStatsInfo`. Additive.
 - Live-tab budget, recent tabs and tab search (ADR 0021). New
   `Core::set_live_tab_limit`, `live_tab_limit`, `recent_tabs(private, limit)` and
   `DEFAULT_LIVE_TABS` (8, on by default: older background tabs are now

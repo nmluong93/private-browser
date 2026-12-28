@@ -1,17 +1,14 @@
 //! The protection summary (ADR 0023): how many ads and trackers shields
 //! blocked today, this week and in total. Counts only, never sites or
-//! addresses; private tabs are not counted.
+//! addresses; private tabs are not counted. Saved inside the session
+//! file, so every Burn erases them.
 
 use serde_json::{Value, json};
 
-use crate::settings::check_version;
-use crate::{Core, DataError, Error};
+use crate::Core;
 
 /// Days kept for the weekly count.
 pub const STATS_DAYS: usize = 7;
-
-/// Largest saved stats accepted, in bytes.
-pub const MAX_STATS_BYTES: usize = 1024;
 
 /// What the protection summary shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -67,9 +64,8 @@ impl Stats {
             blocked_today: self
                 .days
                 .iter()
-                .filter(|(d, _)| *d == today)
-                .map(|(_, n)| *n)
-                .sum(),
+                .find(|(d, _)| *d == today)
+                .map_or(0, |(_, n)| *n),
             blocked_this_week: self
                 .days
                 .iter()
@@ -84,7 +80,9 @@ impl Core {
     /// Tell the core what day it is: whole days since the Unix epoch, in
     /// the user's time zone. Call at launch and when the app returns to
     /// the foreground; blocks are counted for this day until the next
-    /// call.
+    /// call. The counts are saved in the session file
+    /// ([`export_session`](Self::export_session)), so every Burn erases
+    /// them with it.
     pub fn set_stats_day(&mut self, day: u32) {
         self.stats.today = day;
     }
@@ -94,64 +92,51 @@ impl Core {
     pub fn protection_stats(&self) -> ProtectionStats {
         self.stats.summary()
     }
+}
 
-    /// The counters as bytes to save with the settings. Counts and day
-    /// numbers only.
-    pub fn export_stats(&self) -> Vec<u8> {
+impl Stats {
+    /// The counts as saved in the session file (ADR 0023): the session
+    /// is sealed, deleted by every Burn, and restored only when the
+    /// browser was not burned, so burned counts never come back.
+    pub(crate) fn to_json(&self) -> Value {
         let days: Vec<Value> = self
-            .stats
             .days
             .iter()
             .filter(|(_, n)| *n > 0)
             .map(|(d, n)| json!([d, n]))
             .collect();
-        json!({ "version": 1, "total": self.stats.total, "days": days })
-            .to_string()
-            .into_bytes()
+        json!({ "total": self.total, "days": days })
     }
 
-    /// Restore counters saved by [`export_stats`](Self::export_stats).
-    /// Malformed data is rejected and changes nothing.
-    pub fn import_stats(&mut self, bytes: &[u8]) -> Result<ProtectionStats, Error> {
-        if bytes.len() > MAX_STATS_BYTES {
-            return Err(DataError::TooLarge.into());
-        }
-        let root: Value = serde_json::from_slice(bytes).map_err(|_| DataError::Malformed)?;
-        let root = root.as_object().ok_or(DataError::Malformed)?;
-        check_version(root)?;
-        let total = root
-            .get("total")
-            .and_then(Value::as_u64)
-            .ok_or(DataError::Malformed)?;
-        let entries = root
-            .get("days")
-            .and_then(Value::as_array)
-            .filter(|a| a.len() <= STATS_DAYS)
-            .ok_or(DataError::Malformed)?;
-        let mut stats = Stats {
-            today: self.stats.today,
+    /// Counts saved by [`to_json`](Self::to_json), keeping today's date.
+    /// `None` if malformed; the caller then keeps what it has.
+    pub(crate) fn restored(&self, v: &Value) -> Option<Self> {
+        let v = v.as_object()?;
+        let total = v.get("total")?.as_u64()?;
+        let entries = v
+            .get("days")?
+            .as_array()
+            .filter(|a| a.len() <= STATS_DAYS)?;
+        let mut stats = Self {
+            today: self.today,
             total,
             days: [(0, 0); STATS_DAYS],
         };
+        let mut sum = 0u64;
         for e in entries {
-            let pair = e
-                .as_array()
-                .filter(|p| p.len() == 2)
-                .ok_or(DataError::Malformed)?;
-            let day = pair[0]
-                .as_u64()
-                .and_then(|d| u32::try_from(d).ok())
-                .ok_or(DataError::Malformed)?;
-            let n = pair[1].as_u64().ok_or(DataError::Malformed)?;
-            let slot = &mut stats.days[Stats::slot(day)];
+            let pair = e.as_array().filter(|p| p.len() == 2)?;
+            let day = u32::try_from(pair[0].as_u64()?).ok()?;
+            let n = pair[1].as_u64()?;
+            let slot = &mut stats.days[Self::slot(day)];
             // Keep the later day if two share a slot (only a hand-edited
             // file can hold both).
             if slot.1 == 0 || day > slot.0 {
                 *slot = (day, n);
             }
+            sum = sum.saturating_add(n);
         }
-        self.stats = stats;
-        Ok(self.stats.summary())
+        // A total below the days' sum is a damaged file.
+        (total >= sum).then_some(stats)
     }
 }
 

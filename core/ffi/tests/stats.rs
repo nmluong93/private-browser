@@ -39,10 +39,9 @@ fn a_shell_counts_blocks_and_keeps_them_across_launches() {
         blocked_total: 4,
     };
     assert_eq!(core.protection_stats(), want);
-    let saved = core.export_stats();
+    let saved = core.export_session();
     let next = new_core();
     next.set_stats_day(20_000);
-    assert_eq!(next.import_stats(saved).unwrap(), want);
-    assert!(next.import_stats(b"{}".to_vec()).is_err());
+    next.restore_session(saved).unwrap();
     assert_eq!(next.protection_stats(), want);
 }

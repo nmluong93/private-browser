@@ -27,10 +27,22 @@ days, and in total.
   timer (performance rule 9).
 - Seven daily counts are kept in a fixed ring, and the total saturates.
   Memory is constant.
-- `export_stats` and `import_stats` save the counts as a small versioned
-  JSON file (at most 1 KiB). Bad data is rejected and changes nothing.
-- Burn resets the counts, because Burn means "erase everything". The
-  day is kept.
+- The counts are saved inside the session file (`export_session`,
+  optional `"stats"` field), not in a file of their own. The session is:
+  - sealed (ADR 0010);
+  - never part of a settings export or sync;
+  - deleted by every Burn and by clear-on-exit;
+  - restored only when the launch does not burn (ADR 0020).
+
+  So burned counts cannot come back after a crash, and no new file or
+  shell step is needed.
+- Damaged counts are dropped; the tabs still restore. A total below the
+  sum of the days counts as damaged. Older sessions without counts
+  restore as before.
+- Burn resets the counts, because Burn means "erase everything". This
+  covers every path: `Command::Burn`, the exit fallback when the engine
+  refuses, and a launch that burns. A Burn whose first clear fails
+  changes nothing, so the counts stay. The day is kept.
 
 ## Consequences
 

@@ -4,7 +4,7 @@
 
 use pb_api::ProtectionStats;
 
-use crate::{BrowserCore, BrowserError};
+use crate::BrowserCore;
 
 /// What the protection summary shows. Counts only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -30,7 +30,9 @@ impl From<ProtectionStats> for ProtectionStatsInfo {
 #[uniffi::export]
 impl BrowserCore {
     /// Today as whole days since the Unix epoch, in the user's time zone.
-    /// Call at launch and whenever the app returns to the foreground.
+    /// Call at launch and whenever the app returns to the foreground. The
+    /// counts are saved in the session file (`export_session`), so every
+    /// Burn erases them with it.
     pub fn set_stats_day(&self, day: u32) {
         self.lock().set_stats_day(day);
     }
@@ -38,17 +40,5 @@ impl BrowserCore {
     /// The protection summary. Private tabs are never counted.
     pub fn protection_stats(&self) -> ProtectionStatsInfo {
         self.lock().protection_stats().into()
-    }
-
-    /// The counters as bytes to save next to the settings (counts and day
-    /// numbers only). Save on exit and when going to the background.
-    pub fn export_stats(&self) -> Vec<u8> {
-        self.lock().export_stats()
-    }
-
-    /// Restore saved counters at launch, after `set_stats_day`. Bad data
-    /// is rejected and changes nothing; start from zero then.
-    pub fn import_stats(&self, bytes: Vec<u8>) -> Result<ProtectionStatsInfo, BrowserError> {
-        Ok(self.lock().import_stats(&bytes)?.into())
     }
 }
