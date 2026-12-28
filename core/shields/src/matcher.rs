@@ -37,6 +37,11 @@ impl Matcher {
 
     /// Serve these stand-ins for `$redirect=` rules (ADR 0014). Without
     /// them, such rules just block.
+    ///
+    /// The engine also parses `+js(...)` rules, and could now build page
+    /// scripts from these resources (template-style ones included). Never
+    /// expose an injected script from this engine:
+    /// [`PageScripts`](crate::PageScripts) is the only safe source.
     pub fn with_redirects(mut self, redirects: Redirects) -> Self {
         self.engine.use_resources(redirects.into_inner());
         self

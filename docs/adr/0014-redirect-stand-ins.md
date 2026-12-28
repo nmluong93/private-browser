@@ -42,11 +42,18 @@ Two problems before this ADR:
   per-request. Engines get a `data:` URL (MIME type and base64 body) to
   serve as the response; one that cannot serve it cancels the request.
 - **Declarative engines block.** Before conversion the WebKit compiler
-  removes the `redirect=` option from block rules, so they stay block
-  rules. It drops `redirect-rule=` lines (they never block on their own)
-  and redirect exceptions (`@@...$redirect=`, which only cancel the
-  stand-in). The browsing simulation now has a redirect rule, so the
-  engines are checked to agree on it.
+  rewrites redirect rules to what they mean for blocking:
+  - `redirect=` rules and their `rewrite=abp-resource:` alias (used by
+    EasyList) lose the option and stay block rules, `$important` ones
+    included (they are repeated after the exceptions like any other);
+  - `redirect-rule=` block rules are dropped (they never block alone);
+  - redirect exceptions of any kind lose the option and stay exceptions,
+    as `adblock-rust` also treats them as network exceptions;
+  - a `badfilter` line for a redirect rule is dropped together with the
+    rule it disables.
+  The property test that checks the per-request matcher and WebKit rules
+  block the same requests now generates all of these, and the browsing
+  simulation has a redirect rule.
 
 ## Consequences
 
@@ -55,10 +62,16 @@ Two problems before this ADR:
   (a regression test and the simulation cover it), but still cannot serve
   stand-ins: WebKit content rules have no redirect action.
 - `Decision` is no longer `Copy`, and it gains a variant: breaking for
-  exhaustive matches (pre-1.0). A redirect allocates its `data:` URL in
-  `adblock-rust` when it is served. Requests that are allowed or plainly
-  blocked allocate nothing new; `matcher_decide_8_requests` is unchanged
-  (10.98 µs before, 11.05 µs after).
+  exhaustive matches (pre-1.0). `adblock-rust` builds the `data:` URL
+  (a copy of the resource, base64) for every request that matches a
+  redirect rule, before it knows whether the request is blocked: also for
+  `redirect-rule=` matches that end up allowed, excepted requests, and
+  `should_block` callers, which discard it. Requests that match no
+  redirect rule allocate nothing new: `matcher_decide_8_requests` is
+  unchanged (10.98 µs before, 11.05 µs after). A new benchmark,
+  `matcher_decide_3_redirect_matches`, covers a redirected, an excepted
+  and a `redirect-rule`-only request: 5.8 µs for the three (budget
+  18 µs).
 - A stand-in runs in the page like the script it replaces, so a bad
   resource list could run its own script there. That is the same trust
   as scriptlets: only the signed bundle can supply one, and its content

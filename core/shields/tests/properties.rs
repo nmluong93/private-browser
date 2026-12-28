@@ -6,7 +6,7 @@
 use pb_ports::fakes::SimulatedWebKitTarget;
 use pb_ports::{RuleFormat, ShieldsTarget};
 use pb_shields::{
-    BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType, compile,
+    BlockingStrategy, Compiled, FilterList, Matcher, RequestInfo, ResourceType, compile,
 };
 use proptest::prelude::*;
 
@@ -77,10 +77,23 @@ fn rule() -> impl Strategy<Value = String> {
         "$~third-party",
         "$important",
         "$image,important",
+        // Redirect rules block like plain ones (ADR 0014).
+        "$redirect=noop.js",
+        "$script,redirect=noop.js",
+        "$redirect=noop.js,important",
+        "$script,rewrite=abp-resource:blank-js",
+        "$redirect-rule=noop.js",
+        "$redirect=noop.js,badfilter",
+    ]);
+    let exception = prop::sample::select(vec![
+        "/ok",
+        "^$redirect=noop.js",
+        "^$redirect-rule=noop.js",
+        "/ok$rewrite=abp-resource:blank-js",
     ]);
     prop_oneof![
         3 => (host.clone(), option).prop_map(|(h, o)| format!("||{h}^{o}")),
-        1 => host.prop_map(|h| format!("@@||{h}/ok")),
+        1 => (host, exception).prop_map(|(h, e)| format!("@@||{h}{e}")),
         1 => Just("/adserver/*".to_owned()),
     ]
 }
@@ -96,7 +109,7 @@ fn request() -> impl Strategy<Value = (String, String, ResourceType)> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
     #[test]
     fn matcher_never_panics_on_hostile_urls(
@@ -136,12 +149,10 @@ proptest! {
         let target = SimulatedWebKitTarget::default();
         target.apply(&payload).unwrap();
         for (url, page, t) in requests {
-            let per_request = matcher.decide(&RequestInfo::new(url.as_str(), page.as_str(), t));
-            let declarative = if target.would_block(&url, &page, webkit_name(t)) {
-                Decision::Block
-            } else {
-                Decision::Allow
-            };
+            let per_request = matcher
+                .decide(&RequestInfo::new(url.as_str(), page.as_str(), t))
+                .blocks();
+            let declarative = target.would_block(&url, &page, webkit_name(t));
             prop_assert_eq!(per_request, declarative, "{} from {} ({:?})", url, page, t);
         }
     }

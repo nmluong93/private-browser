@@ -13,6 +13,10 @@
 budget_ns = 35_000                 # measured 11.0 µs for 8 requests
 context = "per network request; product limit 0.1 ms per request"
 
+[benchmarks.matcher_decide_3_redirect_matches]
+budget_ns = 18_000                 # measured 5.8 µs for 3 requests
+context = "requests that match redirect rules (ADR 0014); product limit 0.1 ms per request"
+
 [benchmarks.dispatch_activate_100_tabs]
 budget_ns = 400                    # measured 123 ns
 context = "every tab switch from the UI thread"
