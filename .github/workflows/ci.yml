@@ -130,6 +130,20 @@ jobs:
       - name: Doc tests
         run: cargo test --workspace --all-features --doc
 
+  # Advisories, licenses, sources and banned crates (core/deny.toml,
+  # ADR 0010). Needs no build, so it finishes in seconds.
+  deny:
+    name: Supply chain
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: core/Cargo.toml
+          command: check
+
   # Runs every core benchmark briefly and fails if one is over its budget
   # in tools/perf/budgets.toml (docs/performance.md). Runs beside the other
   # jobs, so it adds no time to the critical path.

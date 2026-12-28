@@ -63,13 +63,12 @@ traffic analysis. These are noted so no feature claims to cover them.
 | T10 | Sensitive data in logs or crash reports | Error types carry codes; `Debug` hides URLs, hosts, seeds, keys | All crates | Done, checked in review |
 | T11 | Malformed input crashes the core | Bounded parsing, no `unwrap` in library code, property tests | All crates | Done |
 | T12 | The browser itself phones home | Every request listed and ADR'd; breakage reports need per-report consent | `network-requests.md` | Done |
-| T13 | Supply-chain compromise of a dependency | Committed lockfile; every dependency pinned exactly; ADR per crypto/network/parser crate; `cargo deny` for advisories, licenses, sources and banned crates (ADR 0010) | Workspace | Partial: `cargo deny` not yet run in CI |
+| T13 | Supply-chain compromise of a dependency | Committed lockfile; every dependency pinned exactly; ADR per crypto/network/parser crate; `cargo deny` for advisories, licenses, sources and banned crates (ADR 0010) | Workspace, CI | Done |
 | T14 | Memory-unsafe code in the core | `unsafe` forbidden; FFI only through UniFFI glue | Workspace lints | Done |
 
 ## Open items
 
 - Encrypt history visit times and counts, or coarsen them (T8).
-- Run `cargo deny check` in CI (T13).
 - Shell-side mitigations for T2, T3 and T7, with UI tests, when the shells
   start.
 - External security review before the open beta (roadmap #36).
