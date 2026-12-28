@@ -28,7 +28,7 @@ fn visit(s: &mut DataStore, url: &str) {
     .unwrap();
 }
 
-fn urls(s: &DataStore) -> Vec<String> {
+fn urls(s: &mut DataStore) -> Vec<String> {
     s.history(100, 0)
         .unwrap()
         .into_iter()
@@ -58,7 +58,7 @@ fn order_within_an_hour_still_follows_the_latest_visit() {
     // Going back to the first page moves it to the top.
     visit(&mut s, "https://a.test/");
     assert_eq!(
-        urls(&s),
+        urls(&mut s),
         ["https://a.test/", "https://c.test/", "https://b.test/"]
     );
 }
@@ -75,7 +75,7 @@ fn clearing_the_last_hour_keeps_older_pages_and_bookmarks() {
     s.warm_up().unwrap();
 
     assert_eq!(s.clear_history_range(HistoryRange::LastHour).unwrap(), 2);
-    assert_eq!(urls(&s), ["https://old.test/"]);
+    assert_eq!(urls(&mut s), ["https://old.test/"]);
     // Gone from suggestions too, except as a bookmark.
     assert!(s.suggest("recent", 5).unwrap().is_empty());
     let marked = s.suggest("marked", 5).unwrap();
@@ -114,7 +114,7 @@ fn expiry_removes_only_pages_older_than_the_limit() {
     p.advance_ms(15 * DAY);
 
     assert_eq!(s.expire_history(30 * DAY).unwrap(), 1);
-    assert_eq!(urls(&s), ["https://recent.test/"]);
+    assert_eq!(urls(&mut s), ["https://recent.test/"]);
     assert!(s.suggest("ancient", 5).unwrap().is_empty());
 }
 

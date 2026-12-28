@@ -226,7 +226,7 @@ fn the_file_on_disk_holds_no_url_or_title_in_clear() {
     }
 
     // Reopening with the same key reads everything back.
-    let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     assert_eq!(
         s.history(10, 0).unwrap()[0].url,
         "https://secret-site.test/inbox"
@@ -241,7 +241,7 @@ fn data_is_unreadable_without_its_key() {
         s.record(&[visit("https://a.test/", None)]).unwrap();
     }
     // A different secure store means a new random key.
-    let other = DataStore::open(
+    let mut other = DataStore::open(
         &db.0,
         &InMemorySecureStore::default(),
         Arc::new(FakePlatform::new(7)),
@@ -285,7 +285,7 @@ fn a_tampered_row_is_skipped_not_shown() {
         )
         .unwrap();
     }
-    let s = DataStore::open(&db.0, &secrets, platform()).unwrap();
+    let mut s = DataStore::open(&db.0, &secrets, platform()).unwrap();
     let h = s.history(10, 0).unwrap();
     assert_eq!(h.len(), 1);
     assert!(["https://a.test/", "https://b.test/"].contains(&h[0].url.as_str()));

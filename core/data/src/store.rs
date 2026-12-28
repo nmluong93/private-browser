@@ -27,9 +27,11 @@ pub const MAX_TITLE_BYTES: usize = 1024;
 /// (ADR 0006, ADR 0016); the values in the file are only ciphertext,
 /// keyed URL hashes and times rounded to the hour. Where SQLite places
 /// new rows, and its write-ahead log, still follow write order until
-/// [`compact`](Self::compact) rewrites the file. Every method does disk I/O: shells call the store from a
-/// background thread, never the UI thread.
-/// Private tabs never reach it: the core only reports normal tabs.
+/// [`compact`](Self::compact) rewrites the file.
+///
+/// Every method does disk I/O: shells call the store from a background
+/// thread, never the UI thread. Private tabs never reach it: the core only
+/// reports normal tabs.
 pub struct DataStore {
     pub(crate) conn: Connection,
     /// The database file; `None` in memory.
@@ -241,8 +243,12 @@ impl DataStore {
         Ok(())
     }
 
-    /// History, most recent first, `limit` entries after `offset`.
-    pub fn history(&self, limit: usize, offset: usize) -> Result<Vec<HistoryEntry>, Error> {
+    /// History, most recent first, `limit` entries after `offset`. The
+    /// first call before [`warm_up`](Self::warm_up) or a write reads the
+    /// visit order once (about 26 ms with full history); later pages
+    /// reuse it.
+    pub fn history(&mut self, limit: usize, offset: usize) -> Result<Vec<HistoryEntry>, Error> {
+        self.load_order()?;
         Ok(self
             .history_rows(limit, offset)?
             .into_iter()
@@ -435,15 +441,9 @@ impl DataStore {
     /// Rows that fail to decrypt are skipped: they cannot be shown, and one
     /// damaged row must not hide the rest.
     fn history_rows(&self, limit: usize, offset: usize) -> Result<Vec<(Key, HistoryEntry)>, Error> {
-        // Before `warm_up` or a write, read the order just for this call.
-        let loaded;
-        let order = match &self.order {
-            Some(order) => order,
-            None => {
-                loaded = VisitOrder::load(&self.conn, &self.keys)?;
-                &loaded
-            }
-        };
+        // Callers load the order first; an empty one lists nothing.
+        let empty = VisitOrder::default();
+        let order = self.order.as_ref().unwrap_or(&empty);
         let mut out = Vec::with_capacity(limit.min(order.len().saturating_sub(offset)));
         for key in order.newest(offset, limit) {
             let Ok(key) = <Key>::try_from(key) else {

@@ -20,7 +20,7 @@ fn visit(url: &str) -> HistoryUpdate {
     }
 }
 
-fn urls(s: &DataStore, limit: usize, offset: usize) -> Vec<String> {
+fn urls(s: &mut DataStore, limit: usize, offset: usize) -> Vec<String> {
     s.history(limit, offset)
         .unwrap()
         .into_iter()
@@ -40,27 +40,27 @@ fn deletes_and_clears_keep_listing_and_eviction_in_step() {
         .unwrap();
     s.warm_up().unwrap();
     s.delete_history(&page(1)).unwrap();
-    assert_eq!(urls(&s, 10, 0), [page(2), page(0)]);
-    assert_eq!(urls(&s, 1, 1), [page(0)], "no stale key shifts offsets");
+    assert_eq!(urls(&mut s, 10, 0), [page(2), page(0)]);
+    assert_eq!(urls(&mut s, 1, 1), [page(0)], "no stale key shifts offsets");
 
     // An old page expires; a recent one is cleared by range.
     p.advance_ms(10 * HOUR);
     s.record(&[visit(&page(3))]).unwrap();
     s.record(&[visit(&page(8))]).unwrap();
     assert_eq!(s.expire_history(5 * HOUR).unwrap(), 2);
-    assert_eq!(urls(&s, 10, 0), [page(8), page(3)]);
-    assert_eq!(urls(&s, 1, 1), [page(3)]);
+    assert_eq!(urls(&mut s, 10, 0), [page(8), page(3)]);
+    assert_eq!(urls(&mut s, 1, 1), [page(3)]);
     s.record(&[visit(&page(4))]).unwrap();
     p.advance_ms(3 * HOUR);
     s.record(&[visit(&page(9))]).unwrap();
     s.clear_history_range(HistoryRange::LastHour).unwrap();
-    assert_eq!(urls(&s, 1, 0), [page(4)], "cleared keys left the order");
-    assert_eq!(urls(&s, 1, 2), [page(3)]);
+    assert_eq!(urls(&mut s, 1, 0), [page(4)], "cleared keys left the order");
+    assert_eq!(urls(&mut s, 1, 2), [page(3)]);
 
     s.record(&[visit(&page(5))]).unwrap();
     s.clear_history().unwrap();
     s.record(&[visit(&page(6)), visit(&page(7))]).unwrap();
-    assert_eq!(urls(&s, 10, 0), [page(7), page(6)]);
+    assert_eq!(urls(&mut s, 10, 0), [page(7), page(6)]);
 }
 
 #[test]
@@ -76,9 +76,12 @@ fn eviction_at_the_limit_drops_only_the_oldest_after_deletes() {
     s.record(&[visit("https://new1.test/"), visit("https://new2.test/")])
         .unwrap();
     assert_eq!(s.history_len().unwrap(), MAX_HISTORY);
-    let oldest = urls(&s, 2, MAX_HISTORY - 2);
+    let oldest = urls(&mut s, 2, MAX_HISTORY - 2);
     assert_eq!(oldest, [page(2), page(1)], "page 0 is the one evicted");
-    assert_eq!(urls(&s, 2, 0), ["https://new2.test/", "https://new1.test/"]);
+    assert_eq!(
+        urls(&mut s, 2, 0),
+        ["https://new2.test/", "https://new1.test/"]
+    );
 }
 
 /// A file path unique to this test, removed when dropped.
@@ -159,7 +162,7 @@ fn regression_a_version_2_file_upgrades_with_its_real_counts_and_order() {
             .unwrap();
         }
     }
-    let s = DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
+    let mut s = DataStore::open(&db.0, &secrets, Arc::new(FakePlatform::new(START))).unwrap();
     let h = s.history(10, 0).unwrap();
     assert_eq!(h.len(), 3);
     let counts: Vec<u32> = h.iter().map(|e| e.visits).collect();
