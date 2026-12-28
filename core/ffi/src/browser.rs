@@ -240,6 +240,21 @@ impl BrowserCore {
         Ok(settings.policy.is_weaker_than(self.lock().policy()))
     }
 
+    /// Whether importing these settings would keep history for less time,
+    /// so the next expiry deletes pages: the shell confirms first.
+    pub fn settings_shorten_history(&self, bytes: Vec<u8>) -> Result<bool, BrowserError> {
+        let settings = api::Settings::from_bytes(&bytes)?;
+        Ok(settings
+            .policy
+            .shortens_history_retention(self.lock().policy()))
+    }
+
+    /// Whether switching to `policy` would keep history for less time, so
+    /// the settings screen confirms before applying it.
+    pub fn policy_shortens_history(&self, policy: PolicyInfo) -> bool {
+        api::PrivacyPolicy::from(policy).shortens_history_retention(self.lock().policy())
+    }
+
     /// Apply exported settings; nothing changes if they are invalid.
     pub fn import_settings(&self, bytes: Vec<u8>) -> Result<PolicyInfo, BrowserError> {
         Ok(self.lock().import_settings(&bytes)?.policy.into())

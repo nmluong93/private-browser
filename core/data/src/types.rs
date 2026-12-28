@@ -19,7 +19,8 @@ pub struct HistoryEntry {
     pub title: Option<String>,
     /// How many times the page was loaded.
     pub visits: u32,
-    /// Last load, in milliseconds since the Unix epoch.
+    /// Last load, in milliseconds since the Unix epoch, rounded down to
+    /// the hour (the store keeps no finer time).
     pub last_visit_ms: u64,
 }
 
@@ -30,7 +31,8 @@ pub struct Bookmark {
     pub url: String,
     /// Title shown in the bookmark list.
     pub title: Option<String>,
-    /// When it was added, in milliseconds since the Unix epoch.
+    /// When it was added, in milliseconds since the Unix epoch, rounded
+    /// down to the hour.
     pub created_ms: u64,
 }
 

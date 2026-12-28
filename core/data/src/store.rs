@@ -5,6 +5,7 @@ use pb_ports::{PlatformPort, SecureStore};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::crypto::{INDEX_LEN, KEY_NAME, Keys};
+use crate::schema::{self, coarse};
 use crate::suggest::{Key, SuggestIndex};
 use crate::{Bookmark, Error, HistoryEntry, HistoryUpdate, Suggestion};
 
@@ -19,22 +20,21 @@ pub const MAX_URL_BYTES: usize = 4 * 1024;
 /// Longest title stored, in bytes.
 pub const MAX_TITLE_BYTES: usize = 1024;
 
-const SCHEMA_VERSION: i64 = 1;
-
 /// Encrypted history and bookmarks in one SQLite file.
 ///
 /// URLs and titles are encrypted per field (ADR 0006); the file holds only
-/// ciphertext, keyed URL hashes, counts and times. Every method does disk
-/// I/O: shells call the store from a background thread, never the UI thread.
+/// ciphertext, keyed URL hashes, counts, a visit counter and times rounded
+/// to the hour. Every method does disk I/O: shells call the store from a
+/// background thread, never the UI thread.
 /// Private tabs never reach it: the core only reports normal tabs.
 pub struct DataStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
     /// The database file; `None` in memory.
-    path: Option<PathBuf>,
-    keys: Keys,
-    platform: Arc<dyn PlatformPort>,
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) keys: Keys,
+    pub(crate) platform: Arc<dyn PlatformPort>,
     /// Built on first use; see [`warm_up`](Self::warm_up).
-    index: Option<SuggestIndex>,
+    pub(crate) index: Option<SuggestIndex>,
 }
 
 impl DataStore {
@@ -50,6 +50,7 @@ impl DataStore {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let mut store = Self::init(conn, secrets, platform)?;
         store.path = Some(path.to_owned());
+        schema::finish_upgrade(&store.conn, || store.scrub_wal())?;
         Ok(store)
     }
 
@@ -58,7 +59,9 @@ impl DataStore {
         secrets: &dyn SecureStore,
         platform: Arc<dyn PlatformPort>,
     ) -> Result<Self, Error> {
-        Self::init(Connection::open_in_memory()?, secrets, platform)
+        let store = Self::init(Connection::open_in_memory()?, secrets, platform)?;
+        schema::finish_upgrade(&store.conn, || Ok(()))?;
+        Ok(store)
     }
 
     fn init(
@@ -69,34 +72,7 @@ impl DataStore {
         // Deleted rows are overwritten, so "clear history" leaves nothing
         // to recover from the file.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        match version {
-            0 => {
-                conn.execute_batch(
-                    "BEGIN;
-                     CREATE TABLE history (
-                         id INTEGER PRIMARY KEY,
-                         url_key BLOB NOT NULL UNIQUE,
-                         url BLOB NOT NULL,
-                         title BLOB,
-                         visits INTEGER NOT NULL,
-                         last_visit INTEGER NOT NULL
-                     );
-                     CREATE INDEX history_by_time ON history(last_visit);
-                     CREATE TABLE bookmarks (
-                         id INTEGER PRIMARY KEY,
-                         url_key BLOB NOT NULL UNIQUE,
-                         url BLOB NOT NULL,
-                         title BLOB,
-                         created INTEGER NOT NULL
-                     );
-                     PRAGMA user_version = 1;
-                     COMMIT;",
-                )?;
-            }
-            SCHEMA_VERSION => {}
-            newer => return Err(Error::UnsupportedVersion(newer)),
-        }
+        schema::migrate(&conn)?;
         let keys = Keys::load_or_create(secrets, platform.as_ref())?;
         Ok(Self {
             conn,
@@ -173,8 +149,11 @@ impl DataStore {
             .iter()
             .filter(|u| check(&u.url, u.title.as_deref()).is_ok())
             .collect();
-        let now = self.platform.now_unix_ms();
+        let now = coarse(self.platform.now_unix_ms());
         let tx = self.conn.transaction()?;
+        let mut seq: i64 = tx
+            .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM history")?
+            .query_row([], |r| r.get(0))?;
         for &u in &updates {
             let key = self.keys.index(&u.url)?;
             let title = u
@@ -189,14 +168,16 @@ impl DataStore {
                 let url =
                     self.keys
                         .seal(self.platform.as_ref(), u.url.as_bytes(), &ctx(b"hu", &key))?;
+                seq += 1;
                 tx.execute(
-                    "INSERT INTO history (url_key, url, title, visits, last_visit)
-                     VALUES (?1, ?2, ?3, 1, ?4)
+                    "INSERT INTO history (url_key, url, title, visits, last_visit, seq)
+                     VALUES (?1, ?2, ?3, 1, ?4, ?5)
                      ON CONFLICT(url_key) DO UPDATE SET
                          visits = visits + 1,
                          last_visit = excluded.last_visit,
+                         seq = excluded.seq,
                          title = COALESCE(excluded.title, title)",
-                    params![&key[..], url, title, now_i64(now)],
+                    params![&key[..], url, title, now_i64(now), seq],
                 )?;
             } else if let Some(title) = title {
                 tx.execute(
@@ -208,7 +189,7 @@ impl DataStore {
         // Keep history bounded: drop the least recently visited pages.
         let evicted: Vec<Vec<u8>> = {
             let mut stmt = tx.prepare_cached(
-                "SELECT url_key FROM history ORDER BY last_visit DESC, id DESC
+                "SELECT url_key FROM history ORDER BY seq DESC
                  LIMIT -1 OFFSET ?1",
             )?;
             let rows = stmt.query_map(params![MAX_HISTORY as i64], |r| r.get(0))?;
@@ -227,13 +208,7 @@ impl DataStore {
                     index.upsert(key, &e.url, e.title.as_deref(), e.visits, e.last_visit_ms);
                 }
             }
-            if let Some(index) = self.index.as_mut() {
-                for key in evicted {
-                    if let Ok(key) = <Key>::try_from(key.as_slice()) {
-                        index.remove_history(&key);
-                    }
-                }
-            }
+            self.unindex_history(&evicted);
         }
         Ok(())
     }
@@ -272,11 +247,23 @@ impl DataStore {
         self.scrub_wal()
     }
 
+    /// Drop the given pages from the suggestions index (they are already
+    /// gone from the file).
+    pub(crate) fn unindex_history(&mut self, keys: &[Vec<u8>]) {
+        if let Some(index) = self.index.as_mut() {
+            for key in keys {
+                if let Ok(key) = <Key>::try_from(key.as_slice()) {
+                    index.remove_history(&key);
+                }
+            }
+        }
+    }
+
     /// `secure_delete` overwrites freed pages in the database file, but the
     /// write-ahead log still holds the old pages until a checkpoint. Copy
     /// the log into the file and truncate it, so deleted rows survive
     /// nowhere. Fails if a reader kept the log busy.
-    fn scrub_wal(&self) -> Result<(), Error> {
+    pub(crate) fn scrub_wal(&self) -> Result<(), Error> {
         if self.path.is_none() {
             return Ok(());
         }
@@ -305,7 +292,12 @@ impl DataStore {
         self.conn.execute(
             "INSERT INTO bookmarks (url_key, url, title, created) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(url_key) DO UPDATE SET title = excluded.title",
-            params![&key[..], sealed_url, sealed_title, now_i64(p.now_unix_ms())],
+            params![
+                &key[..],
+                sealed_url,
+                sealed_title,
+                now_i64(coarse(p.now_unix_ms()))
+            ],
         )?;
         if let Some(index) = self.index.as_mut() {
             index.set_bookmarked(key, url, title, true);
@@ -378,7 +370,7 @@ impl DataStore {
     fn history_rows(&self, limit: usize, offset: usize) -> Result<Vec<(Key, HistoryEntry)>, Error> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT url_key, url, title, visits, last_visit FROM history
-             ORDER BY last_visit DESC, id DESC LIMIT ?1 OFFSET ?2",
+             ORDER BY seq DESC LIMIT ?1 OFFSET ?2",
         )?;
         let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
             Ok((
@@ -484,6 +476,6 @@ fn count(conn: &Connection, sql: &str) -> Result<usize, Error> {
     Ok(usize::try_from(n).unwrap_or(0))
 }
 
-fn now_i64(ms: u64) -> i64 {
+pub(crate) fn now_i64(ms: u64) -> i64 {
     i64::try_from(ms).unwrap_or(i64::MAX)
 }

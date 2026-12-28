@@ -4,7 +4,7 @@
 
 mod support;
 
-use pb_api::{Command, LaunchPlan, PrivacyPolicy};
+use pb_api::{Command, HistoryRetention, LaunchPlan, PrivacyPolicy};
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{Browser, EngineKind, caps};
 
@@ -45,7 +45,8 @@ fn by_default_exit_saves_the_session_and_launch_restores_it() {
         plan,
         LaunchPlan {
             clear_history: false,
-            website_data_cleared: true
+            website_data_cleared: true,
+            expire_history_older_than_ms: Some(90 * 24 * 60 * 60 * 1000),
         }
     );
     assert_eq!(snap.tabs().len(), 1);
@@ -74,7 +75,29 @@ fn regression_a_missed_exit_is_burned_at_the_next_launch() {
     let (snap, plan) = b.core.on_launch(Some(&leftover)).unwrap();
     assert!(snap.tabs().is_empty(), "nothing is restored");
     assert!(plan.clear_history);
+    assert_eq!(plan.expire_history_older_than_ms, None);
     assert!(b.engine.calls().contains(&EngineCall::ClearWebsiteData));
+}
+
+#[test]
+fn launch_asks_for_expiry_that_follows_the_retention_setting() {
+    for (retention, days) in [
+        (HistoryRetention::OneDay, Some(1)),
+        (HistoryRetention::OneMonth, Some(30)),
+        (HistoryRetention::Forever, None),
+    ] {
+        let mut b = browser(false);
+        b.core
+            .set_policy(PrivacyPolicy {
+                history_retention: retention,
+                ..PrivacyPolicy::default()
+            })
+            .unwrap();
+        let want = days.map(|d: u64| d * 24 * 60 * 60 * 1000);
+        assert_eq!(b.core.history_max_age_ms(), want);
+        let (_, plan) = b.core.on_launch(None).unwrap();
+        assert_eq!(plan.expire_history_older_than_ms, want);
+    }
 }
 
 #[test]

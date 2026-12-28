@@ -21,15 +21,17 @@ pub use error::{DataError, Error};
 pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use pb_data::Error as StoreError;
 pub use pb_data::{
-    Bookmark, DataStore, FileSealer, HistoryEntry, HistoryUpdate, MAX_BOOKMARKS, MAX_HISTORY,
-    MAX_SEALED_BYTES, SealedKind, Suggestion,
+    Bookmark, DataStore, FileSealer, HistoryEntry, HistoryRange, HistoryUpdate, MAX_BOOKMARKS,
+    MAX_HISTORY, MAX_SEALED_BYTES, SealedKind, Suggestion,
 };
 pub use pb_ports::{
     EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, PlatformPort, PortError,
     RuleFormat, RulePayload, SecureStore, ShieldsTarget, TabId,
 };
 pub use pb_privacy::Error as PrivacyError;
-pub use pb_privacy::{AddressInput, FingerprintPlan, PrivacyPolicy, SearchEngine};
+pub use pb_privacy::{
+    AddressInput, FingerprintPlan, HistoryRetention, PrivacyPolicy, SearchEngine,
+};
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
     BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,

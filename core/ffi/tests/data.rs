@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use pb_ffi::{
     AdapterError, BreakageKindInfo, BrowserCommand, BrowserCore, BrowserData, BrowserError,
-    EngineEventInfo, PlatformAdapter, SecureStoreAdapter, default_policy,
+    EngineEventInfo, HistoryRangeKind, HistoryRetentionKind, PlatformAdapter, SecureStoreAdapter,
+    default_policy,
 };
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{EngineFake, PerRequestFake, caps};
@@ -38,6 +39,7 @@ impl SecureStoreAdapter for Keychain {
 struct Device {
     counter: AtomicU64,
     short: bool,
+    now: AtomicU64,
 }
 
 impl Device {
@@ -45,6 +47,7 @@ impl Device {
         Self {
             counter: AtomicU64::new(1),
             short,
+            now: AtomicU64::new(1_700_000_000_000),
         }
     }
 }
@@ -57,7 +60,7 @@ impl PlatformAdapter for Device {
         false
     }
     fn now_unix_ms(&self) -> u64 {
-        1_700_000_000_000
+        self.now.load(Ordering::Relaxed)
     }
     fn random_bytes(&self, len: u32) -> Result<Vec<u8>, AdapterError> {
         let len = len as usize - usize::from(self.short);
@@ -173,6 +176,50 @@ fn burn_through_the_bindings_clears_website_data_and_tabs() {
     assert!(!snap.can_reopen_closed_tab);
     assert!(engine.calls().contains(&EngineCall::ClearWebsiteData));
     assert!(data.history(10, 0).unwrap().is_empty());
+}
+
+#[test]
+fn a_shell_clears_recent_history_and_expires_old_history() {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let db = TempDb::new("retention");
+    let device = Arc::new(Device::new(false));
+    let (_, core) = core();
+    let data = BrowserData::open(db.path(), Arc::new(Keychain::default()), device.clone()).unwrap();
+    let visit = |url: &str| {
+        let tab = open(&core, url, false);
+        core.handle_engine_event(EngineEventInfo::LoadFinished { tab });
+        data.record(core.take_history_updates()).unwrap();
+    };
+    visit("https://old.test/");
+    device.now.fetch_add(40 * DAY, Ordering::Relaxed);
+    visit("https://week.test/");
+    device.now.fetch_add(3 * DAY, Ordering::Relaxed);
+    visit("https://now.test/");
+
+    assert_eq!(
+        data.clear_history_range(HistoryRangeKind::LastHour)
+            .unwrap(),
+        1
+    );
+    // The default keeps 90 days: nothing to expire yet.
+    let launch = core.on_launch(None).unwrap();
+    let max_age = launch.expire_history_older_than_ms.unwrap();
+    assert_eq!(data.expire_history(max_age).unwrap(), 0);
+    // The user shortens retention to a month: the 43-day-old page goes.
+    let mut policy = default_policy();
+    policy.history_retention = HistoryRetentionKind::OneMonth;
+    assert!(core.policy_shortens_history(policy));
+    core.set_policy(policy).unwrap();
+    assert!(!core.policy_shortens_history(policy));
+    assert_eq!(core.history_max_age_ms(), Some(30 * DAY));
+    assert_eq!(data.expire_history(30 * DAY).unwrap(), 1);
+    let left: Vec<_> = data
+        .history(10, 0)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.url)
+        .collect();
+    assert_eq!(left, ["https://week.test/"]);
 }
 
 #[test]

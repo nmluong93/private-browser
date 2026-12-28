@@ -1,0 +1,223 @@
+//! What history and time-based clearing leave in the files on disk.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use pb_data::{DataStore, HistoryRange, HistoryUpdate};
+use pb_ports::fakes::{FakePlatform, InMemorySecureStore};
+
+const HOUR: u64 = 60 * 60 * 1000;
+const DAY: u64 = 24 * HOUR;
+const START: u64 = 1_700_000_000_000;
+
+/// A file path unique to this test, removed when dropped.
+struct TempDb(PathBuf);
+
+impl TempDb {
+    fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("pb-data-disk-{}-{name}.db", std::process::id()));
+        let db = Self(path);
+        db.cleanup();
+        db
+    }
+
+    fn cleanup(&self) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(with_suffix(&self.0, suffix));
+        }
+    }
+
+    /// The database file and its write-ahead log, as one byte string.
+    fn bytes(&self) -> Vec<u8> {
+        let mut bytes = std::fs::read(&self.0).unwrap();
+        bytes.extend(std::fs::read(with_suffix(&self.0, "-wal")).unwrap_or_default());
+        bytes
+    }
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        self.cleanup();
+    }
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffix);
+    PathBuf::from(p)
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// SQLite stores these times as 6-byte big-endian integers.
+fn stored_form(ms: u64) -> [u8; 6] {
+    let b = ms.to_be_bytes();
+    [b[2], b[3], b[4], b[5], b[6], b[7]]
+}
+
+/// How many of `times` (those not on an hour) appear in `bytes`; one pass.
+fn exact_times_left(bytes: &[u8], times: &[u64]) -> usize {
+    let wanted: std::collections::HashSet<[u8; 6]> = times
+        .iter()
+        .filter(|&&t| t % HOUR != 0)
+        .map(|&t| stored_form(t))
+        .collect();
+    let found: std::collections::HashSet<&[u8]> =
+        bytes.windows(6).filter(|w| wanted.contains(*w)).collect();
+    found.len()
+}
+
+fn visit(url: &str) -> HistoryUpdate {
+    HistoryUpdate {
+        url: url.into(),
+        title: None,
+        new_visit: true,
+    }
+}
+
+/// A version 1 database, as the previous release wrote it, with
+/// `pages` history rows and one bookmark at exact, scattered times.
+fn version_1_file(path: &Path, pages: u64) -> Vec<u64> {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.pragma_update(None, "secure_delete", "ON").unwrap();
+    conn.execute_batch(
+        "CREATE TABLE history (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+             url BLOB NOT NULL, title BLOB, visits INTEGER NOT NULL,
+             last_visit INTEGER NOT NULL);
+         CREATE INDEX history_by_time ON history(last_visit);
+         CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url_key BLOB NOT NULL UNIQUE,
+             url BLOB NOT NULL, title BLOB, created INTEGER NOT NULL);
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    // Scattered, not in time order, so rows and index pages get rewritten
+    // all over the file. Every time has minutes, seconds and milliseconds.
+    let times: Vec<u64> = (0..pages)
+        .map(|n| START + (n * 7_919 % pages) * 61_237 + 1)
+        .collect();
+    let tx = conn.unchecked_transaction().unwrap();
+    for (n, t) in times.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO history (url_key, url, visits, last_visit) VALUES (?1, x'00', 1, ?2)",
+            rusqlite::params![(n as u64).to_be_bytes(), *t as i64],
+        )
+        .unwrap();
+    }
+    let created = START + 123_457;
+    tx.execute(
+        "INSERT INTO bookmarks (url_key, url, created) VALUES (x'01', x'00', ?1)",
+        [created as i64],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let mut all = times;
+    all.push(created);
+    all
+}
+
+#[test]
+fn regression_an_upgrade_leaves_no_exact_time_in_the_files() {
+    let db = TempDb::new("upgrade");
+    let times = version_1_file(&db.0, 2_000);
+    assert!(contains(&db.bytes(), &stored_form(times[0])), "test setup");
+    let s = DataStore::open(
+        &db.0,
+        &InMemorySecureStore::default(),
+        Arc::new(FakePlatform::new(START)),
+    )
+    .unwrap();
+    assert_eq!(
+        exact_times_left(&db.bytes(), &times),
+        0,
+        "exact times on disk"
+    );
+    assert_eq!(s.history_len().unwrap(), 2_000);
+}
+
+#[test]
+fn regression_an_interrupted_upgrade_cleanup_runs_again() {
+    let db = TempDb::new("interrupted");
+    let times = version_1_file(&db.0, 300);
+    {
+        // The schema change committed, but the app died before the file
+        // was rebuilt.
+        let conn = rusqlite::Connection::open(&db.0).unwrap();
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE history ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+             UPDATE history SET last_visit = last_visit - last_visit % 3600000;
+             UPDATE bookmarks SET created = created - created % 3600000;
+             CREATE INDEX history_by_seq ON history(seq);
+             CREATE TABLE pending_scrub (x INTEGER);
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )
+        .unwrap();
+    }
+    let _s = DataStore::open(
+        &db.0,
+        &InMemorySecureStore::default(),
+        Arc::new(FakePlatform::new(START)),
+    )
+    .unwrap();
+    assert_eq!(
+        exact_times_left(&db.bytes(), &times),
+        0,
+        "exact times on disk"
+    );
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    let pending: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'pending_scrub')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!pending);
+}
+
+#[test]
+fn bookmark_times_are_kept_only_to_the_hour() {
+    let db = TempDb::new("bookmark");
+    let p = Arc::new(FakePlatform::new(START));
+    let mut s = DataStore::open(&db.0, &InMemorySecureStore::default(), p).unwrap();
+    s.add_bookmark("https://a.test/", None).unwrap();
+    assert_eq!(s.bookmarks().unwrap()[0].created_ms, START - START % HOUR);
+    assert!(!contains(&db.bytes(), &stored_form(START)));
+}
+
+/// URL ciphertexts of every history row, read straight from the file.
+fn ciphertexts(db: &TempDb) -> Vec<Vec<u8>> {
+    let conn = rusqlite::Connection::open(&db.0).unwrap();
+    let mut stmt = conn.prepare("SELECT url FROM history").unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn regression_cleared_recent_and_expired_pages_leave_no_trace_on_disk() {
+    let db = TempDb::new("ranges");
+    let p = Arc::new(FakePlatform::new(START));
+    let mut s = DataStore::open(&db.0, &InMemorySecureStore::default(), p.clone()).unwrap();
+    s.record(&[visit("https://old.test/")]).unwrap();
+    let old = ciphertexts(&db);
+    p.advance_ms(60 * DAY);
+    s.record(&[visit("https://recent.test/")]).unwrap();
+    let both = ciphertexts(&db);
+    let recent: Vec<_> = both.iter().filter(|c| !old.contains(c)).cloned().collect();
+
+    assert_eq!(s.clear_history_range(HistoryRange::LastHour).unwrap(), 1);
+    assert_eq!(s.expire_history(30 * DAY).unwrap(), 1);
+    let bytes = db.bytes();
+    for c in old.iter().chain(&recent) {
+        assert!(!contains(&bytes, c), "removed page survives on disk");
+    }
+}

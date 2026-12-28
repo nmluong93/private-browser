@@ -2,6 +2,7 @@
 //! Plain records and enums that cross the FFI boundary, with conversions to
 //! and from the core's types. No logic lives here.
 
+use crate::HistoryRetentionKind;
 use pb_api as api;
 
 /// What the engine can do, reported once by the engine adapter.
@@ -155,6 +156,8 @@ pub struct PolicyInfo {
     pub block_fingerprinting: bool,
     /// Burn every time the app exits.
     pub clear_on_exit: bool,
+    /// How long history keeps a page.
+    pub history_retention: HistoryRetentionKind,
 }
 
 impl From<PolicyInfo> for api::PrivacyPolicy {
@@ -168,6 +171,7 @@ impl From<PolicyInfo> for api::PrivacyPolicy {
             hide_cookie_banners: p.hide_cookie_banners,
             block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
+            history_retention: p.history_retention.into(),
         }
     }
 }
@@ -183,6 +187,7 @@ impl From<api::PrivacyPolicy> for PolicyInfo {
             hide_cookie_banners: p.hide_cookie_banners,
             block_fingerprinting: p.block_fingerprinting,
             clear_on_exit: p.clear_on_exit,
+            history_retention: p.history_retention.into(),
         }
     }
 }

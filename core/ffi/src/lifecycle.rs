@@ -25,6 +25,7 @@ impl BrowserCore {
             snapshot: BrowserSnapshot::from(&snap),
             clear_history: plan.clear_history,
             website_data_cleared: plan.website_data_cleared,
+            expire_history_older_than_ms: plan.expire_history_older_than_ms,
         })
     }
 }
@@ -49,4 +50,7 @@ pub struct LaunchInfo {
     pub clear_history: bool,
     /// `false` if the engine failed to delete website data; say so.
     pub website_data_cleared: bool,
+    /// Pass to `BrowserData::expire_history` in the background, after
+    /// `warm_up`; `None` means nothing to expire.
+    pub expire_history_older_than_ms: Option<u64>,
 }

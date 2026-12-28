@@ -29,9 +29,21 @@ pub struct LaunchPlan {
     /// website data: tell the user, in plain words, that some site data may
     /// remain and that Burn retries it.
     pub website_data_cleared: bool,
+    /// Call `DataStore::expire_history` with this age, on the store's
+    /// background queue, after `warm_up`. `None` when history is kept
+    /// until the limit or cleared anyway.
+    pub expire_history_older_than_ms: Option<u64>,
 }
 
 impl Core {
+    /// Longest age a history page may reach under the current settings
+    /// ([`HistoryRetention`](pb_privacy::HistoryRetention)). Shells pass it
+    /// to `DataStore::expire_history` after launch and whenever the user
+    /// shortens it.
+    pub fn history_max_age_ms(&self) -> Option<u64> {
+        self.policy.history_retention.max_age_ms()
+    }
+
     /// The app is really exiting: the user quit it (macOS), or the OS is
     /// terminating it (iOS `applicationWillTerminate`, Android
     /// `onDestroy` with `isFinishing`). Not on going to the background:
@@ -102,6 +114,7 @@ impl Core {
                 LaunchPlan {
                     clear_history: true,
                     website_data_cleared: cleared,
+                    expire_history_older_than_ms: None,
                 },
             ));
         }
@@ -114,6 +127,7 @@ impl Core {
             LaunchPlan {
                 clear_history: false,
                 website_data_cleared: true,
+                expire_history_older_than_ms: self.history_max_age_ms(),
             },
         ))
     }

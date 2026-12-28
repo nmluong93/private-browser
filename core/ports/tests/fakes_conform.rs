@@ -43,3 +43,29 @@ fn simulated_webkit_target_conforms() {
 fn fake_platform_conforms() {
     conformance::platform(&FakePlatform::new(1_000));
 }
+
+/// A broken platform whose "random" bytes alternate between two values.
+struct CyclingPlatform(std::sync::atomic::AtomicU8);
+
+impl pb_ports::PlatformPort for CyclingPlatform {
+    fn data_dir(&self) -> std::path::PathBuf {
+        std::path::PathBuf::new()
+    }
+    fn is_online(&self) -> bool {
+        false
+    }
+    fn now_unix_ms(&self) -> u64 {
+        0
+    }
+    fn fill_random(&self, buf: &mut [u8]) -> Result<(), pb_ports::PortError> {
+        let n = self.0.fetch_xor(1, std::sync::atomic::Ordering::Relaxed);
+        buf.fill(n + 1);
+        Ok(())
+    }
+}
+
+#[test]
+#[should_panic(expected = "random draws must never repeat")]
+fn regression_a_platform_whose_random_bytes_repeat_fails_conformance() {
+    conformance::platform(&CyclingPlatform(std::sync::atomic::AtomicU8::new(0)));
+}

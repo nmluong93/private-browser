@@ -77,3 +77,12 @@ version bump and a migration note here.
 - Sealed files (ADR 0010): re-exports `FileSealer`, `SealedKind` and
   `MAX_SEALED_BYTES` from `pb-data`, for encrypting the session and
   settings files. MSRV is now Rust 1.89.
+- History retention (ADR 0011): `PrivacyPolicy::history_retention`
+  (`HistoryRetention`, default 90 days; settings files gain
+  `history_retention`, older files get the default),
+  `PrivacyPolicy::shortens_history_retention`, `Core::history_max_age_ms`,
+  and `LaunchPlan::expire_history_older_than_ms`. The new fields break code
+  that builds a `PrivacyPolicy` or `LaunchPlan` without `..Default` (pre-1.0). Re-exports
+  `HistoryRange` for `DataStore::clear_history_range`; `DataStore` also
+  gains `expire_history`. Stored visit and bookmark times are rounded to
+  the hour (database schema 2, upgraded in place).
