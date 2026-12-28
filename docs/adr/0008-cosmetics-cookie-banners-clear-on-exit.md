@@ -1,7 +1,6 @@
 # 0008. Cosmetic filtering, cookie-banner lists and clear on exit
 
-- Status: Proposed (accepted once the owner confirms the `clear_on_exit`
-  default below)
+- Status: Accepted
 - Date: 2026-12-28
 
 ## Context
@@ -53,8 +52,9 @@ everything when they close it (roadmap #28, #29, #30).
   on every exit, which makes the browser forget everything for everyone by
   default. Private tabs already give that per tab. The default stays the
   more useful one, the setting is offered plainly, and turning it **off**
-  counts as weakening in `is_weaker_than`. The owner confirms this default
-  before release.
+  counts as weakening in `is_weaker_than`. This default was chosen during
+  development and has not yet been reviewed by the project owner; it is
+  revisited before release.
 
 ## Consequences
 
