@@ -1,7 +1,9 @@
 //! In-memory test doubles for every port. Enabled with the `fakes` feature.
 
+mod gecko;
 mod webkit;
 
+pub use gecko::SimulatedGeckoTarget;
 pub use webkit::SimulatedWebKitTarget;
 
 use std::collections::{BTreeMap, HashMap};

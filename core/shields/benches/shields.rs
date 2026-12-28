@@ -197,6 +197,21 @@ fn bench(c: &mut Criterion) {
             BatchSize::LargeInput,
         );
     });
+    slow.bench_function("gecko_compile_34k_rules", |b| {
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        b.iter_batched(
+            || vec![list()],
+            |l| compile(gecko, l).unwrap(),
+            BatchSize::LargeInput,
+        );
+    });
+    slow.bench_function("cosmetics_only_34k_rules", |b| {
+        b.iter_batched(
+            || vec![list()],
+            |l| Matcher::cosmetics_only(l).unwrap(),
+            BatchSize::LargeInput,
+        );
+    });
     slow.bench_function("page_scripts_new_36k_rules", |b| {
         b.iter_batched(
             resources,

@@ -12,6 +12,8 @@ adblock.workspace = true
 base64.workspace = true
 ed25519-dalek.workspace = true
 pb-ports.workspace = true
+# Already in the tree through adblock; checks regex rules before Gecko sees them (ADR 0019).
+regex.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

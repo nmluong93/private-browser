@@ -105,6 +105,14 @@ context = "rule compile, background only, never at launch"
 budget_ns = 350_000_000            # measured 107 ms
 context = "rule compile, background only, never at launch"
 
+[benchmarks.gecko_compile_34k_rules]
+budget_ns = 400_000_000            # measured 133 ms
+context = "DNR rule compile for GeckoView, background only, never at launch"
+
+[benchmarks.cosmetics_only_34k_rules]
+budget_ns = 5_000_000              # measured 0.8 ms
+context = "hiding rules for Gecko, built with each list update, background only"
+
 [benchmarks.verify_bundle_1_2mb]
 budget_ns = 4_000_000              # measured 1.3 ms
 context = "every list update, background"

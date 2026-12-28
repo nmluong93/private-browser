@@ -16,7 +16,7 @@ use pb_api::{
 use pb_ports::fakes::FakeEngine;
 use support::{Browser, EngineKind, caps};
 
-const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const KINDS: [EngineKind; 3] = support::ALL_KINDS;
 
 fn publisher() -> SigningKey {
     SigningKey::from_bytes(&[42; 32])
@@ -51,6 +51,7 @@ fn blocks(b: &Browser, url: &str) -> bool {
             )) == Decision::Block
         }
         EngineKind::WebKit => b.webkit.would_block(url, "https://site.test/", "script"),
+        EngineKind::Gecko => b.gecko.would_block(url, "https://site.test/", "script"),
     }
 }
 
@@ -178,7 +179,7 @@ fn cookie_banner_lists_follow_the_setting_and_rebuild_the_same_version() {
 }
 
 #[test]
-fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
+fn per_request_and_gecko_engines_get_hiding_css_and_webkit_compiles_it_in() {
     for kind in KINDS {
         let mut b = fresh(kind);
         let bundle = signed(&publisher(), 1, "news.example##.promo\n");
@@ -190,6 +191,11 @@ fn per_request_engines_get_hiding_css_and_declarative_ones_compile_it_in() {
             EngineKind::WebKit => {
                 assert!(css.is_empty());
                 assert!(b.webkit.rule_count() > 0);
+            }
+            // Gecko's compiled rules cannot hide elements: the core does.
+            EngineKind::Gecko => {
+                assert_eq!(css, ".promo{display:none!important}\n");
+                assert!(b.core.cosmetic_matcher().is_some());
             }
         }
     }
@@ -354,4 +360,17 @@ fn regression_a_failed_install_keeps_the_old_scriptlets_with_the_old_rules() {
     assert!(core.install_rules(compiled).is_err());
     assert!(!core.page_script(news, news).is_empty());
     assert_eq!(core.rules_version(), Some(1));
+}
+
+#[test]
+fn rules_installed_without_a_bundle_drop_geckos_old_hiding_rules() {
+    let mut b = fresh(EngineKind::Gecko);
+    let bundle = signed(&publisher(), 1, "news.example##.promo\n");
+    b.core.install_bundle(prepare(&b, bundle).unwrap()).unwrap();
+    let news = "https://news.example/";
+    assert!(!b.core.page_cosmetics(news).hide_css.is_empty());
+    let lists = vec![pb_api::FilterList::new("||ads.example^\n").unwrap()];
+    let compiled = pb_api::compile(b.core.blocking_strategy(), lists).unwrap();
+    b.core.install_rules(compiled).unwrap();
+    assert!(b.core.page_cosmetics(news).hide_css.is_empty());
 }

@@ -10,7 +10,7 @@ use pb_ffi::{
     AdapterError, EngineAdapter, EngineCapabilitiesInfo, EnginePrivacyInfo, RuleFormatKind,
     ShieldsAdapter,
 };
-use pb_ports::fakes::{FakeEngine, SimulatedWebKitTarget};
+use pb_ports::fakes::{FakeEngine, SimulatedGeckoTarget, SimulatedWebKitTarget};
 
 fn to_adapter(e: PortError) -> AdapterError {
     match e {
@@ -74,6 +74,24 @@ pub struct WebKitFake(pub Arc<SimulatedWebKitTarget>);
 impl ShieldsAdapter for WebKitFake {
     fn accepted_formats(&self) -> Vec<RuleFormatKind> {
         vec![RuleFormatKind::WebKitContentRules]
+    }
+    fn apply(&self, format: RuleFormatKind, rules: Vec<u8>) -> Result<(), AdapterError> {
+        self.0
+            .apply(&RulePayload {
+                format: format.into(),
+                bytes: rules,
+            })
+            .map_err(to_adapter)
+    }
+}
+
+/// [`SimulatedGeckoTarget`] as a [`ShieldsAdapter`] (GeckoView's built-in
+/// extension loading DNR rules).
+pub struct GeckoFake(pub Arc<SimulatedGeckoTarget>);
+
+impl ShieldsAdapter for GeckoFake {
+    fn accepted_formats(&self) -> Vec<RuleFormatKind> {
+        vec![RuleFormatKind::GeckoExtension]
     }
     fn apply(&self, format: RuleFormatKind, rules: Vec<u8>) -> Result<(), AdapterError> {
         self.0

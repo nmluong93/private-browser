@@ -1,10 +1,10 @@
 //! Content blocking and the per-site shields switch.
 
-use pb_ports::TabId;
+use pb_ports::{RuleFormat, TabId};
 use pb_privacy::site_host;
 use pb_shields::{
-    BlockingStrategy, Compiled, Decision, PageScripts, ParamRules, RequestInfo, SharedMatcher,
-    SiteExceptions, TrustedKeys, compile, verify_bundle, with_site_exceptions,
+    BlockingStrategy, Compiled, Decision, Matcher, PageScripts, ParamRules, RequestInfo,
+    SharedMatcher, SiteExceptions, TrustedKeys, compile, verify_bundle, with_site_exceptions,
 };
 
 use crate::{Core, Error};
@@ -40,6 +40,9 @@ pub struct CompiledBundle {
     compiled: Compiled,
     page_scripts: PageScripts,
     param_rules: ParamRules,
+    /// Hiding rules the core answers for, on engines that block requests
+    /// themselves but cannot hide elements from compiled rules (Gecko).
+    cosmetics: Option<Matcher>,
 }
 
 impl CompiledBundle {
@@ -82,6 +85,15 @@ pub fn compile_bundle(
     // So are `$removeparam` rules: the core cleans page addresses for
     // every engine (ADR 0017).
     let param_rules = ParamRules::new(&lists);
+    // DNR has no element hiding: the core answers Gecko's content script
+    // from the lists' cosmetic rules (ADR 0019). WebKit compiles them in;
+    // per-request engines get them from the full matcher.
+    let cosmetics = match request.strategy {
+        BlockingStrategy::Declarative(RuleFormat::GeckoExtension) => {
+            Some(Matcher::cosmetics_only(lists.clone())?)
+        }
+        _ => None,
+    };
     let compiled = match compile(request.strategy, lists)? {
         // Only the core answers per-request engines, so only they can
         // serve redirect stand-ins (ADR 0014); declarative rules block.
@@ -97,6 +109,7 @@ pub fn compile_bundle(
         compiled,
         page_scripts,
         param_rules,
+        cosmetics,
     })
 }
 
@@ -118,6 +131,9 @@ impl Core {
         self.rules_cookie_banners = bundle.cookie_banners;
         self.page_scripts = Some(bundle.page_scripts);
         self.param_rules = Some(bundle.param_rules);
+        if let Some(cosmetics) = bundle.cosmetics {
+            self.matcher.replace(cosmetics);
+        }
         Ok(())
     }
 
@@ -178,6 +194,8 @@ impl Core {
                 let with_exceptions = with_site_exceptions(&payload, &self.exceptions)?;
                 self.shields_target.apply(&with_exceptions)?;
                 self.base_rules = Some(payload);
+                // A Gecko bundle's hiding rules go with its network rules.
+                self.matcher.clear();
             }
         }
         // Scriptlets and `$removeparam` rules belong to the rules they came
@@ -208,15 +226,28 @@ impl Core {
         (self.shields == BlockingStrategy::PerRequest).then(|| self.matcher.clone())
     }
 
-    /// Hiding CSS for a page, for per-request engines (declarative engines
-    /// get cosmetic rules inside their compiled rules). Empty on sites with
-    /// shields off. Network threads use
-    /// [`request_matcher`](Self::request_matcher) for the same answers.
+    /// Hiding CSS for a page, for engines that get it from the core:
+    /// per-request engines, and Gecko, whose compiled rules cannot hide
+    /// elements. Empty for WebKit, which compiles cosmetic rules in, and
+    /// on sites with shields off. Content scripts use
+    /// [`cosmetic_matcher`](Self::cosmetic_matcher) for the same answers.
     pub fn page_cosmetics(&self, page_url: &str) -> pb_shields::PageCosmetics {
-        if self.shields != BlockingStrategy::PerRequest {
+        if !self.cosmetics_from_core() {
             return pb_shields::PageCosmetics::default();
         }
         self.matcher.page_cosmetics(page_url)
+    }
+
+    /// A handle for the content-script thread to get hiding CSS without
+    /// going through the core; it follows rule and site-shields updates.
+    /// `None` for WebKit. On Gecko its `decide` allows every request (the
+    /// engine blocks them itself).
+    pub fn cosmetic_matcher(&self) -> Option<SharedMatcher> {
+        self.cosmetics_from_core().then(|| self.matcher.clone())
+    }
+
+    fn cosmetics_from_core(&self) -> bool {
+        self.shields != BlockingStrategy::Declarative(RuleFormat::WebKitContentRules)
     }
 
     /// The scriptlet script for a document (ADR 0012): the page itself

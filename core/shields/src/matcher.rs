@@ -35,6 +35,25 @@ impl Matcher {
         })
     }
 
+    /// A matcher with only the cosmetic rules of `lists`, for engines that
+    /// block network requests themselves but cannot hide elements from
+    /// compiled rules (GeckoView's `declarativeNetRequest`, ADR 0019). It
+    /// allows every request.
+    pub fn cosmetics_only(lists: Vec<FilterList>) -> Result<Self, Error> {
+        check_count(&lists)?;
+        let mut set = FilterSet::new(false);
+        let opts = ParseOptions {
+            rule_types: RuleTypes::CosmeticOnly,
+            ..ParseOptions::default()
+        };
+        for list in lists {
+            set.add_filter_list(list.into_text(), opts);
+        }
+        Ok(Self {
+            engine: Engine::new_with_filter_set(set),
+        })
+    }
+
     /// Serve these stand-ins for `$redirect=` rules (ADR 0014). Without
     /// them, such rules just block.
     ///

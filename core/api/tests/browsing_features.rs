@@ -12,7 +12,7 @@ use pb_api::{
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{Browser, EngineKind, Kind, WEB, caps};
 
-const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const KINDS: [EngineKind; 3] = support::ALL_KINDS;
 
 fn browser() -> Browser {
     Browser::with_filters(EngineKind::WebKit)

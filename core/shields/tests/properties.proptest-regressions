@@ -5,3 +5,7 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 91b81b296d2c377b973ac9da29b36cbda586b9bb4197742978c90af23134a2fc # shrinks to rules = ["@@||a.example^$redirect-rule=noop.js", "/adserver/*"], requests = [("https://a.example/adserver/y.js", "https://a.example/", Script)]
+cc 30ce2fe8892c045587ed37708b70ddaa169101e96da017a03ea79dc1e90d7ef0 # shrinks to text = "/*/"
+cc 472813c533a039b132756c6be2c16331ce445ec1b9f632e35c001f1c33e255c6 # shrinks to rules = ["*||*adserver"], split = 0, requests = [("https://a.example/adserver/y.js", "https://a.example/", Script)]
+cc 2ce94742a6f74f5a5de7c07f85bccbda639ab04579d6a23c5467021003fd35e2 # shrinks to rules = ["@@||c.example^$document", "||a.example^$3p,redirect=noop.js"], split = 0, requests = [("https://a.example/x.js", "https://c.example/", Script)]
+cc 1223863428e17c8fb1507d3580ca310312ef1c9f14dd6d751668eff7e1f84813 # shrinks to rules = ["||a.example^$redirect-rule=noop.js,important"], split = 0, requests = [("https://a.example/x.js", "https://a.example/", Document)]

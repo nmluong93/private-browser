@@ -1,9 +1,10 @@
 //! Property tests: shields must never panic on hostile input, and the
-//! per-request matcher and the WebKit rules must agree on what they block.
+//! per-request matcher, the WebKit rules and the Gecko rules must agree on
+//! what they block.
 
 #![allow(clippy::unwrap_used)]
 
-use pb_ports::fakes::SimulatedWebKitTarget;
+use pb_ports::fakes::{SimulatedGeckoTarget, SimulatedWebKitTarget};
 use pb_ports::{RuleFormat, ShieldsTarget};
 use pb_shields::{
     BlockingStrategy, Compiled, FilterList, Matcher, RequestInfo, ResourceType, compile,
@@ -25,6 +26,19 @@ fn webkit_name(t: ResourceType) -> &'static str {
         ResourceType::Stylesheet => "style-sheet",
         ResourceType::Font => "font",
         _ => "raw",
+    }
+}
+
+fn gecko_name(t: ResourceType) -> &'static str {
+    match t {
+        ResourceType::Script => "script",
+        ResourceType::Image => "image",
+        ResourceType::Stylesheet => "stylesheet",
+        ResourceType::Font => "font",
+        ResourceType::Xhr => "xmlhttprequest",
+        ResourceType::Document => "main_frame",
+        ResourceType::Subdocument => "sub_frame",
+        _ => "other",
     }
 }
 
@@ -106,12 +120,73 @@ fn rule() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Rules for Gecko's parity test: [`rule`] plus the forms its DNR
+/// mapping must get right (negated types, `domain=`, regexes, case).
+fn gecko_rule() -> impl Strategy<Value = String> {
+    let host = prop::sample::select(HOSTS.to_vec());
+    let option = prop::sample::select(vec![
+        "$~image",
+        "$~script,~font",
+        "$~third-party,~image",
+        "$domain=a.example|~www.a.example",
+        "$domain=b.example|c.*",
+        "$domain=~c.example",
+        "$all,~script",
+        "$subdocument",
+        "$document",
+        "$match-case",
+    ]);
+    let exception = prop::sample::select(vec![
+        "^$~image",
+        "^$domain=a.example",
+        "^$domain=b.example|google.*",
+        // `$document` exceptions are left out: the per-request matcher
+        // checks each request on its own, not the page it is on.
+        "^$subdocument",
+    ]);
+    prop_oneof![
+        4 => rule(),
+        3 => (host.clone(), option).prop_map(|(h, o)| format!("||{h}^{o}")),
+        2 => (host, exception).prop_map(|(h, e)| format!("@@||{h}{e}")),
+        1 => prop::sample::select(vec![
+            "/AdServer/",
+            "/adserver/(?:y|z)\\.js/",
+            "/AdServer/$match-case",
+            "/adserver/[a-z]\\.js/$script",
+            "*||*adserver",
+        ]).prop_map(str::to_owned),
+    ]
+}
+
 /// A request between the simulated hosts.
 fn request() -> impl Strategy<Value = (String, String, ResourceType)> {
+    request_of(resource_type())
+}
+
+/// [`request`] that may also be a frame load, for Gecko. Page loads are
+/// left out on purpose: `adblock` blocks a page for any matching rule,
+/// while DNR (like WebKit) needs `$document`, so they differ by design
+/// there. The compiler's unit tests check that no Gecko rule blocks a
+/// page by accident.
+fn gecko_request() -> impl Strategy<Value = (String, String, ResourceType)> {
+    let mut types = TYPES.to_vec();
+    types.push(ResourceType::Subdocument);
+    request_of(prop::sample::select(types))
+}
+
+fn request_of(
+    types: impl Strategy<Value = ResourceType>,
+) -> impl Strategy<Value = (String, String, ResourceType)> {
     let host = prop::sample::select(HOSTS.to_vec());
     let sub = prop::sample::select(vec!["", "www.", "cdn."]);
-    let path = prop::sample::select(vec!["x.js", "ok", "adserver/y.js", "img/p.png"]);
-    (sub, host.clone(), path, host, resource_type()).prop_map(|(s, h, p, page, t)| {
+    let path = prop::sample::select(vec![
+        "x.js",
+        "ok",
+        "adserver/y.js",
+        "img/p.png",
+        "AdServer/z.js",
+    ]);
+    (sub, host.clone(), path, host, types).prop_map(|(s, h, p, page, t)| {
         (format!("https://{s}{h}/{p}"), format!("https://{page}/"), t)
     })
 }
@@ -139,6 +214,45 @@ proptest! {
         };
         let target = SimulatedWebKitTarget::default();
         prop_assert!(target.apply(&payload).is_ok(), "WebKit would reject the compiled rules");
+    }
+
+    #[test]
+    fn hostile_lists_compile_to_rules_gecko_accepts(text in list_text()) {
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        let Compiled::Rules(payload) = compile(gecko, vec![FilterList::new(text).unwrap()]).unwrap() else {
+            panic!("expected Gecko rules");
+        };
+        let target = SimulatedGeckoTarget::default();
+        prop_assert!(target.apply(&payload).is_ok(), "Gecko would reject the compiled rules");
+    }
+
+    #[test]
+    fn matcher_and_gecko_rules_block_the_same_requests(
+        rules in prop::collection::vec(gecko_rule(), 1..8),
+        split in 0..8usize,
+        requests in prop::collection::vec(gecko_request(), 1..20),
+    ) {
+        let (first, second) = rules.split_at(split.min(rules.len()));
+        let lists = || {
+            vec![
+                FilterList::new(first.join("\n")).unwrap(),
+                FilterList::new(second.join("\n")).unwrap(),
+            ]
+        };
+        let matcher = Matcher::new(lists()).unwrap();
+        let gecko = BlockingStrategy::Declarative(RuleFormat::GeckoExtension);
+        let Compiled::Rules(payload) = compile(gecko, lists()).unwrap() else {
+            panic!("expected Gecko rules");
+        };
+        let target = SimulatedGeckoTarget::default();
+        target.apply(&payload).unwrap();
+        for (url, page, t) in requests {
+            let per_request = matcher
+                .decide(&RequestInfo::new(url.as_str(), page.as_str(), t))
+                .blocks();
+            let declarative = target.would_block(&url, &page, gecko_name(t));
+            prop_assert_eq!(per_request, declarative, "{} from {} ({:?}) rules {:?}", url, page, t, rules);
+        }
     }
 
     #[test]

@@ -12,8 +12,8 @@ use pb_ffi::{
     ErrorActionKind, ErrorPageInfo, LoadErrorKind, ResourceKind, RuleFormatKind, SearchEngineKind,
     default_policy,
 };
-use pb_ports::fakes::{EngineCall, FakeEngine, SimulatedWebKitTarget};
-use support::{EngineFake, PerRequestFake, WebKitFake, caps};
+use pb_ports::fakes::{EngineCall, FakeEngine, SimulatedGeckoTarget, SimulatedWebKitTarget};
+use support::{EngineFake, GeckoFake, PerRequestFake, WebKitFake, caps};
 
 const FILTERS: &str = "||ads.example^\n";
 
@@ -145,6 +145,59 @@ fn webkit_rules_compile_off_the_ui_thread_and_install() {
         Some(BrowserError::RulesAlreadyUsed)
     );
     assert!(core.request_matcher().is_none());
+    assert!(
+        core.cosmetic_matcher().is_none(),
+        "WebKit compiles hiding rules in"
+    );
+}
+
+#[test]
+fn gecko_rules_compile_install_and_follow_site_shields() {
+    let engine = Arc::new(FakeEngine::with_capabilities(caps(false)));
+    let target = Arc::new(SimulatedGeckoTarget::default());
+    let core = BrowserCore::new(
+        Arc::new(EngineFake(engine)),
+        Arc::new(GeckoFake(target.clone())),
+        default_policy(),
+    )
+    .unwrap();
+    assert_eq!(
+        core.blocking_kind(),
+        BlockingKind::Declarative {
+            format: RuleFormatKind::GeckoExtension
+        }
+    );
+    let worker = core.clone();
+    let rules = std::thread::spawn(move || worker.compile_rules(vec![FILTERS.into()]))
+        .join()
+        .unwrap()
+        .unwrap();
+    core.install_rules(rules).unwrap();
+    let (ad, page) = ("https://ads.example/x.js", "https://news.example/");
+    assert!(target.would_block(ad, page, "script"));
+    let tab = core
+        .dispatch(BrowserCommand::OpenTab {
+            url: Some(page.into()),
+            private: false,
+        })
+        .unwrap()
+        .active
+        .unwrap();
+    core.set_site_shields(tab, false).unwrap();
+    assert!(!target.would_block(ad, page, "script"), "shields off here");
+    assert!(target.would_block(ad, "https://other.example/", "script"));
+    // News framed by another site keeps its shields on there.
+    let other = "https://other.example/";
+    assert!(target.would_block_in_frame(ad, other, Some(page), "script"));
+    assert!(core.request_matcher().is_none());
+    let cosmetics = core
+        .cosmetic_matcher()
+        .expect("Gecko gets hiding from the core");
+    assert!(!cosmetics.should_block(
+        ad.into(),
+        "https://other.example/".into(),
+        ResourceKind::Script
+    ));
 }
 
 #[test]

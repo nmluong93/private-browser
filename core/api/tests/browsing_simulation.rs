@@ -11,7 +11,7 @@ use pb_ports::fakes::FakeEngine;
 use proptest::prelude::*;
 use support::{Browser, EngineKind, Kind, WEB, caps};
 
-const KINDS: [EngineKind; 2] = [EngineKind::PerRequest, EngineKind::WebKit];
+const KINDS: [EngineKind; 3] = support::ALL_KINDS;
 
 /// Load every page and check each request against its expected kind.
 #[test]
@@ -44,18 +44,22 @@ fn every_engine_blocks_all_unwanted_requests_and_no_content() {
 }
 
 #[test]
-fn per_request_and_webkit_engines_make_the_same_decisions() {
-    let gecko = Browser::with_filters(EngineKind::PerRequest);
+fn every_engine_makes_the_same_decisions() {
+    let per_request = Browser::with_filters(EngineKind::PerRequest);
     let webkit = Browser::with_filters(EngineKind::WebKit);
+    let gecko = Browser::with_filters(EngineKind::Gecko);
     for page in WEB {
         for sub in page.subs {
-            assert_eq!(
-                gecko.decide(page.url, sub),
-                webkit.decide(page.url, sub),
-                "{} on {}",
-                sub.url,
-                page.url
-            );
+            let want = per_request.decide(page.url, sub);
+            for (name, other) in [("WebKit", &webkit), ("Gecko", &gecko)] {
+                assert_eq!(
+                    other.decide(page.url, sub),
+                    want,
+                    "{name}: {} on {}",
+                    sub.url,
+                    page.url
+                );
+            }
         }
     }
 }
@@ -265,7 +269,11 @@ proptest! {
 
     #[test]
     fn random_sessions_keep_state_and_engine_in_sync(
-        kind in prop_oneof![Just(EngineKind::PerRequest), Just(EngineKind::WebKit)],
+        kind in prop_oneof![
+            Just(EngineKind::PerRequest),
+            Just(EngineKind::WebKit),
+            Just(EngineKind::Gecko)
+        ],
         actions in prop::collection::vec(action(), 1..40),
     ) {
         let mut b = Browser::with_filters(kind);
