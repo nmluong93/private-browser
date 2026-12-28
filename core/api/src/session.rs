@@ -82,7 +82,8 @@ impl Core {
         if let Some(stats) = stats {
             self.stats = stats;
         }
-        // Match restored tabs to their saved days in order; a tab whose
+        // Match restored tabs to their saved days in order (this relies on
+        // `RestoreTabs` keeping the saved tab order); a tab whose
         // address differs (never, for a session this core wrote) keeps
         // the default.
         let new_tabs = snap.tabs().iter().filter(|t| !before.contains(&t.id));

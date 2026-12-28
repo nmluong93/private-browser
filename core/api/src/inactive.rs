@@ -83,8 +83,9 @@ impl Core {
                 stale.push((last, t.id));
             }
         }
-        // Oldest first; only as many as one undo can bring back.
-        stale.sort_unstable_by_key(|(day, _)| *day);
+        // Oldest first (then by id, so the same tabs close every time);
+        // only as many as one undo can bring back.
+        stale.sort_unstable_by_key(|&(day, id)| (day, id.0));
         stale.truncate(MAX_CLOSED_TABS);
         let stale: Vec<TabId> = stale.into_iter().map(|(_, t)| t).collect();
         let n = stale.len();
