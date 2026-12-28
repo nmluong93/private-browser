@@ -180,11 +180,13 @@ impl Core {
                 self.base_rules = Some(payload);
             }
         }
-        // Scriptlets belong to the rules they came with: lists installed
-        // without a bundle bring none, so the old bundle's stop too.
+        // Scriptlets and `$removeparam` rules belong to the rules they came
+        // with: lists installed without a bundle bring none, so the old
+        // bundle's stop too.
         // `install_bundle` sets its own after this. Only on success: a
         // failed install keeps the old rules and their scriptlets.
         self.page_scripts = None;
+        self.param_rules = None;
         Ok(())
     }
 

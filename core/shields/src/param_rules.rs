@@ -80,7 +80,7 @@ impl ParamRules {
                     continue;
                 };
                 match line {
-                    ParamLine::Rule(l) if l.contains("badfilter") => badfilters.push(l),
+                    ParamLine::Rule(l) if has_option(l, "badfilter") => badfilters.push(l),
                     ParamLine::Rule(l) => rules.push(l),
                     ParamLine::Keep(l) => keep.push(&l),
                     ParamLine::Skip(l) => skip.push(&l),
@@ -146,6 +146,12 @@ impl std::fmt::Debug for ParamRules {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ParamRules(rules: {})", self.rules)
     }
+}
+
+/// Whether the rule's options include `name` exactly.
+fn has_option(line: &str, name: &str) -> bool {
+    line.rsplit_once('$')
+        .is_some_and(|(_, opts)| opts.split(',').any(|o| o.trim() == name))
 }
 
 fn is_web(url: &str) -> bool {
@@ -333,6 +339,13 @@ mod tests {
             r.clean("https://a.example/?p2=x", "").as_deref(),
             Some("https://a.example/")
         );
+    }
+
+    #[test]
+    fn a_pattern_containing_badfilter_is_an_ordinary_rule() {
+        let r = rules("||badfilter.example^$removeparam=x\n");
+        assert_eq!(r.rule_count(), 1);
+        assert!(r.clean("https://badfilter.example/?x=1", "").is_some());
     }
 
     #[test]

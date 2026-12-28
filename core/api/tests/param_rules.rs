@@ -307,3 +307,24 @@ fn a_page_adding_a_parameter_to_its_own_address_is_let_through() {
         None
     );
 }
+
+#[test]
+fn regression_install_rules_drops_previous_bundles_param_rules() {
+    for kind in KINDS {
+        let mut b = with_rules(kind);
+        let t = open(&mut b, "https://news.example/");
+        assert!(
+            b.core
+                .clean_link(t, "https://a.example/?gad_source=1", "")
+                .is_some()
+        );
+        let lists = vec![pb_api::FilterList::new("||other.example^\n").unwrap()];
+        let compiled = pb_api::compile(b.core.blocking_strategy(), lists).unwrap();
+        b.core.install_rules(compiled).unwrap();
+        assert_eq!(
+            b.core.clean_link(t, "https://a.example/?gad_source=1", ""),
+            None,
+            "{kind:?}"
+        );
+    }
+}
