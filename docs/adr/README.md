@@ -36,3 +36,4 @@ privacy default.
 | [0023](0023-protection-summary.md) | Protection summary counts | Accepted |
 | [0024](0024-close-inactive-tabs.md) | Closing inactive tabs | Accepted |
 | [0025](0025-find-in-page.md) | Find in page | Accepted |
+| [0026](0026-page-zoom.md) | Page zoom per site | Accepted |

@@ -129,6 +129,24 @@ fn bench(c: &mut Criterion) {
     c.bench_function("address_bar_classify_search", |b| {
         b.iter(|| black_box(core.classify_address_bar(black_box("private browser benchmarks"))));
     });
+    c.bench_function("url_changed_zoomed_site_100_tabs", |b| {
+        // A tab moving between a zoomed site and an unzoomed one: the core
+        // looks up each site's zoom and sets it on the view.
+        let urls = ["https://site0.example/a", "https://other.example/b"];
+        core.handle_engine_event(EngineEvent::UrlChanged {
+            tab,
+            url: urls[0].to_owned(),
+        });
+        core.zoom_in(tab).unwrap();
+        let mut i = 0;
+        b.iter(|| {
+            i ^= 1;
+            black_box(core.handle_engine_event(EngineEvent::UrlChanged {
+                tab,
+                url: urls[i].to_owned(),
+            }))
+        });
+    });
     core.start_fingerprinting(&FakePlatform::new(1)).unwrap();
     c.bench_function("fingerprint_plan", |b| {
         b.iter(|| {

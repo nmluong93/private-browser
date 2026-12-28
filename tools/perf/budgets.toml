@@ -156,3 +156,7 @@ context = "every list update, background, with compile"
 [benchmarks.forget_site_10k_history]
 budget_ns = 300_000_000            # measured 86 ms (decrypts every page)
 context = "Forget this site, on the store's background queue"
+
+[benchmarks.url_changed_zoomed_site_100_tabs]
+budget_ns = 3000                   # measured 920 ns, including two site lookups and set_zoom
+context = "a tab moving between a zoomed and an unzoomed site (ADR 0026)"

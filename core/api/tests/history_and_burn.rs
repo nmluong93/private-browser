@@ -261,6 +261,9 @@ impl pb_api::EnginePort for ClearFailsLate {
     fn find(&self, id: TabId, request: &pb_api::FindRequest) -> Result<(), pb_api::PortError> {
         self.inner.find(id, request)
     }
+    fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), pb_api::PortError> {
+        self.inner.set_zoom(id, percent)
+    }
     fn clear_website_data(&self) -> Result<(), pb_api::PortError> {
         let n = self
             .clears

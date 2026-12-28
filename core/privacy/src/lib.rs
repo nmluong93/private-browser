@@ -12,6 +12,7 @@ mod navigation;
 mod permissions;
 mod policy;
 mod retention;
+mod zoom;
 
 pub use address_bar::{
     AddressInput, MAX_INPUT_BYTES, MAX_PAGE_URL_BYTES, SearchEngine, interpret_input, site_host,
@@ -24,3 +25,4 @@ pub use navigation::prepare_navigation;
 pub use permissions::{MAX_PERMISSION_SITES, Permission, PermissionChoice, SitePermissions};
 pub use policy::PrivacyPolicy;
 pub use retention::{HistoryRetention, TabRetention};
+pub use zoom::{DEFAULT_ZOOM, MAX_ZOOM_SITES, SiteZoom, ZOOM_LEVELS, zoom_in, zoom_out};

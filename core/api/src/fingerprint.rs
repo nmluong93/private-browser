@@ -72,6 +72,7 @@ impl Core {
         // The private session ended: forget what it allowed over HTTP.
         self.https.forget_private();
         self.permissions.forget_private();
+        self.zoom.forget_private();
         if let Some(keys) = &mut self.fingerprint {
             keys.rotate_private();
         }

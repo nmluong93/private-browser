@@ -339,6 +339,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn find(&self, id: u64, request: pb_ffi::FindRequestInfo) -> Result<(), pb_ffi::AdapterError> {
         self.inner.find(id, request)
     }
+    fn set_zoom(&self, id: u64, percent: u16) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.set_zoom(id, percent)
+    }
 }
 
 #[test]

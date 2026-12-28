@@ -88,6 +88,7 @@ pub fn engine(engine: &dyn EnginePort) {
         ("reload", engine.reload(id)),
         ("stop", engine.stop(id)),
         ("find", engine.find(id, &crate::FindRequest::Next)),
+        ("set_zoom", engine.set_zoom(id, 125)),
     ] {
         assert_eq!(r, Err(PortError::UnknownTab(1)), "{name} on an unknown tab");
     }
@@ -123,6 +124,14 @@ pub fn engine(engine: &dyn EnginePort) {
         .expect("find must accept a search on an open tab");
     engine.find(id, &crate::FindRequest::Next).unwrap();
     engine.find(id, &crate::FindRequest::Stop).unwrap();
+    match engine.set_zoom(id, 125) {
+        Ok(()) | Err(PortError::Unsupported) => {}
+        Err(e) => panic!("set_zoom on an open tab must work or be Unsupported: {e:?}"),
+    }
+    match engine.set_zoom(id, 100) {
+        Ok(()) | Err(PortError::Unsupported) => {}
+        Err(e) => panic!("set_zoom back to 100 must work or be Unsupported: {e:?}"),
+    }
     engine.close_tab(id).unwrap();
 
     let settings = crate::EnginePrivacy {

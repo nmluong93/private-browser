@@ -222,6 +222,12 @@ impl EngineEvent {
 ///   `Previous`. `Next`, `Previous` and `Stop` with no search active
 ///   return `Ok(())` and change nothing. A new page load ends the search.
 ///   Adapters must not log the query.
+/// - `set_zoom` sets the page zoom of the tab's view, in percent (50 to
+///   300). It applies to the current page and stays for later pages in
+///   that view until set again; a new view starts at 100. WebKit:
+///   `WKWebView.pageZoom`; GeckoView: the session's page zoom where the
+///   engine has one. An engine that cannot zoom pages returns
+///   `Unsupported`.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {
@@ -249,6 +255,8 @@ pub trait EnginePort: Send + Sync {
     fn clear_site_data(&self, site: &str) -> Result<(), PortError>;
     /// Find text in the tab's page (ADR 0025).
     fn find(&self, id: TabId, request: &FindRequest) -> Result<(), PortError>;
+    /// Set the tab's page zoom in percent (ADR 0026).
+    fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError>;
 }
 
 #[cfg(test)]

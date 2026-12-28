@@ -116,3 +116,20 @@ fn the_fake_engine_records_find_steps_and_rejects_unknown_tabs() {
     ]));
     assert!(!format!("{:?}", FindRequest::Start("secret".into())).contains("secret"));
 }
+
+#[test]
+fn fake_engines_with_and_without_page_zoom_conform() {
+    use pb_ports::{EnginePort, PortError, TabId};
+    conformance::engine(&FakeEngine::default());
+    let engine = FakeEngine::default();
+    engine.open_tab(TabId(1), false).unwrap();
+    engine.set_zoom(TabId(1), 125).unwrap();
+    assert_eq!(engine.tab(TabId(1)).unwrap().zoom, Some(125));
+    let no_zoom = FakeEngine::without_page_zoom(EngineCapabilities::default());
+    conformance::engine(&no_zoom);
+    no_zoom.open_tab(TabId(1), false).unwrap();
+    assert!(matches!(
+        no_zoom.set_zoom(TabId(1), 125),
+        Err(PortError::Unsupported)
+    ));
+}

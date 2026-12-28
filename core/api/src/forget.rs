@@ -70,6 +70,9 @@ impl Core {
         self.engine.clear_site_data(&site)?;
         let picks = |host: &str| on_site(host, &site);
         let save_settings = self.permissions.forget_sites(picks);
+        let save_settings = self.zoom.forget_sites(picks) || save_settings;
+        // Open tabs on the site go back to 100%.
+        self.sync_all_zoom();
         self.https.forget_sites(picks);
         let url_on_site = |url: &str| site_host(url).is_some_and(|h| on_site(&h, &site));
         self.state.forget_closed_tabs(url_on_site);

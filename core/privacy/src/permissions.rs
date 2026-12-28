@@ -171,7 +171,7 @@ impl std::fmt::Debug for SitePermissions {
 
 /// A host as [`site_host`](crate::site_host) produces it: lowercase
 /// letters, digits, `-`, `_` and `.`, or a bracketed IPv6 address.
-fn valid_host(host: &str) -> bool {
+pub(crate) fn valid_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= MAX_HOST_BYTES
         && host.bytes().all(|b| {

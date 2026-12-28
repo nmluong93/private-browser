@@ -6,6 +6,14 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Page zoom per site (ADR 0026). New `Core::zoom_in`, `zoom_out`,
+  `reset_zoom`, `page_zoom`, `zoomed_sites` and `forget_site_zoom`;
+  `SiteZoom`, `ZOOM_LEVELS`, `DEFAULT_ZOOM`, `MAX_ZOOM_SITES` and
+  `PrivacyError::InvalidZoom`. Settings files gain an optional
+  `"site_zoom"` field. FFI: the same `BrowserCore` methods,
+  `SiteZoomInfo` and `zoom_levels()`. **Breaking:** `EnginePort` and
+  `EngineAdapter` gain `set_zoom` (adapters must implement it), and code
+  that builds `Settings` field by field needs `site_zoom`.
 - Find in page (ADR 0025). New `Command::FindInPage`, `FindNext`,
   `FindPrevious` and `StopFinding`, `Tab::find` (`FindInPage`),
   `MAX_FIND_QUERY_CHARS`, `EngineEvent::FindResult` and `FindRequest`.

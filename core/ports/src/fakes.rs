@@ -44,6 +44,8 @@ pub enum EngineCall {
     ClearSiteData(String),
     /// `find` was called.
     Find(TabId, crate::FindRequest),
+    /// `set_zoom` was called.
+    SetZoom(TabId, u16),
 }
 
 /// What the fake engine knows about one tab.
@@ -55,6 +57,8 @@ pub struct FakeTab {
     pub history: Vec<String>,
     /// Index of the current page in `history`.
     pub current: Option<usize>,
+    /// Page zoom set by `set_zoom`; `None` is the engine's 100%.
+    pub zoom: Option<u16>,
 }
 
 impl FakeTab {
@@ -85,6 +89,7 @@ pub struct FakeEngine {
     fail_loads: AtomicBool,
     fail_closes: bool,
     fail_clears: bool,
+    no_zoom: bool,
     tabs: Mutex<BTreeMap<TabId, FakeTab>>,
     calls: Mutex<Vec<EngineCall>>,
     privacy: Mutex<Option<EnginePrivacy>>,
@@ -122,6 +127,16 @@ impl FakeEngine {
         Self {
             caps,
             fail_clears: true,
+            ..Self::default()
+        }
+    }
+
+    /// A fake of an engine that cannot zoom pages: `set_zoom` on an open
+    /// tab returns [`PortError::Unsupported`] (allowed by the contract).
+    pub fn without_page_zoom(caps: EngineCapabilities) -> Self {
+        Self {
+            caps,
+            no_zoom: true,
             ..Self::default()
         }
     }
@@ -261,6 +276,18 @@ impl EnginePort for FakeEngine {
 
     fn find(&self, id: TabId, request: &crate::FindRequest) -> Result<(), PortError> {
         self.with_tab(id, EngineCall::Find(id, request.clone()), |_| {})
+    }
+
+    fn set_zoom(&self, id: TabId, percent: u16) -> Result<(), PortError> {
+        if self.no_zoom {
+            lock(&self.tabs)
+                .get(&id)
+                .ok_or(PortError::UnknownTab(id.0))?;
+            return Err(PortError::Unsupported);
+        }
+        self.with_tab(id, EngineCall::SetZoom(id, percent), |t| {
+            t.zoom = Some(percent);
+        })
     }
 }
 
