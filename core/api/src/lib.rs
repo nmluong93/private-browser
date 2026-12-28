@@ -10,6 +10,7 @@
 mod core;
 mod error;
 mod fingerprint;
+mod forget;
 mod https_fallback;
 mod lifecycle;
 mod link_cleaning;
@@ -22,6 +23,7 @@ mod shields;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use error::{DataError, Error};
+pub use forget::ForgetPlan;
 pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use load_errors::{ErrorAction, ErrorPage, MAX_HTTP_SITES};
 pub use pb_data::Error as StoreError;

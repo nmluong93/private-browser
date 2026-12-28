@@ -204,7 +204,7 @@ fn a_shell_clears_recent_history_and_expires_old_history() {
         1
     );
     // The default keeps 90 days: nothing to expire yet.
-    let launch = core.on_launch(None).unwrap();
+    let launch = core.on_launch(None, false).unwrap();
     let max_age = launch.expire_history_older_than_ms.unwrap();
     assert_eq!(data.expire_history(max_age).unwrap(), 0);
     // The user shortens retention to a month: the 43-day-old page goes.
@@ -357,7 +357,7 @@ fn clear_on_exit_through_the_bindings() {
         "the settings file must drop forgotten permissions"
     );
     assert!(engine.calls().contains(&EngineCall::ClearWebsiteData));
-    let launch = core.on_launch(Some(b"{}".to_vec())).unwrap();
+    let launch = core.on_launch(Some(b"{}".to_vec()), false).unwrap();
     assert!(launch.clear_history && launch.save_settings);
     assert!(launch.snapshot.tabs.is_empty());
 }

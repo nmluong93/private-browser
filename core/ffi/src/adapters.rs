@@ -41,6 +41,15 @@ pub trait EngineAdapter: Send + Sync {
     fn apply_privacy(&self, settings: EnginePrivacyInfo) -> Result<(), AdapterError>;
     /// Delete cookies, caches and site storage of the persistent store.
     fn clear_website_data(&self) -> Result<(), AdapterError>;
+    /// Delete one site's (and its subdomains') cookies, caches and site
+    /// storage in the persistent store; if the engine cannot clear a
+    /// single host, clear the registrable domain containing `site`.
+    /// WebKit: `WKWebsiteDataStore` records whose `displayName` (a
+    /// registrable domain) equals `site` or of which `site` is a subdomain
+    /// (`site` ends with `"." + displayName`). GeckoView:
+    /// `StorageController.clearDataFromBaseDomain` with the base domain of
+    /// `site`.
+    fn clear_site_data(&self, site: String) -> Result<(), AdapterError>;
 }
 
 /// Where compiled blocking rules go, implemented by the shell. Same
@@ -96,6 +105,10 @@ impl EnginePort for EngineBridge {
 
     fn clear_website_data(&self) -> Result<(), PortError> {
         Ok(self.0.clear_website_data()?)
+    }
+
+    fn clear_site_data(&self, site: &str) -> Result<(), PortError> {
+        Ok(self.0.clear_site_data(site.to_owned())?)
     }
 }
 
@@ -178,6 +191,9 @@ mod tests {
         }
         fn clear_website_data(&self) -> Result<(), AdapterError> {
             self.0.clear_website_data().map_err(err)
+        }
+        fn clear_site_data(&self, site: String) -> Result<(), AdapterError> {
+            self.0.clear_site_data(&site).map_err(err)
         }
     }
 

@@ -40,6 +40,8 @@ pub enum EngineCall {
     Stop(TabId),
     /// `clear_website_data` was called.
     ClearWebsiteData,
+    /// `clear_site_data` was called for this site.
+    ClearSiteData(String),
 }
 
 /// What the fake engine knows about one tab.
@@ -241,6 +243,14 @@ impl EnginePort for FakeEngine {
 
     fn clear_website_data(&self) -> Result<(), PortError> {
         lock(&self.calls).push(EngineCall::ClearWebsiteData);
+        if self.fail_clears {
+            return Err(PortError::Platform("clear failed".into()));
+        }
+        Ok(())
+    }
+
+    fn clear_site_data(&self, site: &str) -> Result<(), PortError> {
+        lock(&self.calls).push(EngineCall::ClearSiteData(site.to_owned()));
         if self.fail_clears {
             return Err(PortError::Platform("clear failed".into()));
         }

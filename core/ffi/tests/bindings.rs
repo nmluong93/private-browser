@@ -333,6 +333,9 @@ impl pb_ffi::EngineAdapter for ReentrantEngine {
     fn clear_website_data(&self) -> Result<(), pb_ffi::AdapterError> {
         self.inner.clear_website_data()
     }
+    fn clear_site_data(&self, site: String) -> Result<(), pb_ffi::AdapterError> {
+        self.inner.clear_site_data(site)
+    }
 }
 
 #[test]

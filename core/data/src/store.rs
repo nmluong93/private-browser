@@ -318,7 +318,7 @@ impl DataStore {
     }
 
     /// Read the visit order from the file, once.
-    fn load_order(&mut self) -> Result<(), Error> {
+    pub(crate) fn load_order(&mut self) -> Result<(), Error> {
         if self.order.is_none() {
             self.order = Some(VisitOrder::load(&self.conn, &self.keys)?);
         }
@@ -394,7 +394,11 @@ impl DataStore {
 
     /// Rows that fail to decrypt are skipped: they cannot be shown, and one
     /// damaged row must not hide the rest.
-    fn history_rows(&self, limit: usize, offset: usize) -> Result<Vec<(Key, HistoryEntry)>, Error> {
+    pub(crate) fn history_rows(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<(Key, HistoryEntry)>, Error> {
         // Callers load the order first; an empty one lists nothing.
         let empty = VisitOrder::default();
         let order = self.order.as_ref().unwrap_or(&empty);

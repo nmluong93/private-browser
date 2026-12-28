@@ -85,6 +85,31 @@ impl Permissions {
         }
     }
 
+    /// Forget every answer, saved or private, and every quiet refusal for
+    /// sites `on_site` picks. Returns whether saved answers changed.
+    pub(crate) fn forget_sites(&mut self, on_site: impl Fn(&str) -> bool) -> bool {
+        let saved: Vec<String> = self
+            .saved
+            .sites()
+            .filter(|s| on_site(s))
+            .map(str::to_owned)
+            .collect();
+        let private: Vec<String> = self
+            .private
+            .sites()
+            .filter(|s| on_site(s))
+            .map(str::to_owned)
+            .collect();
+        for s in &saved {
+            self.saved.forget_site(s);
+        }
+        for s in &private {
+            self.private.forget_site(s);
+        }
+        self.dismissed.retain(|(_, _, s)| !on_site(s));
+        !saved.is_empty()
+    }
+
     /// "Reset permissions" also ends any quiet refusal for the site.
     fn forget_site(&mut self, site: &str) {
         self.saved.forget_site(site);

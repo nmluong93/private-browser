@@ -14,6 +14,7 @@ mod browser;
 mod commands;
 mod data;
 mod error;
+mod forget;
 mod history;
 mod lifecycle;
 mod load_errors;
@@ -33,7 +34,7 @@ pub use data::{
 };
 pub use error::{AdapterError, BrowserError};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
-pub use lifecycle::{ExitPlanInfo, LaunchInfo};
+pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
 pub use permissions::{
     PermissionAnswerKind, PermissionChoiceKind, PermissionKind, PermissionPromptInfo,

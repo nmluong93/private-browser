@@ -68,6 +68,14 @@ fn bench(c: &mut Criterion) {
     c.bench_function("history_first_page_full_history", |b| {
         b.iter(|| black_box(s.history(black_box(50), 0).unwrap()));
     });
+    let mut g = c.benchmark_group("slow");
+    g.sample_size(10);
+    // Decrypts every page to find the site's: the cost does not depend on
+    // how many pages match.
+    g.bench_function("forget_site_10k_history", |b| {
+        b.iter(|| black_box(s.forget_site("site42.example.com").unwrap()));
+    });
+    g.finish();
 }
 
 /// A bookmark file with `MAX_BOOKMARKS` links in 100 folders.

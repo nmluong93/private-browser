@@ -121,6 +121,9 @@ pub fn engine(engine: &dyn EnginePort) {
     engine
         .clear_website_data()
         .expect("clear_website_data must succeed, even with nothing to clear");
+    engine
+        .clear_site_data("example.org")
+        .expect("clear_site_data must succeed, even with nothing to clear");
 
     let private = engine.open_tab(TabId(2), true);
     if caps.private_sessions {

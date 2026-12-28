@@ -6,6 +6,16 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Crash-safe Burn and "Forget this site" (ADR 0020). **Breaking:**
+  `Core::on_launch` takes `burn_pending` (from `DataStore::burn_pending`)
+  and `LaunchPlan` gains `finish_burn`; `EnginePort` gains
+  `clear_site_data` (adapters must implement it). New `Core::forget_site`
+  returning `ForgetPlan`; `DataStore::begin_burn`, `burn_pending`,
+  `finish_burn`, `forget_site`; `StoreError::InvalidSite`;
+  `BrowserState::forget_closed_tabs`; `EngineCall::ClearSiteData` in the
+  fakes. FFI: `BrowserCore::forget_site`, `ForgetPlanInfo`,
+  `LaunchInfo::finish_burn`, the same `BrowserData` methods, and
+  `EngineAdapter::clear_site_data`.
 - Tab arrangement: new commands `MoveTab`, `SetTabPinned`, `DuplicateTab`,
   `CloseOtherTabs` and `CloseTabsToRight` (also on `BrowserCommand`).
   `Tab::pinned` and `TabInfo::pinned`; `BrowserState::pinned_count`.

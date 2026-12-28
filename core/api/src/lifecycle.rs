@@ -44,6 +44,11 @@ pub struct LaunchPlan {
     /// background queue, after `warm_up`. `None` when history is kept
     /// until the limit or cleared anyway.
     pub expire_history_older_than_ms: Option<u64>,
+    /// A Burn was cut short and is now finished in the engine: once
+    /// history is cleared, the session deleted and the settings saved,
+    /// all successfully, call `DataStore::finish_burn` (ADR 0020).
+    /// `false` while website data may remain: the next launch burns again.
+    pub finish_burn: bool,
 }
 
 impl Core {
@@ -117,13 +122,17 @@ impl Core {
     }
 
     /// First call after the settings are imported: restore the saved
-    /// session, or with `clear_on_exit` burn whatever a missed exit left
-    /// behind and restore nothing. Only the focused restored tab loads.
+    /// session, or burn whatever a missed exit (with `clear_on_exit`) or
+    /// a Burn the app did not finish left behind, and restore nothing.
+    /// `burn_pending` is `DataStore::burn_pending` (ADR 0020); pass `true`
+    /// if that call fails, since burning again is safe and restoring a
+    /// burned session is not. Only the focused restored tab loads.
     pub fn on_launch(
         &mut self,
         saved_session: Option<&[u8]>,
+        burn_pending: bool,
     ) -> Result<(BrowserState, LaunchPlan), Error> {
-        if self.policy.clear_on_exit {
+        if self.policy.clear_on_exit || burn_pending {
             let cleared = self.burn_for_exit();
             return Ok((
                 self.snapshot(),
@@ -132,6 +141,9 @@ impl Core {
                     save_settings: true,
                     website_data_cleared: cleared,
                     expire_history_older_than_ms: None,
+                    // Keep the marker while website data may remain, so
+                    // the next launch burns again.
+                    finish_burn: burn_pending && cleared,
                 },
             ));
         }
@@ -146,6 +158,7 @@ impl Core {
                 save_settings: false,
                 website_data_cleared: true,
                 expire_history_older_than_ms: self.history_max_age_ms(),
+                finish_burn: false,
             },
         ))
     }
