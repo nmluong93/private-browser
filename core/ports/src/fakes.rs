@@ -295,6 +295,12 @@ impl EnginePort for FakeEngine {
     }
 
     fn set_muted(&self, id: TabId, muted: bool) -> Result<(), PortError> {
+        if !self.caps.tab_audio {
+            lock(&self.tabs)
+                .get(&id)
+                .ok_or(PortError::UnknownTab(id.0))?;
+            return Err(PortError::Unsupported);
+        }
         self.with_tab(id, EngineCall::SetMuted(id, muted), |t| t.muted = muted)
     }
 }

@@ -4,12 +4,12 @@
 
 mod support;
 
-use pb_api::{Command, EngineEvent, TabId};
-use pb_ports::fakes::FakeEngine;
+use pb_api::{Command, EngineEvent, Error, PortError, TabId};
+use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{Browser, EngineKind, caps};
 
 fn browser() -> Browser {
-    let kind = EngineKind::WebKit;
+    let kind = EngineKind::Gecko;
     Browser::new(kind, FakeEngine::with_capabilities(caps(kind)))
 }
 
@@ -43,6 +43,64 @@ fn muting_reaches_the_engine_and_a_woken_view_is_muted_again() {
     b.core.dispatch(Command::ActivateTab(t)).unwrap();
     assert!(b.engine.tab(t).unwrap().muted, "the new view is muted");
     assert!(b.core.snapshot().tab(t).unwrap().muted);
+    // Muted right after the view opens, before its page loads.
+    let calls = b.engine.calls();
+    let open_at = calls
+        .iter()
+        .rposition(|c| {
+            *c == EngineCall::Open {
+                id: t,
+                private: false,
+            }
+        })
+        .unwrap();
+    assert_eq!(calls[open_at + 1], EngineCall::SetMuted(t, true));
+    assert!(matches!(calls[open_at + 2], EngineCall::Load(id, _) if id == t));
+}
+
+#[test]
+fn an_engine_without_tab_audio_refuses_to_mute() {
+    let kind = EngineKind::WebKit;
+    let mut b = Browser::new(kind, FakeEngine::with_capabilities(caps(kind)));
+    let t = open(&mut b, "https://a.example/");
+    assert!(matches!(
+        b.core.dispatch(Command::SetTabMuted {
+            tab: t,
+            muted: true
+        }),
+        Err(Error::Port(PortError::Unsupported))
+    ));
+    assert!(!b.core.snapshot().tab(t).unwrap().muted);
+    // Even a tab without a view cannot be marked muted.
+    open(&mut b, "https://b.example/");
+    b.core.dispatch(Command::DiscardTab(t)).unwrap();
+    assert!(
+        b.core
+            .dispatch(Command::SetTabMuted {
+                tab: t,
+                muted: true
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn a_muted_tab_playing_sound_is_not_spared() {
+    let mut b = browser();
+    b.core.set_live_tab_limit(1);
+    let t = open(&mut b, "https://music.example/");
+    b.core.handle_engine_event(EngineEvent::AudioChanged {
+        tab: t,
+        playing: true,
+    });
+    b.core
+        .dispatch(Command::SetTabMuted {
+            tab: t,
+            muted: true,
+        })
+        .unwrap();
+    open(&mut b, "https://b.example/");
+    assert!(b.core.snapshot().tab(t).unwrap().discarded);
 }
 
 #[test]

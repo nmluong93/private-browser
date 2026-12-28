@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use pb_ports::{EngineEvent, TabId};
-use pb_state::{BrowserState, Command, Effect};
+use pb_state::{BrowserState, Command, Effect, MAX_AUDIBLE_SPARED};
 
 fn open(s: &mut BrowserState, url: &str) -> TabId {
     s.apply(Command::OpenTab {
@@ -99,6 +99,29 @@ fn tabs_playing_sound_are_not_discarded_under_memory_pressure() {
     s.apply(Command::DiscardBackgroundTabs).unwrap();
     assert!(!tab(&s, music).discarded);
     assert!(tab(&s, quiet).discarded);
+}
+
+#[test]
+fn only_a_few_audible_unmuted_tabs_are_spared() {
+    let mut s = BrowserState::default();
+    let n = MAX_AUDIBLE_SPARED + 2;
+    let tabs: Vec<TabId> = (0..n)
+        .map(|i| open(&mut s, &format!("https://{i}.test/")))
+        .collect();
+    open(&mut s, "https://front.test/");
+    for &t in &tabs {
+        audio(&mut s, t, true);
+    }
+    // A muted tab makes no sound to cut.
+    s.apply(Command::SetTabMuted {
+        tab: tabs[0],
+        muted: true,
+    })
+    .unwrap();
+    s.apply(Command::DiscardBackgroundTabs).unwrap();
+    let live = tabs.iter().filter(|&&t| !tab(&s, t).discarded).count();
+    assert_eq!(live, MAX_AUDIBLE_SPARED);
+    assert!(tab(&s, tabs[0]).discarded);
 }
 
 #[test]

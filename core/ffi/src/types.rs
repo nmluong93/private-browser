@@ -18,6 +18,8 @@ pub struct EngineCapabilitiesInfo {
     pub custom_dns: bool,
     /// The engine supports non-persistent (private) data stores.
     pub private_sessions: bool,
+    /// The engine reports sound per tab and can mute a tab (ADR 0027).
+    pub tab_audio: bool,
 }
 
 impl From<EngineCapabilitiesInfo> for api::EngineCapabilities {
@@ -27,6 +29,7 @@ impl From<EngineCapabilitiesInfo> for api::EngineCapabilities {
             declarative_rules: c.declarative_rules,
             custom_dns: c.custom_dns,
             private_sessions: c.private_sessions,
+            tab_audio: c.tab_audio,
         }
     }
 }

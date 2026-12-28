@@ -14,4 +14,7 @@ pub struct EngineCapabilities {
     pub custom_dns: bool,
     /// The engine supports non-persistent (private) data stores per tab.
     pub private_sessions: bool,
+    /// The engine reports which tabs play sound and can mute a tab
+    /// (`set_muted`, `EngineEvent::AudioChanged`; ADR 0027).
+    pub tab_audio: bool,
 }

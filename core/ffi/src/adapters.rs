@@ -63,11 +63,12 @@ pub trait EngineAdapter: Send + Sync {
     /// 100. WebKit: `WKWebView.pageZoom`. An engine that cannot zoom pages
     /// returns `AdapterError::Unsupported`.
     fn set_zoom(&self, id: u64, percent: u16) -> Result<(), AdapterError>;
-    /// Mute or unmute the tab (ADR 0027). It stays for later pages in the
-    /// view; a new view starts unmuted. Report sound starting and stopping
-    /// with `EngineEventInfo::AudioChanged`. WebKit: the web view's media
-    /// mute state; GeckoView: `MediaSession.muteAudio`. An engine that
-    /// cannot mute returns `AdapterError::Unsupported`.
+    /// Mute or unmute the tab (ADR 0027), when the capabilities report
+    /// `tab_audio`. It stays for later pages in the view; a new view
+    /// starts unmuted. Report sound starting and stopping with
+    /// `EngineEventInfo::AudioChanged`. GeckoView: `MediaSession.muteAudio`
+    /// and the media session delegate. Without `tab_audio` (WebKit has no
+    /// public per-view mute API), return `AdapterError::Unsupported`.
     fn set_muted(&self, id: u64, muted: bool) -> Result<(), AdapterError>;
 }
 
@@ -185,6 +186,7 @@ mod tests {
                 declarative_rules: c.declarative_rules,
                 custom_dns: c.custom_dns,
                 private_sessions: c.private_sessions,
+                tab_audio: c.tab_audio,
             }
         }
         fn open_tab(&self, id: u64, private: bool) -> Result<(), AdapterError> {

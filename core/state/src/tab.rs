@@ -41,6 +41,17 @@ pub struct Tab {
     pub muted: bool,
 }
 
+/// Most tabs playing sound that discarding spares (ADR 0027), so pages
+/// that report sound cannot keep every tab alive.
+pub const MAX_AUDIBLE_SPARED: usize = 4;
+
+impl Tab {
+    /// Playing sound the user can hear: muted tabs are not spared.
+    pub fn audible(&self) -> bool {
+        self.playing_audio && !self.muted
+    }
+}
+
 /// Longest find-in-page query kept, in characters.
 pub const MAX_FIND_QUERY_CHARS: usize = 256;
 

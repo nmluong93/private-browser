@@ -103,14 +103,24 @@ impl Recency {
             .enumerate()
             .map(|(i, t)| (*t, i))
             .collect();
+        // Up to MAX_AUDIBLE_SPARED tabs playing sound keep their view
+        // (ADR 0027).
+        let mut spared = 0;
         let mut candidates: Vec<(usize, TabId)> = state
             .tabs()
             .iter()
             .filter(|t| {
+                if t.audible()
+                    && !t.discarded
+                    && !t.private
+                    && spared < pb_state::MAX_AUDIBLE_SPARED
+                {
+                    spared += 1;
+                    return false;
+                }
                 !t.discarded
                     && !t.private
                     && !t.loading
-                    && !t.playing_audio
                     && Some(t.id) != active
                     && Some(t.id) != woken
             })

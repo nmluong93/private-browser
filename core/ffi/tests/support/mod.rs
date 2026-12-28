@@ -31,6 +31,7 @@ impl EngineAdapter for EngineFake {
             declarative_rules: c.declarative_rules,
             custom_dns: c.custom_dns,
             private_sessions: c.private_sessions,
+            tab_audio: c.tab_audio,
         }
     }
     fn open_tab(&self, id: u64, private: bool) -> Result<(), AdapterError> {
@@ -138,6 +139,7 @@ pub fn caps(per_request: bool) -> EngineCapabilities {
         per_request_blocking: per_request,
         declarative_rules: !per_request,
         private_sessions: true,
+        tab_audio: true,
         ..EngineCapabilities::default()
     }
 }

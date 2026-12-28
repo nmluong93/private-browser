@@ -239,12 +239,13 @@ impl EngineEvent {
 ///   `WKWebView.pageZoom`; GeckoView: the session's page zoom where the
 ///   engine has one. An engine that cannot zoom pages returns
 ///   `Unsupported`.
-/// - `set_muted` silences or unsilences the tab's view; it stays for later
-///   pages in that view; a new view starts unmuted. Adapters report
-///   sound starting and stopping with [`EngineEvent::AudioChanged`]
-///   (WebKit: `WKWebView.mediaPlaybackState`/the audio-playing KVO;
-///   GeckoView: `MediaSession` delegate). An engine that cannot mute
-///   returns `Unsupported`.
+/// - With the `tab_audio` capability, `set_muted` silences or unsilences
+///   the tab's view (it stays for later pages in that view; a new view
+///   starts unmuted), and adapters report sound starting and stopping
+///   with [`EngineEvent::AudioChanged`] (GeckoView: the `MediaSession`
+///   delegate and `MediaSession.muteAudio`). Without it (WebKit has no
+///   public per-view mute or audibility API), `set_muted` returns
+///   `Unsupported` and no `AudioChanged` is sent.
 /// - Adapters report what happens in the engine back through
 ///   `Core::handle_engine_event` ([`EngineEvent`]).
 pub trait EnginePort: Send + Sync {

@@ -309,13 +309,19 @@ impl BrowserState {
         Ok(vec![Effect::SetMuted(id, muted)])
     }
 
-    /// Tabs playing sound are spared: discarding would stop the music.
+    /// Up to [`crate::MAX_AUDIBLE_SPARED`] tabs playing sound are spared:
+    /// discarding would stop the music.
     fn discard_background(&mut self) -> Vec<Effect> {
         let active = self.active;
         let mut effects = Vec::new();
+        let mut spared = 0;
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            if t.discarded || t.private || t.playing_audio || Some(t.id) == active {
+            if t.discarded || t.private || Some(t.id) == active {
+                continue;
+            }
+            if t.audible() && spared < crate::MAX_AUDIBLE_SPARED {
+                spared += 1;
                 continue;
             }
             let tab = self.tab_mut(i);
