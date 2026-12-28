@@ -45,7 +45,10 @@ impl Core {
     /// address with the parameters (even a fresh value each time) is let
     /// through, so cleaning never loops: until that load finishes, the
     /// core remembers the clean address it sent the tab to, and does not
-    /// clean towards it again. Memory only, one address per tab. Fast
+    /// clean towards it again. Memory only, one address per tab. A page
+    /// that sends itself to a tracked form of its own address is let
+    /// through too. Shells must not report the navigation they cancelled
+    /// as `LoadFinished` or `LoadFailed`: that would end the wait early. Fast
     /// (microseconds), no I/O. Addresses over [`MAX_URL_BYTES`] are left
     /// alone.
     ///
@@ -63,7 +66,9 @@ impl Core {
             url.to_owned()
         };
         let clean = self.clean_params(base, source_url);
-        if clean == url {
+        // A page navigating to a tracked form of itself (a script adding a
+        // parameter after it loaded) would loop: let it.
+        if clean == url || clean == source_url {
             return None;
         }
         if let Some(i) = self.cleaned_links.iter().position(|(t, _)| *t == tab) {

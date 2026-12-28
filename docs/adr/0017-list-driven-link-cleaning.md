@@ -56,8 +56,11 @@ all, so even the built-in list did not apply to them.
   load finishes or fails, or the tab navigates elsewhere, the core
   remembers the clean address it sent the tab to (one per tab, at most
   16 tabs, in memory, dropped on close and Burn) and does not clean
-  towards it again. So cleaning never loops, and a later tap on the same
-  link is cleaned again. Links over `MAX_URL_BYTES` are left alone.
+  towards it again. A page that sends itself to a tracked form of its own
+  address (`clean == source_url`) is let through as well. Shells must not
+  report the navigation they cancelled as `LoadFinished` or `LoadFailed`,
+  which would end the wait early. So cleaning never loops, and a later
+  tap on the same link is cleaned again. Links over `MAX_URL_BYTES` are left alone.
 - Only `http(s)` addresses up to `MAX_URL_BYTES` are cleaned. A longer
   one is left whole rather than cut. Rules only remove parameters; they
   cannot add, change or redirect, and only a signed bundle can supply

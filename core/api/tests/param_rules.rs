@@ -277,3 +277,33 @@ fn pages_allowed_over_plain_http_are_cleaned_too() {
         .unwrap();
     assert_eq!(loaded(&b).as_deref(), Some("http://old.example/page?id=2"));
 }
+
+#[test]
+fn regression_an_http_link_redirecting_back_does_not_loop_after_the_upgrade() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://news.example/");
+    let dirty = "http://shop.example/x?ref_src=tw";
+    // The core upgrades the clean address when the shell loads it.
+    assert_eq!(
+        follow(&mut b, t, dirty).as_deref(),
+        Some("http://shop.example/x")
+    );
+    assert_eq!(loaded(&b).as_deref(), Some("https://shop.example/x"));
+    assert_eq!(b.core.clean_link(t, dirty, ""), None);
+}
+
+#[test]
+fn a_page_adding_a_parameter_to_its_own_address_is_let_through() {
+    let mut b = with_rules(EngineKind::PerRequest);
+    let t = open(&mut b, "https://shop.example/x");
+    b.core
+        .handle_engine_event(pb_api::EngineEvent::LoadFinished(t));
+    assert_eq!(
+        b.core.clean_link(
+            t,
+            "https://shop.example/x?ref_src=me",
+            "https://shop.example/x"
+        ),
+        None
+    );
+}

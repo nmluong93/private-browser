@@ -127,10 +127,10 @@ impl Core {
     /// best effort: a tab the engine fails to close is still gone from the
     /// state, so the UI never keeps showing a private tab.
     pub fn dispatch(&mut self, cmd: Command) -> Result<BrowserState, Error> {
-        let (cmd, upgraded) = self.sanitize(cmd)?;
         if !self.cleaned_links.is_empty() {
             // Any other navigation in the tab ends the pending clean
-            // address; the shell's own `Navigate` to it does not.
+            // address; the shell's own `Navigate` to it does not. Compared as
+            // the shell sent it, before the core rewrites it.
             match &cmd {
                 Command::Navigate { tab, url } => self.end_link_cleaning(*tab, Some(url)),
                 Command::GoBack(tab) | Command::GoForward(tab) | Command::Reload(tab) => {
@@ -139,6 +139,7 @@ impl Core {
                 _ => {}
             }
         }
+        let (cmd, upgraded) = self.sanitize(cmd)?;
         // Which tab's load to track: the new tab's id is known once the
         // command is applied.
         let loads = match &cmd {

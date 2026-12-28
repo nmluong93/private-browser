@@ -81,8 +81,10 @@ impl BrowserCore {
     /// did not start (links, redirects), never for form submissions,
     /// back/forward or reload. On `Some`, cancel and dispatch `Navigate`
     /// with the clean address in the same tab. `source_url` is the page
-    /// navigated from, or empty. A site that redirects back is let
-    /// through the second time.
+    /// navigated from, or empty. A site that redirects back, or a page
+    /// sending itself to a tracked form of its own address, is let
+    /// through. Never report the cancelled navigation as `LoadFinished`
+    /// or `LoadFailed`.
     pub fn clean_link(&self, tab: u64, url: String, source_url: String) -> Option<String> {
         self.lock().clean_link(TabId(tab), &url, &source_url)
     }
