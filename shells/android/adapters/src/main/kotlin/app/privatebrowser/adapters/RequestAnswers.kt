@@ -1,0 +1,65 @@
+package app.privatebrowser.adapters
+
+import org.json.JSONObject
+import uniffi.pb_ffi.PageCosmetics
+import uniffi.pb_ffi.RequestDecision
+import uniffi.pb_ffi.RequestMatcherInterface
+import uniffi.pb_ffi.ResourceKind
+
+/**
+ * Answers the extension's questions with the core's matcher. Runs on a
+ * background thread; messages come from the extension but carry data from
+ * web pages, so every field is checked.
+ */
+internal class RequestAnswers(private val matcher: RequestMatcherInterface) {
+    /** The answer to one request, and whether it was blocked. */
+    fun request(message: JSONObject): Pair<JSONObject, Boolean> {
+        val url = message.optString("url")
+        val page = message.optString("page")
+        val decision = matcher.decide(url, page, kind(message.optString("kind")))
+        val answer = JSONObject()
+        when (decision) {
+            RequestDecision.Allow -> return answer to false
+            RequestDecision.Block -> answer.put("block", true)
+            is RequestDecision.Redirect -> answer.put("redirect", decision.dataUrl)
+        }
+        return answer to true
+    }
+
+    /** The stylesheet for a page that starts, with the state for [names]. */
+    fun page(url: String): Pair<JSONObject, PageCosmetics> {
+        val cosmetics = matcher.pageCosmetics(url)
+        val answer = JSONObject()
+            .put("css", cosmetics.hideCss())
+            .put("generic", !cosmetics.genericHideOff())
+        return answer to cosmetics
+    }
+
+    /** The stylesheet for class and id names the page just added. */
+    fun names(cosmetics: PageCosmetics, message: JSONObject): String =
+        matcher.genericCosmetics(cosmetics, strings(message, "classes"), strings(message, "ids"))
+
+    private fun strings(message: JSONObject, key: String): List<String> {
+        val array = message.optJSONArray(key) ?: return emptyList()
+        val count = minOf(array.length(), MAX_NAMES)
+        return List(count) { array.optString(it) }
+    }
+
+    companion object {
+        /** The core reads at most this many of each. */
+        const val MAX_NAMES = 4096
+
+        fun kind(name: String): ResourceKind = when (name) {
+            "subdocument" -> ResourceKind.SUBDOCUMENT
+            "script" -> ResourceKind.SCRIPT
+            "stylesheet" -> ResourceKind.STYLESHEET
+            "image" -> ResourceKind.IMAGE
+            "font" -> ResourceKind.FONT
+            "media" -> ResourceKind.MEDIA
+            "xhr" -> ResourceKind.XHR
+            "websocket" -> ResourceKind.WEB_SOCKET
+            "ping" -> ResourceKind.PING
+            else -> ResourceKind.OTHER
+        }
+    }
+}

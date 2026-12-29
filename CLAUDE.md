@@ -18,7 +18,7 @@ core/                 Rust workspace (all shared logic lives here)
   ports/              port traits, capabilities, fakes, conformance tests
 shells/
   apple/              SwiftUI app, iOS + macOS targets (not started)
-  android/            Kotlin app on GeckoView (not started)
+  android/            Kotlin app on GeckoView (first version)
 tools/                list builder, performance harness (not started)
 docs/adr/             architecture decision records
 scripts/              CI and developer scripts

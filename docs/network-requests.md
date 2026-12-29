@@ -12,6 +12,12 @@ rule 1). Keep this page in step with the code; reviewers check it.
 | Breakage report | The user reviews one report and confirms sending it | Site host, kind, app version, shields settings | Each report | [0009](adr/0009-fingerprinting-and-breakage-reports.md) |
 | Update check | Only if the user turns it on (store builds update through the store) | The app version | Off by default | Not built yet |
 
+On Android, Gecko's own background requests are switched off when the app
+creates the engine (`shells/android/app/.../Runtime.kt`, [0029](adr/0029-android-shell.md)):
+Safe Browsing, Remote Settings, captive-portal and connectivity checks,
+prefetching, extension and DRM-module updates, and push. CI opens the app on
+an emulator and fails if it looks up a Mozilla or Safe Browsing host.
+
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.
 Address-bar suggestions come from on-device history and bookmarks only.

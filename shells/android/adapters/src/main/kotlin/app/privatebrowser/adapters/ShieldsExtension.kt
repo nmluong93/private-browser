@@ -1,0 +1,196 @@
+package app.privatebrowser.adapters
+
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import org.json.JSONObject
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.WebExtension
+import uniffi.pb_ffi.AdapterException
+import uniffi.pb_ffi.PageCosmetics
+import uniffi.pb_ffi.RequestMatcherInterface
+import uniffi.pb_ffi.RuleFormatKind
+import uniffi.pb_ffi.ShieldsAdapter
+
+/** What the extension needs from the app, on the main thread. */
+interface ShieldsHost {
+    /** `BrowserCore::clean_link`. */
+    fun cleanLink(tab: ULong, url: String, source: String): String?
+
+    fun onBlocked(tab: ULong, count: UInt)
+}
+
+/**
+ * `ShieldsTarget` through a WebExtension built into the app. The extension
+ * asks about every request; the core's matcher answers on a background
+ * thread. Until the rules are ready the answers wait, so a page opened
+ * right after launch is protected too.
+ */
+class ShieldsExtension : ShieldsAdapter {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "shields") }
+    private var extension: WebExtension? = null
+    private val tabs = HashSet<GeckoTab>()
+
+    // Main thread only.
+    private var answers: RequestAnswers? = null
+    private val waiting = ArrayDeque<(RequestAnswers?) -> Unit>()
+    private var released = false
+    private val unreported = HashMap<Int, UInt>()
+
+    var host: ShieldsHost? = null
+
+    override fun acceptedFormats() = listOf(RuleFormatKind.PER_REQUEST_MATCHER)
+
+    // The matcher follows the core by itself: there is nothing to load.
+    override fun apply(format: RuleFormatKind, rules: ByteArray) {
+        if (format != RuleFormatKind.PER_REQUEST_MATCHER) throw AdapterException.Unsupported()
+    }
+
+    /** Install the extension; the result completes once it listens. */
+    fun install(runtime: GeckoRuntime): GeckoResult<Void> =
+        runtime.webExtensionController.ensureBuiltIn(LOCATION, ID)
+            .then { installed ->
+                val it = checkNotNull(installed)
+                extension = it
+                it.setMessageDelegate(Background(), APP)
+                tabs.forEach(::listen)
+                runtime.webExtensionController.setAllowedInPrivateBrowsing(it, true)
+            }
+            .then { GeckoResult.fromValue(null) }
+
+    /**
+     * The rules are ready, or, with null, could not be prepared: requests
+     * then load unfiltered and the app says that blocking is off.
+     */
+    fun start(matcher: RequestMatcherInterface?) {
+        answers = matcher?.let(::RequestAnswers)
+        released = true
+        while (waiting.isNotEmpty()) waiting.removeFirst()(answers)
+    }
+
+    internal fun attach(tab: GeckoTab) {
+        tabs.add(tab)
+        listen(tab)
+    }
+
+    internal fun detach(tab: GeckoTab) {
+        tabs.remove(tab)
+        tab.extensionTab?.let(unreported::remove)
+        val installed = extension ?: return
+        tab.session.webExtensionController.setMessageDelegate(installed, null, APP)
+    }
+
+    private fun listen(tab: GeckoTab) {
+        val installed = extension ?: return
+        tab.session.webExtensionController.setMessageDelegate(installed, Page(tab), APP)
+    }
+
+    /** Run [work] on the worker once the rules are ready. */
+    private fun answer(work: (RequestAnswers) -> Any?): GeckoResult<Any> {
+        val result = GeckoResult<Any>()
+        val run = { ready: RequestAnswers? ->
+            if (ready == null) {
+                result.complete(null)
+            } else {
+                worker.execute {
+                    // A failed answer lets the request through; it never
+                    // stops the page from loading.
+                    val value = runCatching { work(ready) }.getOrNull()
+                    main.post { result.complete(value) }
+                }
+            }
+        }
+        when {
+            released -> run(answers)
+            // More than any page needs; the oldest go ahead unfiltered.
+            waiting.size >= MAX_WAITING -> run(null)
+            else -> waiting.addLast(run)
+        }
+        return result
+    }
+
+    private fun blocked(extensionTab: Int) {
+        val tab = tabs.firstOrNull { it.extensionTab == extensionTab }
+        if (tab != null) {
+            host?.onBlocked(tab.id, 1u)
+        } else if (unreported.size < MAX_UNREPORTED || extensionTab in unreported) {
+            unreported.merge(extensionTab, 1u, UInt::plus)
+        }
+    }
+
+    /** Messages about requests, from the extension's background script. */
+    private inner class Background : WebExtension.MessageDelegate {
+        override fun onMessage(
+            nativeApp: String,
+            message: Any,
+            sender: WebExtension.MessageSender,
+        ): GeckoResult<Any>? {
+            if (message !is JSONObject || sender.environmentType != TRUSTED) return null
+            val from = message.optInt("tab", -1)
+            return when (message.optString("type")) {
+                "request" -> answer { ready ->
+                    val (answer, blocked) = ready.request(message)
+                    if (blocked) main.post { blocked(from) }
+                    answer
+                }
+                "navigate" -> {
+                    val tab = tabs.firstOrNull { it.extensionTab == from }
+                    val clean = tab?.let {
+                        host?.cleanLink(it.id, message.optString("url"), message.optString("source"))
+                    }
+                    // Wait for the rules here too: they also clean links.
+                    answer { JSONObject().apply { clean?.let { url -> put("redirect", url) } } }
+                }
+                else -> null
+            }
+        }
+    }
+
+    /** Messages from the content script of one tab's page. */
+    private inner class Page(private val tab: GeckoTab) : WebExtension.MessageDelegate {
+        private var cosmetics: PageCosmetics? = null
+
+        override fun onMessage(
+            nativeApp: String,
+            message: Any,
+            sender: WebExtension.MessageSender,
+        ): GeckoResult<Any>? {
+            if (message !is JSONObject || !sender.isTopLevel) return null
+            return when (message.optString("type")) {
+                "bind" -> {
+                    val id = message.optInt("tab", -1)
+                    if (id >= 0) {
+                        tab.extensionTab = id
+                        unreported.remove(id)?.let { host?.onBlocked(tab.id, it) }
+                    }
+                    null
+                }
+                "page" -> {
+                    // The engine names the page; the message does not.
+                    val url = sender.url
+                    answer { ready ->
+                        val (answer, state) = ready.page(url)
+                        main.post { cosmetics = state }
+                        answer
+                    }
+                }
+                "names" -> {
+                    val state = cosmetics ?: return null
+                    answer { it.names(state, message) }
+                }
+                else -> null
+            }
+        }
+    }
+
+    private companion object {
+        const val APP = "shields"
+        const val ID = "shields@privatebrowser.app"
+        const val LOCATION = "resource://android/assets/shields/"
+        const val TRUSTED = WebExtension.MessageSender.ENV_TYPE_EXTENSION
+        const val MAX_WAITING = 2_000
+        const val MAX_UNREPORTED = 64
+    }
+}

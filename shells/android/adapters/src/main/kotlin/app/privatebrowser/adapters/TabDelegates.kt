@@ -1,0 +1,200 @@
+package app.privatebrowser.adapters
+
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.MediaSession
+import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
+import uniffi.pb_ffi.EngineEventInfo
+import uniffi.pb_ffi.LoadErrorKind
+
+/** What a page asks of the app's window. */
+interface PageHost {
+    fun onFullScreen(tab: ULong, fullScreen: Boolean)
+
+    fun onLinkLongPress(tab: ULong, url: String)
+
+    fun onDownload(tab: ULong, response: WebResponse)
+}
+
+/**
+ * Turns GeckoView's callbacks for one tab into engine events. [prompts] and
+ * [permissions] show dialogs; both know which tab asks.
+ */
+class TabDelegates(
+    private val shields: ShieldsExtension,
+    private val host: PageHost,
+    private val prompts: GeckoSession.PromptDelegate,
+    private val permissions: (ULong) -> GeckoSession.PermissionDelegate,
+) {
+    internal fun attach(tab: GeckoTab, engine: GeckoEngine) {
+        val session = tab.session
+        session.navigationDelegate = Navigation(tab, engine)
+        session.progressDelegate = Progress(tab, engine)
+        session.contentDelegate = Content(tab, engine)
+        session.mediaSessionDelegate = Media(tab, engine)
+        session.promptDelegate = prompts
+        session.permissionDelegate = permissions(tab.id)
+        shields.attach(tab)
+    }
+
+    internal fun detach(tab: GeckoTab) {
+        shields.detach(tab)
+        with(tab.session) {
+            navigationDelegate = null
+            progressDelegate = null
+            contentDelegate = null
+            mediaSessionDelegate = null
+            promptDelegate = null
+            permissionDelegate = null
+        }
+    }
+
+    private class Navigation(val tab: GeckoTab, val engine: GeckoEngine) :
+        GeckoSession.NavigationDelegate {
+        override fun onLoadRequest(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny>? {
+            if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
+                return GeckoResult.allow() // decided in onNewSession
+            }
+            when (engine.sort(tab, request)) {
+                MainLoad.PROCEED -> return GeckoResult.allow()
+                MainLoad.ASK_CORE -> engine.events?.onNavigateRequested(tab.id, request.uri)
+                MainLoad.HTTPS_UNAVAILABLE -> {
+                    tab.failed = true
+                    engine.report(EngineEventInfo.UrlChanged(tab.id, request.uri))
+                    engine.report(
+                        EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.HTTPS_UNAVAILABLE)
+                    )
+                }
+                MainLoad.EXTERNAL_APP -> engine.events?.onExternalLink(request.uri)
+                MainLoad.REFUSE -> Unit
+            }
+            return GeckoResult.deny()
+        }
+
+        // The core numbers tabs, so the new page opens as a tab of its own,
+        // without a link back to the page that opened it.
+        override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+            if (uri.startsWith("https://") || uri.startsWith("http://")) {
+                engine.events?.onNewTabRequested(uri, tab.private)
+            }
+            return null
+        }
+
+        override fun onLocationChange(
+            session: GeckoSession,
+            url: String?,
+            perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+            hasUserGesture: Boolean,
+        ) {
+            if (url == null || url == "about:blank" || tab.failed) return
+            engine.report(EngineEventInfo.UrlChanged(tab.id, url))
+        }
+
+        override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+            tab.canGoBack = canGoBack
+            reportHistory()
+        }
+
+        override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+            tab.canGoForward = canGoForward
+            reportHistory()
+        }
+
+        override fun onLoadError(
+            session: GeckoSession,
+            uri: String?,
+            error: WebRequestError,
+        ): GeckoResult<String>? {
+            if (!tab.failed) {
+                tab.failed = true
+                val kind = loadErrorKind(error.code, error.category)
+                engine.report(EngineEventInfo.LoadFailed(tab.id, kind))
+            }
+            return null // the app draws the error page itself
+        }
+
+        private fun reportHistory() = engine.report(
+            EngineEventInfo.HistoryChanged(tab.id, tab.canGoBack, tab.canGoForward)
+        )
+    }
+
+    private class Progress(val tab: GeckoTab, val engine: GeckoEngine) :
+        GeckoSession.ProgressDelegate {
+        override fun onPageStart(session: GeckoSession, url: String) {
+            if (url == "about:blank") return
+            tab.failed = false
+            tab.searching = false
+            engine.report(EngineEventInfo.LoadStarted(tab.id))
+        }
+
+        override fun onProgressChange(session: GeckoSession, progress: Int) {
+            if (tab.failed) return
+            engine.report(
+                EngineEventInfo.Progress(tab.id, progress.coerceIn(0, 100).toUByte())
+            )
+        }
+
+        override fun onPageStop(session: GeckoSession, success: Boolean) {
+            if (!tab.failed) engine.report(EngineEventInfo.LoadFinished(tab.id))
+        }
+    }
+
+    private inner class Content(val tab: GeckoTab, val engine: GeckoEngine) :
+        GeckoSession.ContentDelegate {
+        override fun onTitleChange(session: GeckoSession, title: String?) {
+            if (title.isNullOrEmpty() || tab.failed) return
+            engine.report(EngineEventInfo.TitleChanged(tab.id, title))
+        }
+
+        override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) =
+            host.onFullScreen(tab.id, fullScreen)
+
+        override fun onContextMenu(
+            session: GeckoSession,
+            screenX: Int,
+            screenY: Int,
+            element: GeckoSession.ContentDelegate.ContextElement,
+        ) {
+            element.linkUri?.let { host.onLinkLongPress(tab.id, it) }
+        }
+
+        override fun onExternalResponse(session: GeckoSession, response: WebResponse) =
+            host.onDownload(tab.id, response)
+
+        override fun onCrash(session: GeckoSession) = died()
+
+        override fun onKill(session: GeckoSession) = died()
+
+        private fun died() {
+            tab.failed = true
+            engine.revive(tab)
+            engine.report(EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.OTHER))
+        }
+    }
+
+    private class Media(val tab: GeckoTab, val engine: GeckoEngine) : MediaSession.Delegate {
+        override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+            tab.media = mediaSession
+            if (tab.muted) mediaSession.muteAudio(true)
+        }
+
+        override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+            tab.media = null
+            playing(false)
+        }
+
+        override fun onPlay(session: GeckoSession, mediaSession: MediaSession) = playing(true)
+
+        override fun onPause(session: GeckoSession, mediaSession: MediaSession) = playing(false)
+
+        override fun onStop(session: GeckoSession, mediaSession: MediaSession) = playing(false)
+
+        private fun playing(now: Boolean) =
+            engine.report(EngineEventInfo.AudioChanged(tab.id, now))
+    }
+}

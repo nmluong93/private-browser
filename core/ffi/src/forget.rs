@@ -37,3 +37,11 @@ impl BrowserData {
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }
 }
+
+/// The registrable domain containing `site`, for
+/// `EngineAdapter::clear_site_data` on engines that clear by registrable
+/// domain (GeckoView's `clearDataFromBaseDomain`).
+#[uniffi::export]
+pub fn registrable_domain(site: String) -> String {
+    pb_api::registrable_domain(&site)
+}

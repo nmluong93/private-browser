@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use pb_ffi::{
     AdapterError, BrowserCommand, BrowserCore, BrowserData, EngineEventInfo, PlatformAdapter,
-    SecureStoreAdapter, default_policy,
+    SecureStoreAdapter, default_policy, registrable_domain,
 };
 use pb_ports::fakes::{EngineCall, FakeEngine};
 use support::{EngineFake, PerRequestFake, caps};
@@ -173,4 +173,9 @@ fn forgetting_a_site_through_the_bindings() {
             .contains(&EngineCall::ClearSiteData("news.example".into()))
     );
     assert!(core.forget_site("about:blank".into()).is_err());
+}
+
+#[test]
+fn a_shell_can_widen_a_site_to_its_registrable_domain() {
+    assert_eq!(registrable_domain("m.shop.co.uk".into()), "shop.co.uk");
 }

@@ -6,6 +6,8 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- `registrable_domain(site)`, for engines that clear website data by
+  registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`
   (one window mode at a time; pages compared without fragments except
   app routes `#/` and `#!`; the active and pinned tabs stay); close them with `Command::CloseTabs`. FFI:

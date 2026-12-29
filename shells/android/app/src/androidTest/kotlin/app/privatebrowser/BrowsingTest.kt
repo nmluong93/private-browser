@@ -1,0 +1,135 @@
+package app.privatebrowser
+
+import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.pb_ffi.BrowserCommand
+import uniffi.pb_ffi.LoadErrorKind
+import uniffi.pb_ffi.TabInfo
+
+/** The whole app on the real engine, against a site on the device. */
+@RunWith(AndroidJUnit4::class)
+class BrowsingTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as Application
+    private val browser get() = (app as PrivateBrowserApp).browser
+    private lateinit var site: LocalSite
+
+    @Before
+    fun start() {
+        rule.enableAccessibilityChecks()
+        site = LocalSite(
+            mapOf(
+                "/" to ("text/html" to PAGE),
+                "/good.js" to ("text/javascript" to "window.good = true;"),
+                "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
+            )
+        )
+        rule.waitUntil(START_MS) { browser.core != null || browser.startFailed }
+        assertFalse("the browser must start", browser.startFailed)
+    }
+
+    @After
+    fun stop() {
+        onMain { browser.dispatch(BrowserCommand.Burn) }
+        site.close()
+    }
+
+    @Test
+    fun a_page_loads_with_its_ads_blocked_and_hidden() {
+        open(private = false)
+        val tab = waitForTab { it.title?.startsWith("done") == true }
+        assertEquals("the ad box is hidden, the page's script ran", "done none true false", tab.title)
+        assertTrue("/good.js" in site.requested)
+        assertFalse("the ad must never be requested", "/ad-scroll.js" in site.requested)
+        assertTrue("blocked requests are counted", waitForTab { it.blockedCount > 0u }.blockedCount > 0u)
+        assertTrue(site.headers.any { it.equals("Sec-GPC: 1", ignoreCase = true) })
+        rule.waitUntil(LOAD_MS) { history().any { it.startsWith(site.address) } }
+    }
+
+    @Test
+    fun a_private_page_is_not_in_history() {
+        open(private = true)
+        waitForTab { it.private && it.title?.startsWith("done") == true }
+        Thread.sleep(500) // time for a wrong write to happen
+        assertTrue(history().none { it.startsWith(site.address) })
+    }
+
+    @Test
+    fun the_address_bar_opens_what_was_typed() {
+        val text = app.getString(R.string.address_hint)
+        rule.onNodeWithText(text).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput(site.address)
+        rule.onNode(hasSetTextAction()).performImeAction()
+        waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
+        rule.onNodeWithText(app.getString(R.string.load_https)).assertIsDisplayed()
+    }
+
+    /** Open the site: refused without HTTPS first, then allowed by a tap. */
+    private fun open(private: Boolean) {
+        onMain { browser.dispatch(BrowserCommand.OpenTab(site.address + "/", private)) }
+        waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
+        assertTrue("nothing goes over plain HTTP before the tap", site.requested.isEmpty())
+        rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
+    }
+
+    private fun waitForTab(done: (TabInfo) -> Boolean): TabInfo {
+        val tab = { browser.snapshot.tabs.firstOrNull { it.id == browser.snapshot.active } }
+        try {
+            rule.waitUntil(LOAD_MS) { tab()?.let(done) == true }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val t = tab()
+            throw AssertionError(
+                "tab: title=${t?.title} error=${t?.loadError} loading=${t?.loading} " +
+                    "blocked=${t?.blockedCount} shieldsFailed=${browser.shieldsFailed} " +
+                    "requested=${site.requested}", e,
+            )
+        }
+        return checkNotNull(tab())
+    }
+
+    private fun history(): List<String> = runBlocking {
+        browser.withData { data -> data.history(100u, 0u).map { it.url } }.orEmpty()
+    }
+
+    private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
+    private companion object {
+        const val START_MS = 60_000L
+        const val LOAD_MS = 60_000L
+        val PAGE = """
+            <!doctype html><meta charset="utf-8"><title>loading</title>
+            <script src="/good.js"></script><script src="/ad-scroll.js"></script>
+            <p>Hello</p><div class="ad_banner" id="box">ad</div>
+            <script>
+              let tries = 0;
+              const check = () => {
+                const shown = getComputedStyle(document.getElementById("box")).display;
+                if (shown !== "none" && tries++ < 100) return setTimeout(check, 100);
+                document.title = ["done", shown, !!window.good, !!window.ad].join(" ");
+              };
+              addEventListener("load", check);
+            </script>
+        """.trimIndent()
+    }
+}

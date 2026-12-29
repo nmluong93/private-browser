@@ -1,0 +1,120 @@
+package app.privatebrowser
+
+import android.Manifest
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate.MediaSource
+import uniffi.pb_ffi.BrowserException
+import uniffi.pb_ffi.PermissionAnswerKind
+import uniffi.pb_ffi.PermissionKind
+import uniffi.pb_ffi.PermissionPromptInfo
+
+/**
+ * What the pages of one tab may use. The core decides whether to allow,
+ * refuse or ask (ADR 0015); anything it does not know is refused.
+ */
+class TabPermissions(
+    private val tab: ULong,
+    private val browser: Browser,
+    private val page: PageUi,
+) : PermissionDelegate {
+    override fun onContentPermissionRequest(
+        session: GeckoSession,
+        perm: ContentPermission,
+    ): GeckoResult<Int> {
+        if (perm.permission == PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE) {
+            return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW)
+        }
+        if (perm.permission != PermissionDelegate.PERMISSION_GEOLOCATION) {
+            return GeckoResult.fromValue(ContentPermission.VALUE_DENY)
+        }
+        val result = GeckoResult<Int>()
+        ask(PermissionKind.LOCATION) { granted ->
+            result.complete(
+                if (granted) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY
+            )
+        }
+        return result
+    }
+
+    override fun onMediaPermissionRequest(
+        session: GeckoSession,
+        uri: String,
+        video: Array<out MediaSource>?,
+        audio: Array<out MediaSource>?,
+        callback: PermissionDelegate.MediaCallback,
+    ) {
+        val camera = video?.firstOrNull { it.source == MediaSource.SOURCE_CAMERA }
+        val microphone = audio?.firstOrNull { it.source == MediaSource.SOURCE_MICROPHONE }
+        // Screen capture and anything newer is refused.
+        if (camera == null && microphone == null) return callback.reject()
+        val needed = listOfNotNull(
+            camera?.let { PermissionKind.CAMERA },
+            microphone?.let { PermissionKind.MICROPHONE },
+        )
+        askAll(needed) { granted ->
+            if (granted) callback.grant(camera, microphone) else callback.reject()
+        }
+    }
+
+    /** Android's own permission, asked only once a site needs it. */
+    override fun onAndroidPermissionsRequest(
+        session: GeckoSession,
+        permissions: Array<out String>?,
+        callback: PermissionDelegate.Callback,
+    ) {
+        val wanted = permissions.orEmpty().filter { it in KNOWN }.toTypedArray()
+        if (wanted.isEmpty() || wanted.size != permissions?.size) return callback.reject()
+        page.askSystem(wanted) { granted ->
+            if (granted) callback.grant() else callback.reject()
+        }
+    }
+
+    private fun askAll(kinds: List<PermissionKind>, done: (Boolean) -> Unit) {
+        val first = kinds.firstOrNull() ?: return done(true)
+        ask(first) { granted ->
+            if (granted) askAll(kinds.drop(1), done) else done(false)
+        }
+    }
+
+    private fun ask(kind: PermissionKind, done: (Boolean) -> Unit) {
+        val core = browser.core ?: return done(false)
+        // The page the user sees asks, also for a frame inside it.
+        val url = browser.snapshot.tabs.firstOrNull { it.id == tab }?.url ?: return done(false)
+        val prompt = try {
+            core.permissionPrompt(tab, kind, url)
+        } catch (_: BrowserException) {
+            return done(false)
+        }
+        when (prompt) {
+            PermissionPromptInfo.Allow -> done(true)
+            PermissionPromptInfo.Block -> done(false)
+            is PermissionPromptInfo.Ask -> {
+                if (browser.snapshot.active != tab) return done(false)
+                page.cancelAsk()
+                page.ask = Ask.Permission(prompt.site, kind) { answer ->
+                    val granted = runCatching {
+                        core.answerPermission(tab, kind, url, prompt.site, answer)
+                    }.getOrDefault(false)
+                    if (answer == PermissionAnswerKind.ALLOW_ALWAYS ||
+                        answer == PermissionAnswerKind.NEVER
+                    ) {
+                        browser.saveSettings()
+                    }
+                    done(granted)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        val KNOWN = setOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+    }
+}
