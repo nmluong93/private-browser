@@ -1,6 +1,7 @@
 package app.privatebrowser
 
 import android.content.Context
+import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
 import org.mozilla.geckoview.ExperimentalGeckoViewApi
@@ -24,6 +25,8 @@ internal fun createRuntime(context: Context): GeckoRuntime {
         .build()
     val settings = GeckoRuntimeSettings.Builder()
         .contentBlocking(blocking)
+        // Remote Settings (services.mozilla.com): Gecko's own off switch.
+        .extras(Bundle().apply { putString("env0", "MOZ_REMOTE_SETTINGS_DISABLED=1") })
         .aboutConfigEnabled(false)
         .consoleOutput(false)
         .debugLogging(false)
@@ -54,8 +57,6 @@ internal fun createRuntime(context: Context): GeckoRuntime {
 
 /** Gecko's own background requests, off. */
 private val QUIET_PREFS: Map<String, Any> = mapOf(
-    // Remote Settings (services.mozilla.com): an address that never answers.
-    "services.settings.server" to "https://127.0.0.1:9/v1",
     "network.captive-portal-service.enabled" to false,
     "network.connectivity-service.enabled" to false,
     // Guessing the next page tells its server about it before the user does.

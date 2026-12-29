@@ -48,8 +48,14 @@ class ShieldsExtension : ShieldsAdapter {
         if (format != RuleFormatKind.PER_REQUEST_MATCHER) throw AdapterException.Unsupported()
     }
 
-    /** Install the extension; the result completes once it listens. */
-    fun install(runtime: GeckoRuntime): GeckoResult<Void> =
+    private val listening = GeckoResult<Void>()
+
+    /**
+     * Install the extension. The result completes once its background
+     * script sees every request, or fails if it never says so.
+     */
+    fun install(runtime: GeckoRuntime): GeckoResult<Void> {
+        main.postDelayed({ failListening() }, READY_MS)
         runtime.webExtensionController.ensureBuiltIn(LOCATION, ID)
             .then { installed ->
                 val it = checkNotNull(installed)
@@ -58,7 +64,17 @@ class ShieldsExtension : ShieldsAdapter {
                 tabs.forEach(::listen)
                 runtime.webExtensionController.setAllowedInPrivateBrowsing(it, true)
             }
-            .then { GeckoResult.fromValue(null) }
+            .accept({}, { failListening() })
+        return listening
+    }
+
+    private var said = false
+
+    private fun failListening() {
+        if (said) return
+        said = true
+        listening.completeExceptionally(IllegalStateException("extension did not start"))
+    }
 
     /**
      * The rules are ready, or, with null, could not be prepared: requests
@@ -111,6 +127,25 @@ class ShieldsExtension : ShieldsAdapter {
         return result
     }
 
+    private fun bind(tab: GeckoTab, extensionTab: Int) {
+        tabs.forEach { if (it !== tab && it.extensionTab == extensionTab) it.extensionTab = null }
+        tab.extensionTab = extensionTab
+        unreported.remove(extensionTab)?.let { host?.onBlocked(tab.id, it) }
+    }
+
+    /**
+     * The tab behind a first load, before its page could say which it is:
+     * the only new one that was asked to load this address. The page's own
+     * message corrects a wrong guess.
+     */
+    private fun guess(extensionTab: Int, url: String): GeckoTab? =
+        tabs.singleOrNull { it.extensionTab == null && it.requestedUrl == url }
+            ?.also { bind(it, extensionTab) }
+
+    /** Links and redirects only: not the core's own loads, reload or back. */
+    private fun cleanable(tab: GeckoTab, url: String) =
+        !tab.movingInHistory && url != tab.requestedUrl && url != tab.url
+
     private fun blocked(extensionTab: Int) {
         val tab = tabs.firstOrNull { it.extensionTab == extensionTab }
         if (tab != null) {
@@ -135,10 +170,18 @@ class ShieldsExtension : ShieldsAdapter {
                     if (blocked) main.post { blocked(from) }
                     answer
                 }
+                "ready" -> {
+                    if (!said) {
+                        said = true
+                        listening.complete(null)
+                    }
+                    GeckoResult.fromValue(true)
+                }
                 "navigate" -> {
-                    val tab = tabs.firstOrNull { it.extensionTab == from }
-                    val clean = tab?.let {
-                        host?.cleanLink(it.id, message.optString("url"), message.optString("source"))
+                    val url = message.optString("url")
+                    val tab = tabs.firstOrNull { it.extensionTab == from } ?: guess(from, url)
+                    val clean = tab?.takeIf { cleanable(it, url) }?.let {
+                        host?.cleanLink(it.id, url, message.optString("source"))
                     }
                     // Wait for the rules here too: they also clean links.
                     answer { JSONObject().apply { clean?.let { url -> put("redirect", url) } } }
@@ -161,10 +204,7 @@ class ShieldsExtension : ShieldsAdapter {
             return when (message.optString("type")) {
                 "bind" -> {
                     val id = message.optInt("tab", -1)
-                    if (id >= 0) {
-                        tab.extensionTab = id
-                        unreported.remove(id)?.let { host?.onBlocked(tab.id, it) }
-                    }
+                    if (id >= 0) bind(tab, id)
                     null
                 }
                 "page" -> {
@@ -190,6 +230,7 @@ class ShieldsExtension : ShieldsAdapter {
         const val ID = "shields@privatebrowser.app"
         const val LOCATION = "resource://android/assets/shields/"
         const val TRUSTED = WebExtension.MessageSender.ENV_TYPE_EXTENSION
+        const val READY_MS = 15_000L
         const val MAX_WAITING = 2_000
         const val MAX_UNREPORTED = 64
     }

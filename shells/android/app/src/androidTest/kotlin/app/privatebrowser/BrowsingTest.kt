@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -83,6 +84,24 @@ class BrowsingTest {
         rule.onNode(hasSetTextAction()).performImeAction()
         waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
         rule.onNodeWithText(app.getString(R.string.load_https)).assertIsDisplayed()
+    }
+
+    @Test
+    fun regression_looking_at_normal_tabs_never_unprotects_a_private_page() {
+        onMain { browser.dispatch(BrowserCommand.OpenTab(null, true)) }
+        rule.waitUntil(LOAD_MS) { screenIsHidden() }
+        val count = app.resources.getQuantityString(R.plurals.tabs_open, 1, 1)
+        rule.onNodeWithContentDescription(count).performClick()
+        rule.onNodeWithText(app.getString(R.string.tabs)).performClick()
+        rule.waitUntil(LOAD_MS) { !screenIsHidden() }
+        onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(LOAD_MS) { screenIsHidden() }
+        rule.onNodeWithText(app.getString(R.string.private_label)).assertIsDisplayed()
+    }
+
+    private fun screenIsHidden(): Boolean {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        return rule.activity.window.attributes.flags and flag != 0
     }
 
     /** Open the site: refused without HTTPS first, then allowed by a tap. */

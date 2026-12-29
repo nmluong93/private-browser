@@ -102,6 +102,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         applyFingerprinting(core.policy())
         this.core = core
         snapshot = launch.snapshot
+        forgetEnginePermissions(runtime)
         scope.launch { startShields(core) }
         if (launch.clearHistory) {
             val ok = finishBurn(core, launch.websiteDataCleared)
@@ -120,16 +121,19 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     }
 
     /** Install the blocker and compile the lists, then let pages load. */
-    private suspend fun startShields(core: BrowserCore) {
-        val installed = shields.install(runtime).await()
+    private suspend fun startShields(core: BrowserCore, install: Boolean = true) {
+        val installed = !install || shields.install(runtime).await()
         engine.releaseLoads()
-        val matcher = if (!installed) null else withContext(Dispatchers.Default) {
-            runCatching {
-                val lists = FilterLists.load(app.assets, core.policy().hideCookieBanners)
-                core.installRules(core.compileRules(lists))
-                core.requestMatcher()
-            }.getOrNull()
-        }
+        val matcher = if (!installed) null else runCatching {
+            val banners = core.policy().hideCookieBanners
+            // Only compiling leaves the main thread: other core calls may
+            // reach the engine, which lives there.
+            val rules = withContext(Dispatchers.Default) {
+                core.compileRules(FilterLists.load(app.assets, banners))
+            }
+            core.installRules(rules)
+            core.requestMatcher()
+        }.getOrNull()
         shieldsFailed = matcher == null
         shields.start(matcher)
     }
@@ -163,7 +167,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         revision++
         scope.launch {
             core.historyMaxAgeMs()?.let { age -> storage.withData { it.expireHistory(age) } }
-            if (relist) startShields(core)
+            if (relist) startShields(core, install = false)
         }
     }
 
@@ -174,7 +178,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     fun burn() {
         val core = core ?: return
         scope.launch {
-            val marked = runCatching { storage.withData { it.beginBurn() } }.isSuccess
+            val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
             val ok = finishBurn(core, burned) && marked

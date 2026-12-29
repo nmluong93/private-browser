@@ -17,6 +17,15 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
     var canGoBack = false
     var canGoForward = false
 
+    /** The page shown, or the one that failed to load. */
+    var url: String? = null
+
+    /** Gecko has no page to reload: load [url] again instead. */
+    var mustLoad = false
+
+    /** The user is moving through the tab's history. */
+    var movingInHistory = false
+
     /** The address the core asked for, until the engine starts on it. */
     var requestedUrl: String? = null
 

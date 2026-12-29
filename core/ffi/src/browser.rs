@@ -33,6 +33,8 @@ const MAX_QUEUED_EVENTS: usize = 1_024;
 pub struct BrowserCore {
     core: Mutex<Core>,
     inbox: Mutex<VecDeque<api::EngineEvent>>,
+    /// Constant, as the engine's capabilities are.
+    strategy: BlockingStrategy,
 }
 
 #[uniffi::export]
@@ -51,6 +53,7 @@ impl BrowserCore {
             policy.into(),
         )?;
         Ok(Arc::new(Self {
+            strategy: core.blocking_strategy(),
             core: Mutex::new(core),
             inbox: Mutex::new(VecDeque::new()),
         }))
@@ -159,8 +162,9 @@ impl BrowserCore {
     /// on a background thread. The core stays usable meanwhile; pass the
     /// result to [`install_rules`](Self::install_rules).
     pub fn compile_rules(&self, lists: Vec<String>) -> Result<Arc<CompiledRules>, BrowserError> {
-        let strategy = self.lock().blocking_strategy();
-        compile_rules_for(strategy, lists)
+        // Never touches the core: queued events must not run, and call the
+        // engine, on the compiling thread.
+        compile_rules_for(self.strategy, lists)
     }
 
     /// Verify a downloaded filter-list bundle against the app's trusted

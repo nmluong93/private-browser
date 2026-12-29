@@ -2,7 +2,7 @@
 // Run with: node --test shells/android/tests
 const test = require("node:test");
 const assert = require("node:assert");
-const { question, verdict } = require("../adapters/src/main/assets/shields/policy.js");
+const { question, verdict } = require("../adapters/src/main/shields/policy.js");
 
 test("a_script_is_asked_about_with_the_top_page", () => {
   const ask = question({

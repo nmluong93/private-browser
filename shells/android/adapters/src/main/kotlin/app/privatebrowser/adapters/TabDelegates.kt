@@ -65,7 +65,11 @@ class TabDelegates(
                 MainLoad.ASK_CORE -> engine.events?.onNavigateRequested(tab.id, request.uri)
                 MainLoad.HTTPS_UNAVAILABLE -> {
                     tab.failed = true
-                    engine.report(EngineEventInfo.UrlChanged(tab.id, request.uri))
+                    // Under its HTTPS address, as when the core upgrades a
+                    // page itself: "open without security" starts from it.
+                    val secure = "https:" + request.uri.substringAfter(':')
+                    tab.url = secure
+                    engine.report(EngineEventInfo.UrlChanged(tab.id, secure))
                     engine.report(
                         EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.HTTPS_UNAVAILABLE)
                     )
@@ -92,6 +96,7 @@ class TabDelegates(
             hasUserGesture: Boolean,
         ) {
             if (url == null || url == "about:blank" || tab.failed) return
+            tab.url = url
             engine.report(EngineEventInfo.UrlChanged(tab.id, url))
         }
 
@@ -128,6 +133,7 @@ class TabDelegates(
         override fun onPageStart(session: GeckoSession, url: String) {
             if (url == "about:blank") return
             tab.failed = false
+            tab.mustLoad = false
             tab.searching = false
             engine.report(EngineEventInfo.LoadStarted(tab.id))
         }
@@ -140,6 +146,7 @@ class TabDelegates(
         }
 
         override fun onPageStop(session: GeckoSession, success: Boolean) {
+            tab.movingInHistory = false
             if (!tab.failed) engine.report(EngineEventInfo.LoadFinished(tab.id))
         }
     }

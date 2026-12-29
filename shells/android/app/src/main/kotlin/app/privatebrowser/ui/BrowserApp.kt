@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,10 +35,18 @@ fun BrowserApp(browser: Browser, hideScreen: (Boolean) -> Unit) {
     val snapshot = browser.snapshot
     val active = snapshot.tabs.firstOrNull { it.id == snapshot.active }
     var screen by rememberSaveable { mutableStateOf(Screen.PAGE) }
-    // Which kind of tab a new one is, when no tab is open.
-    var privateMode by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(active?.id) { active?.let { privateMode = it.private } }
-    LaunchedEffect(privateMode) { hideScreen(privateMode) }
+    // The list the tabs screen shows, and what a new tab is when none is
+    // open. The page itself always follows its own tab.
+    var listPrivate by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(active?.id, screen) {
+        if (screen != Screen.TABS) active?.let { listPrivate = it.private }
+    }
+    val privateMode = when {
+        screen == Screen.TABS -> listPrivate
+        else -> active?.private ?: listPrivate
+    }
+    // Set while drawing the frame, so no private frame is ever unprotected.
+    SideEffect { hideScreen(privateMode) }
 
     BrowserTheme(private = privateMode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -52,7 +61,7 @@ fun BrowserApp(browser: Browser, hideScreen: (Boolean) -> Unit) {
                 when (screen) {
                     Screen.PAGE -> PageScreen(browser, active, privateMode) { screen = it }
                     Screen.ADDRESS -> AddressScreen(browser, active, privateMode, back)
-                    Screen.TABS -> TabsScreen(browser, privateMode, { privateMode = it }) {
+                    Screen.TABS -> TabsScreen(browser, privateMode, { listPrivate = it }) {
                         screen = it
                     }
                     Screen.HISTORY -> HistoryScreen(browser, privateMode, back)

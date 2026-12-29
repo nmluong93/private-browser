@@ -2,10 +2,12 @@ package app.privatebrowser
 
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.text.InputType
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import java.util.Calendar
@@ -29,13 +31,13 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.TextPrompt
 /** The dialogs pages may open: alerts, menus, sign-in, dates and files. */
 class PagePrompts(private val page: PageUi) : PromptDelegate {
     override fun onAlertPrompt(session: GeckoSession, prompt: AlertPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             setTitle(prompt.title).setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok) { _, _ -> done(prompt.dismiss()) }
         }
 
     override fun onButtonPrompt(session: GeckoSession, prompt: ButtonPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             setTitle(prompt.title).setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     done(prompt.confirm(ButtonPrompt.Type.POSITIVE))
@@ -46,7 +48,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         }
 
     override fun onTextPrompt(session: GeckoSession, prompt: TextPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             val field = EditText(context).apply { setText(prompt.defaultValue) }
             setTitle(prompt.title).setMessage(prompt.message).setView(padded(field))
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -56,7 +58,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         }
 
     override fun onAuthPrompt(session: GeckoSession, prompt: AuthPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             val options = prompt.authOptions
             val onlyPassword = options.flags and AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD != 0
             val name = EditText(context).apply {
@@ -81,7 +83,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         }
 
     override fun onChoicePrompt(session: GeckoSession, prompt: ChoicePrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             // Groups become headings; their items follow, slightly indented.
             val rows = prompt.choices.flatMap { choice ->
                 val items = choice.items
@@ -125,7 +127,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
                 answer.give(prompt.confirm(date + format("%02d:%02d", hour, minute)))
             }, now[Calendar.HOUR_OF_DAY], now[Calendar.MINUTE], true).apply {
                 setOnDismissListener { answer.give(null) }
-            }.show()
+            }.present(session)
         }
         if (type == DateTimePrompt.Type.TIME) {
             pickTime("")
@@ -151,7 +153,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
             }
         }, now[Calendar.YEAR], now[Calendar.MONTH], now[Calendar.DAY_OF_MONTH]).apply {
             setOnDismissListener { if (!picked) answer.give(null) }
-        }.show()
+        }.present(session)
         return answer.result
     }
 
@@ -181,7 +183,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
     }
 
     override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: BeforeUnloadPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             setTitle(R.string.leave_title).setMessage(R.string.leave_message)
                 .setPositiveButton(R.string.leave_yes) { _, _ ->
                     done(prompt.confirm(AllowOrDeny.ALLOW))
@@ -192,7 +194,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         }
 
     override fun onRepostConfirmPrompt(session: GeckoSession, prompt: RepostConfirmPrompt) =
-        show(prompt) { done ->
+        show(session, prompt) { done ->
             setTitle(R.string.resend_title).setMessage(R.string.resend_message)
                 .setPositiveButton(R.string.resend_yes) { _, _ ->
                     done(prompt.confirm(AllowOrDeny.ALLOW))
@@ -218,7 +220,16 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         }
     }
 
+    /** A private page's dialog stays out of screenshots, like the page. */
+    private fun Dialog.present(session: GeckoSession) {
+        if (session.settings.usePrivateMode) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        show()
+    }
+
     private fun show(
+        session: GeckoSession,
         prompt: PromptDelegate.BasePrompt,
         build: AlertDialog.Builder.(done: (PromptResponse) -> Unit) -> Unit,
     ): GeckoResult<PromptResponse> {
@@ -227,7 +238,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         val builder = AlertDialog.Builder(activity)
         builder.build(answer::give)
         builder.setOnDismissListener { answer.give(null) }
-        builder.show()
+        builder.create().present(session)
         return answer.result
     }
 

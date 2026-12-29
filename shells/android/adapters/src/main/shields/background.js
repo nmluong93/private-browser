@@ -13,6 +13,16 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
+// Pages load only after this, so none goes past the listener above. The
+// app may not be listening yet: try until it answers.
+const ready = () => {
+  const again = () => setTimeout(ready, 50);
+  browser.runtime
+    .sendNativeMessage(APP, { type: "ready" })
+    .then((heard) => { if (heard !== true) again(); }, again);
+};
+ready();
+
 // A page tells the app which extension tab it is, so blocked counts reach
 // the right browser tab.
 browser.runtime.onMessage.addListener((message, sender) => {

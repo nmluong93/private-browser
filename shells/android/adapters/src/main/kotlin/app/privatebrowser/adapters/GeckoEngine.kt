@@ -87,6 +87,8 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     override fun loadUrl(id: ULong, url: String) {
         val tab = tab(id)
         tab.requestedUrl = url
+        tab.url = url
+        tab.movingInHistory = false
         tab.httpHost = if (url.startsWith("http://")) hostOf(url) else null
         whenProtected {
             // Closed or sent elsewhere while waiting.
@@ -96,17 +98,33 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
 
     override fun goBack(id: ULong) {
         val tab = tab(id)
-        if (tab.canGoBack) tab.session.goBack()
+        if (!tab.canGoBack) return
+        tab.movingInHistory = true
+        tab.session.goBack()
     }
 
     override fun goForward(id: ULong) {
         val tab = tab(id)
-        if (tab.canGoForward) tab.session.goForward()
+        if (!tab.canGoForward) return
+        tab.movingInHistory = true
+        tab.session.goForward()
     }
 
     override fun reload(id: ULong) {
         val tab = tab(id)
-        whenProtected { if (tabs[id] === tab) tab.session.reload() }
+        whenProtected {
+            val url = tab.url
+            when {
+                tabs[id] !== tab -> Unit
+                // After a failed load or a dead process, Gecko's own reload
+                // would reload nothing.
+                (tab.failed || tab.mustLoad) && url != null -> {
+                    tab.requestedUrl = url
+                    tab.session.loadUri(url)
+                }
+                else -> tab.session.reload()
+            }
+        }
     }
 
     override fun stop(id: ULong) = tab(id).session.stop()
@@ -196,6 +214,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         tab.canGoBack = false
         tab.canGoForward = false
         tab.media = null
+        tab.mustLoad = true
         if (!tab.session.isOpen) tab.session.open(runtime)
     }
 

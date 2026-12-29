@@ -1,7 +1,10 @@
 package app.privatebrowser
 
 import android.Manifest
+import android.os.Handler
+import android.os.Looper
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission
@@ -35,6 +38,7 @@ class TabPermissions(
             result.complete(
                 if (granted) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY
             )
+            forgetSoon()
         }
         return result
     }
@@ -69,7 +73,14 @@ class TabPermissions(
         if (wanted.isEmpty() || wanted.size != permissions?.size) return callback.reject()
         page.askSystem(wanted) { granted ->
             if (granted) callback.grant() else callback.reject()
+            forgetSoon()
         }
+    }
+
+    // Gecko stores each answer for good, right after it gets it.
+    private fun forgetSoon() {
+        Handler(Looper.getMainLooper())
+            .postDelayed({ forgetEnginePermissions(browser.runtime) }, FORGET_MS)
     }
 
     private fun askAll(kinds: List<PermissionKind>, done: (Boolean) -> Unit) {
@@ -110,11 +121,25 @@ class TabPermissions(
     }
 
     private companion object {
+        const val FORGET_MS = 1_000L
         val KNOWN = setOf(
             Manifest.permission.CAMERA,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         )
+    }
+}
+
+/**
+ * Drop the answers Gecko stored: the core alone remembers them, so "allow
+ * this time" stays one time and a withdrawn permission is really gone.
+ */
+internal fun forgetEnginePermissions(runtime: GeckoRuntime) {
+    val storage = runtime.storageController
+    storage.allPermissions.accept { stored ->
+        stored.orEmpty()
+            .filter { it.permission == PermissionDelegate.PERMISSION_GEOLOCATION }
+            .forEach { storage.setPermission(it, ContentPermission.VALUE_PROMPT) }
     }
 }

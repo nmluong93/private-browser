@@ -57,15 +57,17 @@ class Storage(
      * goes only when every step worked; otherwise the next launch retries.
      */
     suspend fun finishBurn(settings: ByteArray, websiteDataCleared: Boolean): Boolean = run {
-        val done = runCatching {
-            checkNotNull(data).clearHistory()
-            file(SealedFileKind.SESSION).delete()
-            check(!file(SealedFileKind.SESSION).baseFile.exists())
-            write(SealedFileKind.SETTINGS, settings)
-            check(websiteDataCleared)
-            checkNotNull(data).finishBurn()
-        }
-        done.isSuccess
+        // Each step runs even when another failed: erase all that can be.
+        val steps = listOf(
+            runCatching {
+                file(SealedFileKind.SESSION).delete()
+                check(!file(SealedFileKind.SESSION).baseFile.exists())
+            },
+            runCatching { checkNotNull(data).clearHistory() },
+            runCatching { write(SealedFileKind.SETTINGS, settings) },
+        )
+        websiteDataCleared && steps.all { it.isSuccess } &&
+            runCatching { checkNotNull(data).finishBurn() }.isSuccess
     }
 
     private suspend fun <T> run(block: () -> T): T = withContext(queue) { block() }
