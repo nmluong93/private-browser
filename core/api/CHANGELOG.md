@@ -6,6 +6,10 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`
+  (one window mode at a time; pages compared without fragments except
+  app routes `#/` and `#!`; the active and pinned tabs stay); close them with `Command::CloseTabs`. FFI:
+  `BrowserCore::duplicate_tabs`. Additive.
 - Request desktop site (ADR 0028). New `Command::SetDesktopMode`,
   `Effect::SetDesktopMode` and `Tab::desktop_mode`. FFI:
   `BrowserCommand::SetDesktopMode` and `TabInfo::desktop_mode`.

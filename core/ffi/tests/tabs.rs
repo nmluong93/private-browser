@@ -220,3 +220,18 @@ fn a_shell_can_request_the_desktop_site() {
     assert!(snap.tabs[0].loading, "the page reloads");
     assert!(engine.tab(pb_api::TabId(tab)).unwrap().desktop);
 }
+
+#[test]
+fn a_shell_can_close_duplicate_tabs() {
+    let (_, core) = new_core();
+    open(&core, "https://a.example/", false);
+    open(&core, "https://b.example/", false);
+    open(&core, "https://a.example/", false);
+    let dups = core.duplicate_tabs(false);
+    assert_eq!(dups.len(), 1);
+    let snap = core
+        .dispatch(BrowserCommand::CloseTabs { tabs: dups })
+        .unwrap();
+    assert_eq!(snap.tabs.len(), 2);
+    assert!(core.duplicate_tabs(false).is_empty());
+}

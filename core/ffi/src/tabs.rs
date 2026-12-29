@@ -93,6 +93,15 @@ impl BrowserCore {
         ids(self.lock().snapshot().find_tabs(&query, private, limit))
     }
 
+    /// Of the private (`private`, the current window's mode) or normal
+    /// tabs, those that show the same page as another, for "Close
+    /// duplicate tabs": confirm with the count, then send
+    /// `BrowserCommand::CloseTabs` with them. The active and pinned tabs
+    /// always stay.
+    pub fn duplicate_tabs(&self, private: bool) -> Vec<u64> {
+        ids(self.lock().snapshot().duplicate_tabs(private))
+    }
+
     /// The "recently closed" list, most recent first, at most `limit`
     /// (never more than 25). Private tabs are never in it. Reopen one with
     /// `BrowserCommand::ReopenClosedTabAt`.
