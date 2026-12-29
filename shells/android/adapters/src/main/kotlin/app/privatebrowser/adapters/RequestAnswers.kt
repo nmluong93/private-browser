@@ -10,29 +10,32 @@ import uniffi.pb_ffi.ResourceKind
  * Answers the extension's questions with the core's matcher. Runs on a
  * background thread; messages come from the extension but carry data from
  * web pages, so every field is checked.
+ *
+ * Answers are JSON text: Gecko's reply channel carries plain values only and
+ * drops an object without an error, which leaves the page waiting forever.
  */
 internal class RequestAnswers(private val matcher: RequestMatcherInterface) {
     /** The answer to one request, and whether it was blocked. */
-    fun request(message: JSONObject): Pair<JSONObject, Boolean> {
+    fun request(message: JSONObject): Pair<String, Boolean> {
         val url = message.optString("url")
         val page = message.optString("page")
         val decision = matcher.decide(url, page, kind(message.optString("kind")))
         val answer = JSONObject()
         when (decision) {
-            RequestDecision.Allow -> return answer to false
+            RequestDecision.Allow -> return answer.toString() to false
             RequestDecision.Block -> answer.put("block", true)
             is RequestDecision.Redirect -> answer.put("redirect", decision.dataUrl)
         }
-        return answer to true
+        return answer.toString() to true
     }
 
     /** The stylesheet for a page that starts, with the state for [names]. */
-    fun page(url: String): Pair<JSONObject, PageCosmetics> {
+    fun page(url: String): Pair<String, PageCosmetics> {
         val cosmetics = matcher.pageCosmetics(url)
         val answer = JSONObject()
             .put("css", cosmetics.hideCss())
             .put("generic", !cosmetics.genericHideOff())
-        return answer to cosmetics
+        return answer.toString() to cosmetics
     }
 
     /** The stylesheet for class and id names the page just added. */

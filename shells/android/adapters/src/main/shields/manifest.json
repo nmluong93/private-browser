@@ -15,7 +15,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "js": ["policy.js", "content.js"],
       "run_at": "document_start",
       "all_frames": false
     }

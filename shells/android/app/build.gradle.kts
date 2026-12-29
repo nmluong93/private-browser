@@ -35,8 +35,12 @@ android {
     }
     buildTypes {
         release {
-            // Not shrunk yet: JNA and Gecko look classes up by name.
-            isMinifyEnabled = false
+            // Shrinking also removes GeckoView's log of page addresses
+            // (security rule 2); see proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("release")
         }
     }

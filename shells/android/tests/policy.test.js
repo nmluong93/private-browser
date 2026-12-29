@@ -39,9 +39,9 @@ test("unknown_request_types_are_still_checked", () => {
 });
 
 test("answers_map_to_web_request_results", () => {
-  assert.deepStrictEqual(verdict({ block: true }), { cancel: true });
-  assert.deepStrictEqual(verdict({ redirect: "data:," }), { redirectUrl: "data:," });
-  for (const allow of [null, undefined, {}, "block", { block: "yes" }]) {
+  assert.deepStrictEqual(verdict('{"block":true}'), { cancel: true });
+  assert.deepStrictEqual(verdict('{"redirect":"data:,"}'), { redirectUrl: "data:," });
+  for (const allow of [null, undefined, "{}", "null", "block", "", '{"block":"yes"}', { block: true }]) {
     assert.deepStrictEqual(verdict(allow), {});
   }
 });

@@ -43,6 +43,10 @@ jobs:
         run: node --test tests/*.test.js
       - name: Unit tests, lint and build
         run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: The release app logs no page addresses
+        run: |
+          ./gradlew :app:assembleRelease
+          ../../scripts/check-android-log.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: private-browser-debug

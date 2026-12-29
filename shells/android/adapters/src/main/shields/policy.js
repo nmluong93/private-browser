@@ -48,7 +48,18 @@ function question(details) {
   };
 }
 
-function verdict(answer) {
+// The app answers in JSON text, or with null when blocking is off.
+function parse(answer) {
+  if (typeof answer !== "string") return null;
+  try {
+    return JSON.parse(answer);
+  } catch {
+    return null;
+  }
+}
+
+function verdict(text) {
+  const answer = parse(text);
   if (!answer || typeof answer !== "object") return {};
   if (typeof answer.redirect === "string") {
     return { redirectUrl: answer.redirect };
@@ -56,4 +67,4 @@ function verdict(answer) {
   return answer.block === true ? { cancel: true } : {};
 }
 
-if (typeof module !== "undefined") module.exports = { question, verdict, topPage };
+if (typeof module !== "undefined") module.exports = { parse, question, verdict, topPage };

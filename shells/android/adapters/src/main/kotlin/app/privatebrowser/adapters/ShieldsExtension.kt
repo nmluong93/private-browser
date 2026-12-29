@@ -62,7 +62,10 @@ class ShieldsExtension : ShieldsAdapter {
                 extension = it
                 it.setMessageDelegate(Background(), APP)
                 tabs.forEach(::listen)
-                runtime.webExtensionController.setAllowedInPrivateBrowsing(it, true)
+                // Gecko restarts the extension for this, so only the first
+                // time; until then the extension does not say it is ready.
+                if (it.metaData.allowedInPrivateBrowsing) GeckoResult.fromValue(it)
+                else runtime.webExtensionController.setAllowedInPrivateBrowsing(it, true)
             }
             .accept({}, { failListening() })
         return listening
@@ -104,7 +107,7 @@ class ShieldsExtension : ShieldsAdapter {
     }
 
     /** Run [work] on the worker once the rules are ready. */
-    private fun answer(work: (RequestAnswers) -> Any?): GeckoResult<Any> {
+    private fun answer(work: (RequestAnswers) -> String): GeckoResult<Any> {
         val result = GeckoResult<Any>()
         val run = { ready: RequestAnswers? ->
             if (ready == null) {
@@ -184,7 +187,9 @@ class ShieldsExtension : ShieldsAdapter {
                         host?.cleanLink(it.id, url, message.optString("source"))
                     }
                     // Wait for the rules here too: they also clean links.
-                    answer { JSONObject().apply { clean?.let { url -> put("redirect", url) } } }
+                    answer {
+                        JSONObject().apply { clean?.let { put("redirect", it) } }.toString()
+                    }
                 }
                 else -> null
             }

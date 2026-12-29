@@ -73,7 +73,8 @@
     });
   };
 
-  send({ type: "page" }).then((page) => {
+  send({ type: "page" }).then((text) => {
+    const page = parse(text);
     if (!page) return;
     addCss(page.css);
     if (!page.generic) return;
