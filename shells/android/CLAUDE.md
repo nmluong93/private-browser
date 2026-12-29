@@ -35,3 +35,7 @@ its Kotlin bindings and downloads the pinned filter lists.
   rules, matching requests and storage run on their own threads.
 - Engine callbacks may arrive inside a core call: report them with
   `handleEngineEvent` and touch the core again only from a later message.
+- GeckoView drops a JSON object sent as an answer to the extension without
+  an error, and the page then waits forever: answer with JSON text.
+- Release builds are shrunk because that also removes GeckoView's log of page
+  addresses (`app/proguard-rules.pro`, `scripts/check-android-log.sh`).

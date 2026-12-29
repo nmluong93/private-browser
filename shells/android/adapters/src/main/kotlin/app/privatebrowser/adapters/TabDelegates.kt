@@ -131,7 +131,8 @@ class TabDelegates(
     private class Progress(val tab: GeckoTab, val engine: GeckoEngine) :
         GeckoSession.ProgressDelegate {
         override fun onPageStart(session: GeckoSession, url: String) {
-            if (url == "about:blank") return
+            tab.loading = url != "about:blank"
+            if (!tab.loading) return
             tab.failed = false
             tab.mustLoad = false
             tab.searching = false
@@ -139,13 +140,17 @@ class TabDelegates(
         }
 
         override fun onProgressChange(session: GeckoSession, progress: Int) {
-            if (tab.failed) return
+            if (tab.failed || !tab.loading) return
             engine.report(
                 EngineEventInfo.Progress(tab.id, progress.coerceIn(0, 100).toUByte())
             )
         }
 
         override fun onPageStop(session: GeckoSession, success: Boolean) {
+            // The end of the blank page would tell the core that the address
+            // it just upgraded to HTTPS had loaded.
+            if (!tab.loading) return
+            tab.loading = false
             tab.movingInHistory = false
             if (!tab.failed) engine.report(EngineEventInfo.LoadFinished(tab.id))
         }

@@ -32,6 +32,9 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
     /** The host the core last loaded over plain HTTP here. */
     var httpHost: String? = null
 
+    /** A real page is loading, not the blank one a new session starts on. */
+    var loading = false
+
     /** The current load failed: ignore what the engine reports after it. */
     var failed = false
     var searching = false
