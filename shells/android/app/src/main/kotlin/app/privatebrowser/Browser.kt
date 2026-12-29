@@ -61,9 +61,12 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         private set
     var notice by mutableStateOf<Notice?>(null)
 
+    private var rulesFailed by mutableStateOf(false)
+    private var blockerSilent by mutableStateOf(false)
+    private var rulesWanted = 0
+
     /** Ad blocking could not start; the shield says so. */
-    var shieldsFailed by mutableStateOf(false)
-        private set
+    val shieldsFailed get() = rulesFailed || blockerSilent
     var startFailed by mutableStateOf(false)
         private set
 
@@ -120,21 +123,31 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         }
     }
 
-    /** Install the blocker and compile the lists, then let pages load. */
-    private suspend fun startShields(core: BrowserCore, install: Boolean = true) {
-        val installed = !install || shields.install(runtime).await()
+    /** Install the blocker, then let pages load; the lists compile meanwhile. */
+    private suspend fun startShields(core: BrowserCore) {
+        scope.launch { prepareRules(core) }
+        blockerSilent = !shields.install(runtime).await()
+        // Nothing else may do this: a page must not load before the blocker
+        // listens, unless it never does.
         engine.releaseLoads()
-        val matcher = if (!installed) null else runCatching {
+    }
+
+    /** Compile the lists the settings ask for. A newer call wins. */
+    private suspend fun prepareRules(core: BrowserCore) {
+        val mine = ++rulesWanted
+        val matcher = runCatching {
             val banners = core.policy().hideCookieBanners
             // Only compiling leaves the main thread: other core calls may
             // reach the engine, which lives there.
             val rules = withContext(Dispatchers.Default) {
                 core.compileRules(FilterLists.load(app.assets, banners))
             }
+            if (mine != rulesWanted) return
             core.installRules(rules)
             core.requestMatcher()
         }.getOrNull()
-        shieldsFailed = matcher == null
+        if (mine != rulesWanted) return
+        rulesFailed = matcher == null
         shields.start(matcher)
     }
 
@@ -167,7 +180,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         revision++
         scope.launch {
             core.historyMaxAgeMs()?.let { age -> storage.withData { it.expireHistory(age) } }
-            if (relist) startShields(core, install = false)
+            if (relist) prepareRules(core)
         }
     }
 
@@ -278,7 +291,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     // A slow phone: pages so far loaded unfiltered, and the shield said so.
     override fun onLateStart() {
-        core?.let { scope.launch { startShields(it, install = false) } }
+        blockerSilent = false
     }
 
     override fun onBlocked(tab: ULong, count: UInt) =

@@ -74,6 +74,12 @@ class BrowsingTest {
      */
     @Test
     fun regression_ads_are_blocked_after_a_long_look_at_the_start_page() {
+        // Changing the lists meanwhile must not let pages go ahead either.
+        onMain {
+            val policy = checkNotNull(browser.core).policy()
+            browser.setPolicy(policy.copy(hideCookieBanners = !policy.hideCookieBanners))
+            browser.setPolicy(policy)
+        }
         Thread.sleep(QUIET_MS)
         open(private = false)
         val tab = waitForTab { it.title?.startsWith("done") == true }
