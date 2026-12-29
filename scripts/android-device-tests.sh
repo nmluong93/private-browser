@@ -6,7 +6,15 @@ set -euo pipefail
 mkdir -p /tmp/device
 trap 'adb logcat -d > /tmp/device/logcat.txt || true' EXIT
 cd "$(dirname "$0")/../shells/android"
-./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64
+if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
+  # Name the failing tests in the job log, not only in the uploaded report.
+  find app/build/outputs/androidTest-results -name 'TEST-*.xml' \
+    -exec grep -hE -A 25 '<testcase|<failure' {} + | cut -c1-400 | head -n 400 || true
+  echo "--- crashes and script errors"
+  adb logcat -d -s 'AndroidRuntime:E' 'GeckoConsole:E' 'TestRunner:*' 'DEBUG:F' 'libc:F' \
+    | tail -n 200 || true
+  exit 1
+fi
 
 ./gradlew -q :app:installDebug -Ppb.abis=x86_64
 shot() { sleep "$1"; adb exec-out screencap -p > "/tmp/device/$2.png"; }
