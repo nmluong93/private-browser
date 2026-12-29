@@ -276,6 +276,11 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     override fun cleanLink(tab: ULong, url: String, source: String) =
         core?.cleanLink(tab, url, source)
 
+    // A slow phone: pages so far loaded unfiltered, and the shield said so.
+    override fun onLateStart() {
+        core?.let { scope.launch { startShields(it, install = false) } }
+    }
+
     override fun onBlocked(tab: ULong, count: UInt) =
         onEngineEvent(EngineEventInfo.RequestsBlocked(tab, count))
 

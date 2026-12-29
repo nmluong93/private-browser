@@ -68,6 +68,19 @@ class BrowsingTest {
         rule.waitUntil(LOAD_MS) { history().any { it.startsWith(site.address) } }
     }
 
+    /**
+     * `scripts/android-device-tests.sh` runs this once more after a restart:
+     * Gecko then starts the extension only when the first tab opens.
+     */
+    @Test
+    fun regression_ads_are_blocked_after_a_long_look_at_the_start_page() {
+        Thread.sleep(QUIET_MS)
+        open(private = false)
+        val tab = waitForTab { it.title?.startsWith("done") == true }
+        assertEquals("done none true false", tab.title)
+        assertFalse("the shield must be on", browser.shieldsFailed)
+    }
+
     @Test
     fun a_private_page_is_not_in_history() {
         open(private = true)
@@ -136,6 +149,9 @@ class BrowsingTest {
     private companion object {
         const val START_MS = 60_000L
         const val LOAD_MS = 60_000L
+
+        /** Longer than the app waits for the extension. */
+        const val QUIET_MS = 17_000L
         val PAGE = """
             <!doctype html><meta charset="utf-8"><title>loading</title>
             <script src="/good.js"></script><script src="/ad-scroll.js"></script>

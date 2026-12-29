@@ -233,7 +233,9 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         )
 
     private fun whenProtected(load: () -> Unit) {
-        heldLoads?.add(load) ?: load()
+        val held = heldLoads ?: return load()
+        held.add(load)
+        delegates.pageWaits()
     }
 
     private fun tab(id: ULong) = tabs[id] ?: throw AdapterException.UnknownTab(id)

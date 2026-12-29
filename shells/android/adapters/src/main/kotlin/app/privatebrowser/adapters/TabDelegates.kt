@@ -39,6 +39,8 @@ class TabDelegates(
         shields.attach(tab)
     }
 
+    internal fun pageWaits() = shields.pageWaits()
+
     internal fun detach(tab: GeckoTab) {
         shields.detach(tab)
         with(tab.session) {

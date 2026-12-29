@@ -19,6 +19,9 @@ interface ShieldsHost {
     fun cleanLink(tab: ULong, url: String, source: String): String?
 
     fun onBlocked(tab: ULong, count: UInt)
+
+    /** The extension started after [ShieldsExtension.install] gave up. */
+    fun onLateStart()
 }
 
 /**
@@ -53,9 +56,11 @@ class ShieldsExtension : ShieldsAdapter {
     /**
      * Install the extension. The result completes once its background
      * script sees every request, or fails if it never says so.
+     *
+     * On every launch but the first, Gecko starts that script only once a
+     * tab is open, so the wait may last as long as the start page is shown.
      */
     fun install(runtime: GeckoRuntime): GeckoResult<Void> {
-        main.postDelayed({ failListening() }, READY_MS)
         runtime.webExtensionController.ensureBuiltIn(LOCATION, ID)
             .then { installed ->
                 val it = checkNotNull(installed)
@@ -71,11 +76,21 @@ class ShieldsExtension : ShieldsAdapter {
         return listening
     }
 
+    /** A page waits for the extension: from now on it has limited time. */
+    internal fun pageWaits() {
+        if (said || timed) return
+        timed = true
+        main.postDelayed({ failListening() }, READY_MS)
+    }
+
+    private var timed = false
     private var said = false
+    private var late = false
 
     private fun failListening() {
         if (said) return
         said = true
+        late = true
         listening.completeExceptionally(IllegalStateException("extension did not start"))
     }
 
@@ -177,6 +192,9 @@ class ShieldsExtension : ShieldsAdapter {
                     if (!said) {
                         said = true
                         listening.complete(null)
+                    } else if (late) {
+                        late = false
+                        host?.onLateStart()
                     }
                     GeckoResult.fromValue(true)
                 }

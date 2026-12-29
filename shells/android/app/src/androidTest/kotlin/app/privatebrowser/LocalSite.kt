@@ -7,10 +7,10 @@ import kotlin.concurrent.thread
 
 /** A small web site on the device itself, so tests need no network. */
 class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoCloseable {
-    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
     val requested = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<String>()
-    val address = "http://127.0.0.1:${socket.localPort}"
+    val address = "http://$HOST:${socket.localPort}"
 
     init {
         thread(isDaemon = true) {
@@ -50,6 +50,9 @@ class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoClos
     override fun close() = socket.close()
 
     private companion object {
+        // Still this device. EasyList turns part of its hiding off on
+        // 127.0.0.1 itself.
+        const val HOST = "127.0.0.2"
         const val TLS_HANDSHAKE = 0x16
     }
 }
