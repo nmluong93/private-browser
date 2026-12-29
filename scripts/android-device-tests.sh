@@ -11,7 +11,7 @@ if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
   find app/build/outputs/androidTest-results -name 'TEST-*.xml' \
     -exec grep -hE -A 25 '<testcase|<failure' {} + | cut -c1-400 | head -n 400 || true
   echo "--- crashes and script errors"
-  adb logcat -d -s 'AndroidRuntime:E' 'GeckoConsole:E' 'TestRunner:*' 'DEBUG:F' 'libc:F' \
+  adb logcat -d -s 'AndroidRuntime:E' 'GeckoConsole:E' 'DEBUG:F' 'libc:F' \
     | tail -n 200 || true
   exit 1
 fi

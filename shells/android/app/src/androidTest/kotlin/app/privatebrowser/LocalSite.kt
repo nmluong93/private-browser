@@ -23,10 +23,14 @@ class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoClos
 
     private fun answer(client: java.net.Socket) {
         client.soTimeout = 5_000
-        val lines = client.getInputStream().bufferedReader().lineSequence()
+        val input = client.getInputStream().buffered()
+        // A secure handshake: hang up at once, as a site without HTTPS
+        // does. The engine tries several times, so waiting adds up.
+        input.mark(1)
+        if (input.read() == TLS_HANDSHAKE) return
+        input.reset()
+        val lines = input.bufferedReader().lineSequence()
             .takeWhile { it.isNotEmpty() }.toList()
-        // A secure handshake is not a request line: hang up, as a site
-        // without HTTPS does.
         val path = lines.firstOrNull()?.takeIf { it.startsWith("GET ") }?.split(' ')?.get(1)
             ?: return
         requested += path
@@ -44,4 +48,8 @@ class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoClos
     }
 
     override fun close() = socket.close()
+
+    private companion object {
+        const val TLS_HANDSHAKE = 0x16
+    }
 }
