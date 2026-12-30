@@ -1028,8 +1028,10 @@ dependencies = [
  "ed25519-dalek",
  "pb-ports",
  "proptest",
+ "psl",
  "regex",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 

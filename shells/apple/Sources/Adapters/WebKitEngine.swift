@@ -38,6 +38,8 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
     }
 
     let blocker: ContentBlocker
+    /// Knows the dangerous sites. Its list is ready before `releaseLoads`.
+    @MainActor public var guardian: SiteGuard?
     @MainActor public weak var events: EngineEvents?
     @MainActor public weak var host: PageHost?
     /// The last deletion of website data; a Burn waits for it.
@@ -151,6 +153,13 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
         try onTab(id) { tab in
             tab.awaitingStart = false
             tab.requestedUrl = nil
+            if tab.refused, let page = tab.pageUrl {
+                // Away from the warning, to the page behind it as it is now.
+                tab.failed = false
+                tab.refused = false
+                report(.urlChanged(tab: id, url: page.absoluteString))
+                reportHistory(tab)
+            }
             if !tab.failed, let page = tab.pageUrl { tab.url = page.absoluteString }
             tab.view.stopLoading()
         }
@@ -247,6 +256,12 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
         ))
     }
 
+    /// Whether `url` is a dangerous site the user has not chosen to open.
+    @MainActor
+    func refuses(_ url: URL, in tab: WebKitTab) -> Bool {
+        guardian?.refuses(url: url.absoluteString, private: tab.isPrivate) == true
+    }
+
     @MainActor
     func signIn(for space: URLProtectionSpace, isPrivate: Bool) -> URLCredential? {
         signIns[SignIn(space: space, isPrivate: isPrivate)]
@@ -295,7 +310,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
             privateStore = store
             c.websiteDataStore = store
         }
-        // Would send parts of addresses to Google or Apple (ADR 0032).
+        // Would send parts of addresses to Google or Apple (ADR 0034).
         c.preferences.isFraudulentWebsiteWarningEnabled = false
         c.preferences.isElementFullscreenEnabled = true
         c.preferences.javaScriptCanOpenWindowsAutomatically = false

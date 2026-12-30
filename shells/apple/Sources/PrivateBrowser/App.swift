@@ -29,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
         return Browser(
             folder: support.appendingPathComponent("Private Browser"),
-            lists: resources.appendingPathComponent("filters")
+            lists: resources.appendingPathComponent("filters"),
+            dangerousSites: resources.appendingPathComponent("dangerous-sites.bin")
         )
     }()
 

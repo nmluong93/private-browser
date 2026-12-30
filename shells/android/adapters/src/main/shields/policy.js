@@ -45,6 +45,7 @@ function question(details) {
     url: details.url,
     page: topPage(details),
     kind: KINDS[details.type] || "other",
+    private: details.incognito === true,
   };
 }
 

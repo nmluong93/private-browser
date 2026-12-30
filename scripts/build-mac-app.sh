@@ -24,6 +24,7 @@ strip -x "$app/Contents/MacOS/PrivateBrowser"
 cp Mac/Info.plist "$app/Contents/"
 "$root/scripts/fetch-filter-lists.sh" "$apple/.build/lists/filters"
 cp -R "$apple/.build/lists/filters" "$app/Contents/Resources/filters"
+"$root/scripts/fetch-dangerous-sites.sh" "$app/Contents/Resources/dangerous-sites.bin"
 
 icons="$work/AppIcon.iconset"
 mkdir -p "$icons"

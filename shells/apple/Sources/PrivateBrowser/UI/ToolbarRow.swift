@@ -66,9 +66,9 @@ struct ToolbarRow: View {
 
     private var shield: some View {
         let on = tab.flatMap { browser.shields($0.id) }?.enabled ?? true
-        let failed = browser.shieldsFailed
+        let failed = browser.shieldsFailed || browser.warningsFailed
         let title: LocalizedStringKey =
-            failed ? "Ad blocking is off" : on ? "Shields on" : "Shields off for this site"
+            failed ? "Protection is not complete" : on ? "Shields on" : "Shields off for this site"
         return BarButton(
             title, failed ? "exclamationmark.shield" : on ? "shield.lefthalf.filled" : "shield.slash"
         ) { shieldsOpen = true }
@@ -109,7 +109,7 @@ private struct ShieldsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
-            if browser.shieldsFailed {
+            if browser.shieldsFailed || browser.warningsFailed {
                 Label(Words.shieldsFailed, systemImage: "exclamationmark.triangle")
             }
             if let tab = browser.active, let url = tab.url, let host = displayHost(url: url) {

@@ -1,4 +1,4 @@
-# 0032. The Mac shell
+# 0034. The Mac shell
 
 - Status: Accepted
 - Date: 2026-12-30
@@ -60,6 +60,12 @@ the Android shell (ADR 0029) cannot be repeated.
   release needs a Developer ID and notarization.
 
 There are no new dependencies.
+- **Dangerous sites are refused before WebKit asks for them** (ADR 0032):
+  main pages, frames and downloads, redirects included.
+- **Other apps open only after a question**, since a page can click its own
+  links. A page that got a no may not ask again.
+- **Site passwords live in memory here, not in WebKit**, which would keep them
+  through a Burn.
 
 ## Alternatives considered
 

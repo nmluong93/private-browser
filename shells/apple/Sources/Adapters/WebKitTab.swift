@@ -31,6 +31,9 @@ final class WebKitTab {
     /// Hosts the user chose to open over plain HTTP here.
     var httpChosen: Set<String> = []
     var failed = false
+    /// It failed because the app refused a dangerous site: the page behind
+    /// the warning is still there.
+    var refused = false
     /// The page's process died: WebKit has nothing to reload.
     var mustLoad = false
     var search: String?

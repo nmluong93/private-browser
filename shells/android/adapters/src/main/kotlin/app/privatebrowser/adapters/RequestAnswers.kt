@@ -15,13 +15,23 @@ import uniffi.pb_ffi.ResourceKind
  * Answers are JSON text: Gecko's reply channel carries plain values only and
  * drops an object without an error, which leaves the page waiting forever.
  */
-internal class RequestAnswers(private val matcher: RequestMatcherInterface) {
+internal class RequestAnswers(
+    private val matcher: RequestMatcherInterface,
+    /** `SiteGuard::refuses`: an address, and whether its tab is private. */
+    private val refuses: (String, Boolean) -> Boolean,
+) {
     /** The answer to one request, and whether it was blocked. */
     fun request(message: JSONObject): Pair<String, Boolean> {
         val url = message.optString("url")
         val page = message.optString("page")
-        val decision = matcher.decide(url, page, kind(message.optString("kind")))
+        val kind = kind(message.optString("kind"))
         val answer = JSONObject()
+        // Here too, because the engine's own question about frames may not
+        // come again for a redirect.
+        if (kind == ResourceKind.SUBDOCUMENT && refuses(url, message.optBoolean("private"))) {
+            return answer.put("block", true).toString() to true
+        }
+        val decision = matcher.decide(url, page, kind)
         when (decision) {
             RequestDecision.Allow -> return answer.toString() to false
             RequestDecision.Block -> answer.put("block", true)

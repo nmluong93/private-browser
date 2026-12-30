@@ -19,7 +19,7 @@ enum Words {
     static var downloaded: String { String(localized: "Saved in Downloads") }
     static var downloadFailed: String { String(localized: "The download failed. Try again.") }
     static var shieldsFailed: String {
-        String(localized: "Ad blocking could not start. Quit and reopen the app to try again.")
+        String(localized: "Ad blocking or site warnings could not start. Quit and reopen the app to try again.")
     }
     static var newTab: String { String(localized: "New tab") }
 
@@ -62,6 +62,11 @@ enum Words {
             return (
                 String(localized: "No secure version of this site"),
                 String(localized: "Without HTTPS, others on your network can see and change what you do on this site.")
+            )
+        case .dangerousSite:
+            return (
+                String(localized: "Dangerous site"),
+                String(localized: "This site is known for scams or harmful software. It may try to steal your passwords or money, so it was not opened.")
             )
         case .other: return (String(localized: "The page could not be opened"), retry)
         }

@@ -21,6 +21,14 @@ context = "when a page opens a new tab (ADR 0030)"
 budget_ns = 18_000                 # measured 5.8 µs for 3 requests
 context = "requests that match redirect rules (ADR 0014); product limit 0.1 ms per request"
 
+[benchmarks.dangerous_site_lookup_260k]
+budget_ns = 7_500                  # measured 2.3 µs
+context = "every page and frame load, on the engine's callback (ADR 0032)"
+
+[benchmarks.dangerous_sites_parse_260k]
+budget_ns = 1_800_000              # measured 0.53 ms
+context = "once per launch, in the background; the first page waits for it"
+
 [benchmarks.dispatch_activate_100_tabs]
 budget_ns = 400                    # measured 123 ns
 context = "every tab switch from the UI thread"

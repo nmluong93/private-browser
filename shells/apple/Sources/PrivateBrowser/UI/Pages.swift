@@ -44,7 +44,7 @@ struct StartPage: View {
             Message(
                 symbol: "shield.lefthalf.filled",
                 title: String(localized: "Private Browser"),
-                detail: browser.shieldsFailed
+                detail: browser.shieldsFailed || browser.warningsFailed
                     ? Words.shieldsFailed
                     : String(localized: "Ads and trackers are blocked on every page you open.")
             )
@@ -73,6 +73,7 @@ struct ErrorPage: View {
         switch page.error {
         case .offline: "wifi.slash"
         case .insecureConnection, .httpsUnavailable: "lock.open"
+        case .dangerousSite: "exclamationmark.octagon.fill"
         default: "exclamationmark.triangle"
         }
     }
@@ -84,6 +85,9 @@ struct ErrorPage: View {
         case .closeTab: Button("Close Tab") { browser.dispatch(.closeTab(tab: tab.id)) }
         case .continueOverHttp:
             Button("Open Without Security") { browser.continueOverHttp(tab.id) }
+        case .returnToPage: Button("Back") { browser.dispatch(.stop(tab: tab.id)) }
+        case .openDangerousSite:
+            Button("Open It Anyway") { browser.openDangerousSite(tab.id) }
         }
     }
 }

@@ -3,11 +3,15 @@ package app.privatebrowser
 import android.app.ActivityManager
 import android.app.Application
 import android.app.UiModeManager
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import app.privatebrowser.adapters.AndroidPlatform
 import app.privatebrowser.adapters.EngineEvents
 import app.privatebrowser.adapters.GeckoEngine
@@ -20,9 +24,12 @@ import app.privatebrowser.adapters.TabDelegates
 import java.io.File
 import java.util.TimeZone
 import kotlin.coroutines.resume
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -38,6 +45,7 @@ import uniffi.pb_ffi.BrowserCore
 import uniffi.pb_ffi.BrowserException
 import uniffi.pb_ffi.BrowserSnapshot
 import uniffi.pb_ffi.EngineEventInfo
+import uniffi.pb_ffi.ErrorActionKind
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
 import uniffi.pb_ffi.SuggestionInfo
@@ -64,6 +72,11 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     private val platform = AndroidPlatform(app)
     private val storage =
         Storage(File(app.noBackupFilesDir, "browser"), KeystoreSecureStore(app), platform)
+    private val engineFiles = EngineFiles(
+        listOf(File(app.filesDir, "mozilla"), app.cacheDir),
+        mark = File(app.noBackupFilesDir, "erase-engine-files"),
+        trash = File(app.noBackupFilesDir, "trash"),
+    )
     private val shields = ShieldsExtension()
     internal lateinit var runtime: GeckoRuntime
         private set
@@ -83,23 +96,46 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private var rulesFailed by mutableStateOf(false)
     private var blockerSilent by mutableStateOf(false)
+    private var warningsFailed by mutableStateOf(false)
     private var rulesWanted = 0
 
-    /** Ad blocking could not start; the shield says so. */
-    val shieldsFailed get() = rulesFailed || blockerSilent
+    /** Ad blocking or site warnings could not start; the shield says so. */
+    val shieldsFailed get() = rulesFailed || blockerSilent || warningsFailed
     var startFailed by mutableStateOf(false)
         private set
 
     /** Changes when settings or per-site choices do, to redraw them. */
     var revision by mutableIntStateOf(0)
         private set
-    private var pendingLink: String? = null
+    internal var pendingLink: String? = null
+        private set
+
+    /** Everything is being erased and the process ends: start nothing new. */
+    private var leaving = false
+
+    /**
+     * Ends the process; [relaunch] opens the app again. Tests, which share
+     * the process, replace this.
+     */
+    internal var endProcess: (relaunch: Boolean) -> Unit = { relaunch ->
+        if (relaunch) {
+            val again = Intent.makeRestartActivityTask(ComponentName(app, MainActivity::class.java))
+            // A link that arrived meanwhile opens in the new process.
+            pendingLink?.let { again.setAction(Intent.ACTION_VIEW).setData(Uri.parse(it)) }
+            app.startActivity(again)
+        }
+        exitProcess(0)
+    }
     private var started = false
     private var redrawPlanned = false
 
     fun start() {
         if (started) return
         started = true
+        engineFiles.eraseIfMarked()?.let { erased ->
+            notice = Notice(if (erased) R.string.burn_done else R.string.burn_incomplete)
+        }
+        scope.launch(Dispatchers.IO) { engineFiles.emptyTrash() }
         videos.cleanUp()
         runtime = createRuntime(app)
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
@@ -127,6 +163,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         core.setLiveTabLimit(liveTabs())
         val launch = core.onLaunch(saved.session, saved.burnPending)
         applyFingerprinting(core.policy())
+        eraseOnExit(core.policy())
         applyTheme(core.theme())
         this.core = core
         snapshot = launch.snapshot
@@ -148,10 +185,20 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         }
     }
 
-    /** Install the blocker, then let pages load; the lists compile meanwhile. */
+    /**
+     * Install the blocker and read the dangerous sites, then let pages load;
+     * the filter lists compile meanwhile.
+     */
     private suspend fun startShields(core: BrowserCore) {
         scope.launch { prepareRules(core) }
+        val guard = core.siteGuard()
+        engine.guard = guard
+        shields.guard = guard
+        val warnings = scope.async(Dispatchers.IO) {
+            runCatching { guard.load(FilterLists.dangerousSites(app.assets)) }.isSuccess
+        }
         blockerSilent = !shields.install(runtime).await()
+        warningsFailed = !warnings.await()
         // Nothing else may do this: a page must not load before the blocker
         // listens, unless it never does.
         engine.releaseLoads()
@@ -209,6 +256,17 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     fun continueOverHttp(tab: ULong) = guarded { it.continueOverHttp(tab) }
 
+    fun openDangerousSite(tab: ULong) = guarded { it.openDangerousSite(tab) }
+
+    /** Away from the warning, the way its main button goes. */
+    fun leaveWarning(tab: ULong) {
+        val action = core?.errorPage(tab)?.primary ?: return
+        dispatch(
+            if (action == ErrorActionKind.RETURN_TO_PAGE) BrowserCommand.Stop(tab)
+            else BrowserCommand.CloseTab(tab)
+        )
+    }
+
     fun setShields(tab: ULong, enabled: Boolean) {
         guarded { it.setSiteShields(tab, enabled); it.dispatch(BrowserCommand.Reload(tab)) }
         saveSettings()
@@ -219,6 +277,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val relist = policy.hideCookieBanners != core.policy().hideCookieBanners
         guarded { it.setPolicy(policy); it.snapshot() }
         applyFingerprinting(policy)
+        eraseOnExit(policy)
         saveSettings()
         revision++
         scope.launch {
@@ -237,23 +296,67 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     suspend fun <T> withData(block: (uniffi.pb_ffi.BrowserData) -> T): T? =
         runCatching { storage.withData(block) }.getOrNull()
 
-    /** Close every tab and erase history, website data and permissions. */
+    /**
+     * Close every tab and erase history, website data and permissions. Ends
+     * in a new process, because only that lets go of Gecko's files.
+     */
     fun burn() {
         val core = core ?: return
+        if (leaving) return
+        leaving = true
         scope.launch {
-            videos.cancelAll()
+            val planned = runCatching {
+                engineFiles.eraseBeforeNextStart(EngineFiles.Reason.BURN)
+            }.isSuccess
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
+            // Can take seconds, so only once both marks are on disk: the
+            // next start finishes the Burn if the app is closed meanwhile.
+            stopDownloads()
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
-            val ok = finishBurn(core, burned) && marked
-            notice = Notice(if (ok) R.string.burn_done else R.string.burn_incomplete)
+            finishBurn(core, burned)
+            if (marked && planned) {
+                // Whatever is not erased yet, the next start finishes and
+                // reports, or says that it could not.
+                eraseAndLeave()
+            } else {
+                notice = Notice(R.string.burn_incomplete)
+                stay()
+            }
             refresh()
         }
+    }
+
+    /** Both kinds at once, as each may wait for a server. */
+    private suspend fun stopDownloads() = coroutineScope {
+        launch { page.cancelDownloads() }
+        launch { videos.cancelAll() }
     }
 
     private suspend fun finishBurn(core: BrowserCore, cleared: Boolean): Boolean {
         val engineCleared = engine.lastClear?.await() ?: true
         return storage.finishBurn(core.exportSettings(), cleared && engineCleared)
+    }
+
+    /** Gone at once; the next start erases what Gecko still writes. */
+    private suspend fun eraseAndLeave() {
+        withContext(Dispatchers.IO) { engineFiles.erase() }
+        val visible = page.activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED)
+        endProcess(visible == true)
+    }
+
+    private fun stay() {
+        leaving = false
+        pendingLink?.let(::openLink)
+        pendingLink = null
+    }
+
+    /** Also covers an app that Android stops without a word. */
+    private fun eraseOnExit(policy: PolicyInfo) {
+        runCatching {
+            if (policy.clearOnExit) engineFiles.eraseBeforeNextStart(EngineFiles.Reason.EXIT)
+            else engineFiles.keep()
+        }
     }
 
     fun forgetSite(url: String) {
@@ -273,7 +376,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     /** A link from another app. */
     fun openLink(url: String) {
-        if (core == null) pendingLink = url
+        if (core == null || leaving) pendingLink = url
         else dispatch(BrowserCommand.OpenTab(url, false))
     }
 
@@ -286,7 +389,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     /** The app may be stopped any time after this: save the open tabs. */
     fun onBackground() {
         val core = core ?: return
-        if (core.policy().clearOnExit) return
+        if (leaving || core.policy().clearOnExit) return
         val session = core.exportSession()
         scope.launch { runCatching { storage.save(SealedFileKind.SESSION, session) } }
     }
@@ -294,11 +397,15 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     /** The user closed the app, rather than leaving it in the background. */
     fun onExit() {
         val core = core ?: return
+        if (leaving) return
         val plan = core.onExit()
         refresh()
-        if (plan.clearHistory) scope.launch {
-            videos.cancelAll()
+        if (!plan.clearHistory) return
+        leaving = true
+        scope.launch {
+            stopDownloads()
             finishBurn(core, plan.websiteDataCleared)
+            eraseAndLeave()
         }
     }
 
@@ -380,6 +487,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private fun guarded(block: (BrowserCore) -> BrowserSnapshot) {
         val core = core ?: return
+        if (leaving) return
         try {
             snapshot = block(core)
             forgetRefused()

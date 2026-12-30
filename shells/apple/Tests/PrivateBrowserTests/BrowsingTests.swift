@@ -1,5 +1,6 @@
 import AppKit
 import CoreBindings
+import CryptoKit
 import SwiftUI
 import WebKit
 import XCTest
@@ -43,14 +44,19 @@ final class BrowsingTests: XCTestCase {
     }
 
     private func makeBrowser() async throws -> Browser {
+        // As tools/lists/dangerous.py writes it.
+        let sites = lists.appendingPathComponent("sites.bin")
+        let name = SHA256.hash(data: Data("dangerous-site.test".utf8)).prefix(8)
+        try (Data("PBSITES1".utf8) + Data(name)).write(to: sites)
         let b = Browser(
-            folder: folder, lists: lists, keychain: keychain,
+            folder: folder, lists: lists, dangerousSites: sites, keychain: keychain,
             blocker: ContentBlocker(folder: try temporaryFolder())
         )
         await b.start()
         XCTAssertFalse(b.startFailed)
         try await until("the blocker is ready") { !b.shieldsUpdating }
         XCTAssertFalse(b.shieldsFailed)
+        XCTAssertFalse(b.warningsFailed)
         return b
     }
 
@@ -227,6 +233,30 @@ final class BrowsingTests: XCTestCase {
         XCTAssertEqual(bar.stringValue, "half typed")
         browser.dispatch(.openTab(url: nil, private: false))
         try await until("it lets go") { bar.stringValue == "" }
+    }
+
+    func test_a_dangerous_site_is_refused_until_the_user_insists() async throws {
+        try await openSite()
+        let tab = browser.snapshot.active!
+        _ = try await js("location.href = 'https://login.dangerous-site.test/'; 1")
+        try await until("the warning shows") { self.browser.active?.loadError == .dangerousSite }
+        let page = try XCTUnwrap(browser.core?.errorPage(tab: tab))
+        XCTAssertEqual(page.primary, .returnToPage)
+        XCTAssertEqual(page.secondary, .openDangerousSite)
+
+        browser.dispatch(.stop(tab: tab))
+        try await until("the page is back") { self.browser.active?.loadError == nil }
+        XCTAssertEqual(browser.active?.url, site.address + "/")
+        let title = try await js("document.title") as? String
+        XCTAssertEqual(title, "Home")
+
+        browser.submit("https://dangerous-site.test/")
+        try await until("it warns again") { self.browser.active?.loadError == .dangerousSite }
+        browser.openDangerousSite(tab)
+        // The name never exists, so trying to open it fails another way.
+        try await until("it was tried") {
+            self.browser.active?.loadError.map { $0 != .dangerousSite } ?? false
+        }
     }
 
     func test_a_page_can_change_its_own_address() async throws {

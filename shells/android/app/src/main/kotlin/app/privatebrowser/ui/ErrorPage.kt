@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,7 +26,13 @@ import uniffi.pb_ffi.TabInfo
 @Composable
 fun ErrorPage(browser: Browser, tab: TabInfo) {
     val page = browser.core?.errorPage(tab.id) ?: return
-    Surface(Modifier.fillMaxSize()) {
+    val danger = page.error == LoadErrorKind.DANGEROUS_SITE
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxSize(),
+        color = if (danger) colors.errorContainer else colors.surface,
+        contentColor = if (danger) colors.onErrorContainer else colors.onSurface,
+    ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
             verticalArrangement = Arrangement.spacedBy(Space.medium, androidx.compose.ui.Alignment.CenterVertically),
@@ -37,7 +44,10 @@ fun ErrorPage(browser: Browser, tab: TabInfo) {
             Text(stringResource(advice(page.error)))
             Button({ act(browser, tab, page.primary) }) { Text(stringResource(label(page.primary))) }
             page.secondary?.let {
-                TextButton({ act(browser, tab, it) }) { Text(stringResource(label(it))) }
+                val text =
+                    if (danger) ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)
+                    else ButtonDefaults.textButtonColors()
+                TextButton({ act(browser, tab, it) }, colors = text) { Text(stringResource(label(it))) }
             }
         }
     }
@@ -48,13 +58,16 @@ private fun act(browser: Browser, tab: TabInfo, action: ErrorActionKind) = when 
     ErrorActionKind.GO_BACK -> browser.dispatch(BrowserCommand.GoBack(tab.id))
     ErrorActionKind.CLOSE_TAB -> browser.dispatch(BrowserCommand.CloseTab(tab.id))
     ErrorActionKind.CONTINUE_OVER_HTTP -> browser.continueOverHttp(tab.id)
+    ErrorActionKind.RETURN_TO_PAGE -> browser.leaveWarning(tab.id)
+    ErrorActionKind.OPEN_DANGEROUS_SITE -> browser.openDangerousSite(tab.id)
 }
 
 private fun label(action: ErrorActionKind) = when (action) {
     ErrorActionKind.RETRY -> R.string.action_retry
-    ErrorActionKind.GO_BACK -> R.string.action_back
+    ErrorActionKind.GO_BACK, ErrorActionKind.RETURN_TO_PAGE -> R.string.action_back
     ErrorActionKind.CLOSE_TAB -> R.string.action_close_tab
     ErrorActionKind.CONTINUE_OVER_HTTP -> R.string.action_http
+    ErrorActionKind.OPEN_DANGEROUS_SITE -> R.string.action_dangerous
 }
 
 private fun title(error: LoadErrorKind) = when (error) {
@@ -64,6 +77,7 @@ private fun title(error: LoadErrorKind) = when (error) {
     LoadErrorKind.TIMED_OUT -> R.string.load_timeout
     LoadErrorKind.INSECURE_CONNECTION -> R.string.load_insecure
     LoadErrorKind.HTTPS_UNAVAILABLE -> R.string.load_https
+    LoadErrorKind.DANGEROUS_SITE -> R.string.load_dangerous
     LoadErrorKind.OTHER -> R.string.load_other
 }
 
@@ -74,4 +88,5 @@ private fun advice(error: LoadErrorKind) = when (error) {
         R.string.load_retry_advice
     LoadErrorKind.INSECURE_CONNECTION -> R.string.load_insecure_advice
     LoadErrorKind.HTTPS_UNAVAILABLE -> R.string.load_https_advice
+    LoadErrorKind.DANGEROUS_SITE -> R.string.load_dangerous_advice
 }

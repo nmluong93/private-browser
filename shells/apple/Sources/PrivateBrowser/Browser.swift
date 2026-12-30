@@ -26,6 +26,7 @@ final class Browser {
     @ObservationIgnored private let platform: MacPlatform
     @ObservationIgnored private let storage: Storage
     @ObservationIgnored private let lists: FilterLists
+    @ObservationIgnored private let dangerousSites: URL
 
     /// Nil until the core has started.
     private(set) var core: BrowserCore?
@@ -35,6 +36,8 @@ final class Browser {
     private(set) var startFailed = false
     /// Ad blocking could not start; the shield says so.
     private(set) var shieldsFailed = false
+    /// Dangerous sites open without a warning; the shield says so.
+    private(set) var warningsFailed = false
     /// New blocking rules are on their way.
     private(set) var shieldsUpdating = false
     /// Changes when settings, bookmarks or per-site choices do.
@@ -47,17 +50,19 @@ final class Browser {
     var findOpen = false
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var warnings: Task<Void, Never>?
     @ObservationIgnored private var redrawPlanned = false
     @ObservationIgnored private var rulesWanted = 0
     @ObservationIgnored private var pendingLinks: [String] = []
     @ObservationIgnored private var memory: DispatchSourceMemoryPressure?
 
     init(
-        folder: URL, lists: URL, keychain: String = "app.privatebrowser.mac",
+        folder: URL, lists: URL, dangerousSites: URL, keychain: String = "app.privatebrowser.mac",
         blocker: ContentBlocker = ContentBlocker()
     ) {
         self.blocker = blocker
         self.lists = FilterLists(folder: lists)
+        self.dangerousSites = dangerousSites
         platform = MacPlatform(folder: folder)
         storage = Storage(
             folder: folder, secrets: KeychainStore(service: keychain), platform: platform
@@ -119,6 +124,7 @@ final class Browser {
         let launch = try core.onLaunch(savedSession: saved.session, burnPending: saved.burnPending)
         self.core = core
         snapshot = launch.snapshot
+        startWarnings(core)
         Task { await startShields(core) }
         watchMemory()
         if launch.clearHistory {
@@ -141,7 +147,7 @@ final class Browser {
     /// the first run the ones compiled now. They wait no longer than that:
     /// if there are no rules, the shield says so.
     private func startShields(_ core: BrowserCore) async {
-        if await blocker.restore() { engine.releaseLoads() }
+        if await blocker.restore() { await releaseLoads() }
         await prepareRules(core)
     }
 
@@ -163,6 +169,24 @@ final class Browser {
         guard mine == rulesWanted else { return }
         shieldsFailed = !(installed && inForce)
         shieldsUpdating = false
+        await releaseLoads()
+    }
+
+    /// Read the list of dangerous sites (ADR 0032).
+    private func startWarnings(_ core: BrowserCore) {
+        let site = core.siteGuard()
+        engine.guardian = site
+        let file = dangerousSites
+        warnings = Task {
+            let ready = await Task.detached(priority: .userInitiated) {
+                (try? site.load(list: Data(contentsOf: file))) != nil
+            }.value
+            warningsFailed = !ready
+        }
+    }
+
+    private func releaseLoads() async {
+        await warnings?.value
         engine.releaseLoads()
     }
 
@@ -225,6 +249,10 @@ final class Browser {
             input: input, private: isPrivate, currentTab: snapshot.active, saved: saved,
             limit: Self.suggestions
         )
+    }
+
+    func openDangerousSite(_ tab: UInt64) {
+        guarded { try $0.openDangerousSite(tab: tab) }
     }
 
     func continueOverHttp(_ tab: UInt64) {

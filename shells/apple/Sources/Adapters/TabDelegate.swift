@@ -103,6 +103,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
     /// The error page stands under `url`, the address that failed.
     private func fail(_ url: String?, _ kind: LoadErrorKind) {
         tab.failed = true
+        tab.refused = kind == .dangerousSite
         tab.awaitingStart = false
         tab.provisional = false
         if let url {
@@ -133,9 +134,12 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
             let safe = mayDownload(
                 url, httpsOnly: engine.httpsOnly, httpAllowedHost: tab.httpHost
             )
-            return safe ? .download : .cancel
+            return safe && !engine.refuses(url, in: tab) ? .download : .cancel
         }
-        guard frame.isMainFrame else { return frameMayLoad(url) ? .allow : .cancel }
+        guard frame.isMainFrame else {
+            // A dangerous page inside another one stays empty.
+            return frameMayLoad(url) && !engine.refuses(url, in: tab) ? .allow : .cancel
+        }
 
         let address = url.absoluteString
         let fromCore = tab.awaitingStart && address == tab.requestedUrl
@@ -157,6 +161,12 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         )
         switch sorted {
         case .proceed:
+            // Asked for every page: typed, clicked or redirected to.
+            if engine.refuses(url, in: tab) {
+                tab.replaced = true
+                fail(address, .dangerousSite)
+                return .cancel
+            }
             guard !fromCore, action.request.httpMethod ?? "GET" == "GET",
                 action.navigationType == .linkActivated || action.navigationType == .other,
                 let clean = engine.events?.cleanLink(
@@ -257,6 +267,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         tab.currentLoad = navigation
         tab.provisional = true
         tab.failed = false
+        tab.refused = false
         tab.mustLoad = false
         tab.replaced = false
         tab.search = nil
