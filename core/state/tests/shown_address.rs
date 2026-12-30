@@ -119,16 +119,26 @@ fn a_page_cannot_take_over_the_address_the_user_is_loading() {
 }
 
 #[test]
-fn a_failed_address_stays_for_a_retry_but_not_for_going_back() {
+fn regression_a_retry_never_puts_the_old_page_under_the_failed_address() {
     let (mut s, t) = on_page();
     s.apply(navigate(t, BANK)).unwrap();
     send(&mut s, failed(t));
     assert_eq!(shown(&s, t), Some(BANK));
     s.apply(Command::Reload(t)).unwrap();
+    assert_eq!(shown(&s, t), Some(PAGE), "the error page is gone");
+    assert_eq!(s.tab(t).unwrap().loading_url(), Some(BANK));
     send(&mut s, EngineEvent::LoadStarted(t));
-    assert_eq!(shown(&s, t), Some(BANK));
+    assert_eq!(shown(&s, t), Some(PAGE));
     send(&mut s, failed(t));
     assert_eq!(shown(&s, t), Some(BANK));
+
+    s.apply(Command::SetDesktopMode {
+        tab: t,
+        desktop: true,
+    })
+    .unwrap();
+    assert_eq!(shown(&s, t), Some(PAGE));
+    send(&mut s, failed(t));
 
     send(
         &mut s,
@@ -140,6 +150,15 @@ fn a_failed_address_stays_for_a_retry_but_not_for_going_back() {
     );
     s.apply(Command::GoBack(t)).unwrap();
     assert_eq!(shown(&s, t), Some(PAGE));
+}
+
+#[test]
+fn reloading_during_a_load_goes_back_to_the_page_on_screen() {
+    let (mut s, t) = on_page();
+    s.apply(navigate(t, BANK)).unwrap();
+    s.apply(Command::Reload(t)).unwrap();
+    assert_eq!(shown(&s, t), Some(PAGE));
+    assert_eq!(s.tab(t).unwrap().loading_url(), Some(PAGE));
 }
 
 #[test]

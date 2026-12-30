@@ -71,6 +71,8 @@ fn a_shell_can_load_what_a_page_asked_for_without_showing_its_address() {
     assert_eq!(snap.tabs[0].url.as_deref(), Some(page));
     core.handle_engine_event(EngineEventInfo::LoadingUrl { tab, url });
     assert_eq!(core.snapshot().tabs[0].url.as_deref(), Some(page));
+    let shown = pb_ffi::display_host("https://www.a.example:81/b.example".into());
+    assert_eq!(shown.as_deref(), Some("a.example:81"));
 }
 
 #[test]

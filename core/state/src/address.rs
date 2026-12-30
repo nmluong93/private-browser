@@ -80,9 +80,16 @@ impl Tab {
         }
     }
 
-    /// Load the address of the error page again.
-    pub(crate) fn retry_address(&mut self) {
-        self.address.loading.clone_from(&self.url);
+    /// The tab reloads: the failed address, or else the page on screen.
+    /// Either way that page is what the user sees until the new one shows,
+    /// also when an error page covered it.
+    pub(crate) fn reload_address(&mut self) {
+        self.address.loading = if self.load_error.is_some() {
+            self.url.clone()
+        } else {
+            None
+        };
+        self.show_page_address();
     }
 
     /// The engine view is gone, and its page with it.

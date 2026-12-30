@@ -358,6 +358,10 @@ mod tests {
                 tab,
                 url: String::new(),
             },
+            EngineEvent::LoadingUrl {
+                tab,
+                url: String::new(),
+            },
             EngineEvent::TitleChanged {
                 tab,
                 title: String::new(),
@@ -370,5 +374,14 @@ mod tests {
             EngineEvent::RequestsBlocked { tab, count: 1 },
         ];
         assert!(events.iter().all(|e| e.tab() == tab));
+    }
+
+    #[test]
+    fn the_address_of_a_load_is_never_printed() {
+        let e = EngineEvent::LoadingUrl {
+            tab: TabId(4),
+            url: "https://secret.example/".into(),
+        };
+        assert_eq!(format!("{e:?}"), "LoadingUrl(4)");
     }
 }

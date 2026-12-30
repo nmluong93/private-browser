@@ -234,9 +234,47 @@ pub fn site_host(url: &str) -> Option<String> {
     Some(host.to_ascii_lowercase())
 }
 
+/// What the address bar shows for a page: its [`site_host`], with the port
+/// when that is not the scheme's usual one (another server). Never any
+/// other part of the URL, which the page chooses. `None` for non-web URLs.
+pub fn display_host(url: &str) -> Option<String> {
+    let mut host = site_host(url)?;
+    if let Some(port) = Url::parse(url).ok()?.port() {
+        host.push(':');
+        host.push_str(&port.to_string());
+    }
+    Some(host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regression_an_unusual_port_is_shown() {
+        let shown = |u: &str| display_host(u).unwrap();
+        assert_eq!(shown("http://meet.example:81/room"), "meet.example:81");
+        assert_eq!(shown("https://www.meet.example:8443/"), "meet.example:8443");
+        assert_eq!(shown("https://meet.example:80/"), "meet.example:80");
+        assert_eq!(shown("https://meet.example:443/"), "meet.example");
+        assert_eq!(shown("http://www.meet.example:80/a"), "meet.example");
+    }
+
+    #[test]
+    fn regression_a_page_cannot_put_its_path_in_the_address_bar() {
+        for url in [
+            "https://evil.example/a|/www.bank.example",
+            "https://evil.example/%/www.bank.example",
+            "https://bank.example@evil.example/",
+            "https://evil.example/#^www.bank.example",
+        ] {
+            assert_eq!(display_host(url).as_deref(), Some("evil.example"));
+        }
+        let odd = display_host("https://my_evil.example/www.bank.example");
+        assert_eq!(odd.as_deref(), Some("my_evil.example"));
+        assert_eq!(display_host("blob:https://bank.example/1"), None);
+        assert_eq!(display_host("not an address"), None);
+    }
 
     fn p() -> PrivacyPolicy {
         PrivacyPolicy::default()

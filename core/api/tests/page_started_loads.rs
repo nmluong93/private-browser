@@ -157,6 +157,7 @@ fn a_link_to_plain_http_is_upgraded_and_can_fall_back() {
     );
     b.core.continue_over_http(tab).unwrap();
     assert_eq!(last_load(&b).as_deref(), Some("http://old.example/a"));
+    assert_eq!(url_of(&b, tab).as_deref(), Some(EVIL), "until it shows");
 }
 
 #[test]
