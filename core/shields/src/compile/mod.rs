@@ -10,6 +10,7 @@ use pb_ports::{RuleFormat, RulePayload};
 use crate::{BlockingStrategy, Error, FilterList, Matcher, SiteExceptions};
 
 pub use gecko::{MAX_GECKO_REGEX_RULES, MAX_GECKO_RULES};
+pub(crate) use gecko::{is_cosmetic, split_options};
 pub use webkit::MAX_WEBKIT_RULES;
 
 /// Filter lists turned into what the chosen strategy needs.

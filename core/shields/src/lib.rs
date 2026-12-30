@@ -18,6 +18,7 @@ mod exceptions;
 mod list;
 mod matcher;
 mod param_rules;
+mod popup;
 mod redirect;
 mod request;
 mod scriptlet;
@@ -32,7 +33,9 @@ pub use compile::{
     Compiled, MAX_GECKO_REGEX_RULES, MAX_GECKO_RULES, MAX_WEBKIT_RULES, compile,
     with_site_exceptions,
 };
-pub use cosmetic::{MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, PageCosmetics};
+pub use cosmetic::{
+    MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_PROCEDURAL_RULES, PageCosmetics,
+};
 pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
 pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};

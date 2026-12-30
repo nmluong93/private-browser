@@ -53,7 +53,7 @@ class TabDelegates(
         }
     }
 
-    private class Navigation(val tab: GeckoTab, val engine: GeckoEngine) :
+    private inner class Navigation(val tab: GeckoTab, val engine: GeckoEngine) :
         GeckoSession.NavigationDelegate {
         override fun onLoadRequest(
             session: GeckoSession,
@@ -88,7 +88,10 @@ class TabDelegates(
         // without a link back to the page that opened it.
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
             if (uri.startsWith("https://") || uri.startsWith("http://")) {
-                engine.events?.onNewTabRequested(uri, tab.private)
+                shields.checkPopup(uri, (tab.pageUrl ?: tab.url).orEmpty()) { blocked ->
+                    if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
+                    else engine.events?.onNewTabRequested(uri, tab.private)
+                }
             }
             return null
         }

@@ -68,7 +68,9 @@ jobs:
       - name: Architecture rules
         run: python3 ../scripts/check_architecture.py
       - name: Script tests
-        run: python3 ../scripts/test_check_bench_budgets.py
+        run: |
+          python3 ../scripts/test_check_bench_budgets.py
+          python3 ../tools/lists/test_prepare.py
       # pb-ffi may not forbid `unsafe` crate-wide because UniFFI generates
       # it (ADR 0005); hand-written code there must still have none.
       - name: No hand-written unsafe in pb-ffi

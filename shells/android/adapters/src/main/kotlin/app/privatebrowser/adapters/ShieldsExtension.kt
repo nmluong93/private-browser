@@ -140,6 +140,21 @@ class ShieldsExtension : ShieldsAdapter {
         return result
     }
 
+    /** Tell [decided] whether [opener]'s page may not open [url] in a new tab. */
+    internal fun checkPopup(url: String, opener: String, decided: (blocked: Boolean) -> Unit) {
+        val run = { ready: RequestAnswers? ->
+            if (ready == null) {
+                decided(false)
+            } else {
+                worker.execute {
+                    val blocked = runCatching { ready.blocksPopup(url, opener) }.getOrDefault(false)
+                    main.post { decided(blocked) }
+                }
+            }
+        }
+        if (released) run(answers) else waiting.hold(run) { decided(true) }
+    }
+
     private fun bind(tab: GeckoTab, extensionTab: Int) {
         tabs.forEach { if (it !== tab && it.extensionTab == extensionTab) it.extensionTab = null }
         tab.extensionTab = extensionTab
