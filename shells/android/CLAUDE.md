@@ -31,6 +31,13 @@ its Kotlin bindings and downloads the pinned filter lists.
 ../../scripts/android-device-tests.sh            # on a running emulator
 ```
 
+- After changing a dependency, refresh its checksums and review the diff:
+  `./gradlew --write-verification-metadata sha256 testDebugUnitTest
+  :app:lintDebug :app:assembleDebug :app:assembleRelease
+  :app:assembleDebugAndroidTest`. For AGP, also keep the `aapt2` entries for
+  macOS and Windows.
+- `UrlChanged` is only for the page on screen; a load that a page starts is
+  `LoadingUrl` or `NavigateFromPage`. The address bar depends on it.
 - GeckoView and the core are called on the main thread only; compiling
   rules, matching requests and storage run on their own threads.
 - Engine callbacks may arrive inside a core call: report them with

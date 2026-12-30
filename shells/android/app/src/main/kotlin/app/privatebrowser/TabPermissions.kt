@@ -92,8 +92,9 @@ class TabPermissions(
 
     private fun ask(kind: PermissionKind, done: (Boolean) -> Unit) {
         val core = browser.core ?: return done(false)
-        // The page the user sees asks, also for a frame inside it.
-        val url = browser.snapshot.tabs.firstOrNull { it.id == tab }?.url ?: return done(false)
+        // The page on screen asks, also for a frame inside it. Not the tab's
+        // address: that may already be the next page's.
+        val url = browser.engine.pageUrl(tab) ?: return done(false)
         val prompt = try {
             core.permissionPrompt(tab, kind, url)
         } catch (_: BrowserException) {
@@ -106,8 +107,10 @@ class TabPermissions(
                 if (browser.snapshot.active != tab) return done(false)
                 page.cancelAsk()
                 page.ask = Ask.Permission(prompt.site, kind) { answer ->
+                    // The page may have changed while the question was open.
+                    val now = browser.engine.pageUrl(tab).orEmpty()
                     val granted = runCatching {
-                        core.answerPermission(tab, kind, url, prompt.site, answer)
+                        core.answerPermission(tab, kind, now, prompt.site, answer)
                     }.getOrDefault(false)
                     if (answer == PermissionAnswerKind.ALLOW_ALWAYS ||
                         answer == PermissionAnswerKind.NEVER

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.InetAddress
+import java.net.ServerSocket
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,6 +44,7 @@ class BrowsingTest {
         site = LocalSite(
             mapOf(
                 "/" to ("text/html" to PAGE),
+                "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
             )
@@ -118,14 +121,64 @@ class BrowsingTest {
         rule.onNodeWithText(app.getString(R.string.private_label)).assertIsDisplayed()
     }
 
+    @Test
+    fun regression_a_page_cannot_show_another_address_while_a_load_hangs() {
+        // Both ways out of a page: plain HTTP to another host goes through
+        // the core, another port of an allowed host straight to the engine.
+        for (host in listOf("127.0.0.3", "127.0.0.2")) {
+            ServerSocket(0, 5, InetAddress.getByName(host)).use { silent ->
+                silent.soTimeout = LOAD_MS.toInt()
+                val target = "$host:${silent.localPort}"
+                open(private = false, path = "/leave?$target")
+                silent.accept().use { // the load hangs from here on
+                    rule.waitForIdle()
+                    val tab = waitForTab { it.loading }
+                    val shown = tab.url.orEmpty()
+                    assertTrue("shows $shown", shown.startsWith(site.address))
+                    val page = onMainGet { browser.engine.pageUrl(tab.id) }
+                    assertTrue("asks as $page", page.orEmpty().startsWith(site.address))
+                }
+            }
+            onMain { browser.dispatch(BrowserCommand.Burn) }
+            site.requested.clear()
+        }
+    }
+
+    @Test
+    fun regression_a_private_tab_asks_before_another_app_opens() {
+        onMain { browser.dispatch(BrowserCommand.OpenTab(null, true)) }
+        val tab = checkNotNull(browser.snapshot.active)
+        onMain { browser.onExternalLink(tab, "tel:123") }
+        rule.onNodeWithText(app.getString(R.string.other_app_title)).assertIsDisplayed()
+        rule.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        rule.onNodeWithText(app.getString(R.string.other_app_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun regression_the_keyboard_must_not_learn_addresses() {
+        rule.onNodeWithText(app.getString(R.string.address_hint)).performClick()
+        rule.onNode(hasSetTextAction()).performClick()
+        val flag = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        rule.waitUntil(LOAD_MS) { imeOptions().any { it and flag != 0 } }
+    }
+
+    /** What the keyboard was told about the fields it served. */
+    private fun imeOptions(): List<Int> {
+        val out = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
+        val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(out)
+            .bufferedReader().use { it.readText() }
+        return Regex("imeOptions=0x([0-9a-f]+)").findAll(dump)
+            .map { it.groupValues[1].toLong(16).toInt() }.toList()
+    }
+
     private fun screenIsHidden(): Boolean {
         val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
         return rule.activity.window.attributes.flags and flag != 0
     }
 
     /** Open the site: refused without HTTPS first, then allowed by a tap. */
-    private fun open(private: Boolean) {
-        onMain { browser.dispatch(BrowserCommand.OpenTab(site.address + "/", private)) }
+    private fun open(private: Boolean, path: String = "/") {
+        onMain { browser.dispatch(BrowserCommand.OpenTab(site.address + path, private)) }
         waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
         assertTrue("nothing goes over plain HTTP before the tap", site.requested.isEmpty())
         rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
@@ -152,12 +205,28 @@ class BrowsingTest {
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
+    private fun <T> onMainGet(block: () -> T): T {
+        var result: T? = null
+        onMain { result = block() }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
     private companion object {
         const val START_MS = 60_000L
         const val LOAD_MS = 60_000L
 
         /** Longer than the app waits for the extension. */
         const val QUIET_MS = 17_000L
+        /** Leaves for the address in its query once it is on screen. */
+        val LEAVE = """
+            <!doctype html><meta charset="utf-8"><title>leave</title><p>Hello</p>
+            <script>
+              addEventListener("load", () => setTimeout(() => {
+                location.href = "http://" + location.search.slice(1) + "/";
+              }, 500));
+            </script>
+        """.trimIndent()
         val PAGE = """
             <!doctype html><meta charset="utf-8"><title>loading</title>
             <script src="/good.js"></script><script src="/ad-scroll.js"></script>

@@ -26,8 +26,18 @@ pub enum Command {
     CloseTab(TabId),
     /// Focus a tab. A discarded tab is reopened in the engine and reloaded.
     ActivateTab(TabId),
-    /// Load a URL in a tab.
+    /// Load a URL the user chose in a tab; its address shows at once.
     Navigate {
+        /// Target tab.
+        tab: TabId,
+        /// URL to load, already cleaned by the caller.
+        url: String,
+    },
+    /// Load a URL that the page in the tab asked for (a link, a script).
+    /// Like [`Command::Navigate`], but the tab keeps showing the page's own
+    /// address until the engine shows the new page, so a page cannot stand
+    /// under an address it does not have.
+    NavigateFromPage {
         /// Target tab.
         tab: TabId,
         /// URL to load, already cleaned by the caller.
@@ -186,6 +196,7 @@ impl std::fmt::Debug for Command {
             Self::CloseTab(t) => write!(f, "CloseTab({})", t.0),
             Self::ActivateTab(t) => write!(f, "ActivateTab({})", t.0),
             Self::Navigate { tab, .. } => write!(f, "Navigate({})", tab.0),
+            Self::NavigateFromPage { tab, .. } => write!(f, "NavigateFromPage({})", tab.0),
             Self::GoBack(t) => write!(f, "GoBack({})", t.0),
             Self::GoForward(t) => write!(f, "GoForward({})", t.0),
             Self::Reload(t) => write!(f, "Reload({})", t.0),

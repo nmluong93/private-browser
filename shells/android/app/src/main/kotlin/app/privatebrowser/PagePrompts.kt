@@ -9,6 +9,7 @@ import android.text.InputType
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
+import app.privatebrowser.ui.withoutLearning
 import android.widget.LinearLayout
 import java.util.Calendar
 import java.util.Locale
@@ -49,7 +50,7 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
 
     override fun onTextPrompt(session: GeckoSession, prompt: TextPrompt) =
         show(session, prompt) { done ->
-            val field = EditText(context).apply { setText(prompt.defaultValue) }
+            val field = EditText(context).withoutLearning().apply { setText(prompt.defaultValue) }
             setTitle(prompt.title).setMessage(prompt.message).setView(padded(field))
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     done(prompt.confirm(field.text.toString()))
@@ -61,11 +62,11 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
         show(session, prompt) { done ->
             val options = prompt.authOptions
             val onlyPassword = options.flags and AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD != 0
-            val name = EditText(context).apply {
+            val name = EditText(context).withoutLearning().apply {
                 setHint(R.string.auth_user)
                 setText(options.username)
             }
-            val password = EditText(context).apply {
+            val password = EditText(context).withoutLearning().apply {
                 setHint(R.string.auth_password)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }

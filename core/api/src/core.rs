@@ -153,7 +153,9 @@ impl Core {
             // address; the shell's own `Navigate` to it does not. Compared as
             // the shell sent it, before the core rewrites it.
             match &cmd {
-                Command::Navigate { tab, url } => self.end_link_cleaning(*tab, Some(url)),
+                Command::Navigate { tab, url } | Command::NavigateFromPage { tab, url } => {
+                    self.end_link_cleaning(*tab, Some(url));
+                }
                 Command::GoBack(tab) | Command::GoForward(tab) | Command::Reload(tab) => {
                     self.end_link_cleaning(*tab, None);
                 }
@@ -172,7 +174,9 @@ impl Core {
         // Which tab's load to track: the new tab's id is known once the
         // command is applied.
         let loads = match &cmd {
-            Command::Navigate { tab, .. } => Some(Some(*tab)),
+            Command::Navigate { tab, .. } | Command::NavigateFromPage { tab, .. } => {
+                Some(Some(*tab))
+            }
             Command::OpenTab { url: Some(_), .. } => Some(None),
             Command::GoBack(tab) | Command::GoForward(tab) => Some(Some(*tab)),
             _ => None,
@@ -394,12 +398,17 @@ impl Core {
     pub fn handle_engine_event(&mut self, event: EngineEvent) -> bool {
         let event = self.classify_load(event);
         let tab = event.tab();
+        // A load that ends without showing its page is not a visit.
+        let shown = !self.state.tab(tab).is_some_and(|t| t.load_not_shown());
         let kind = match &event {
-            EngineEvent::LoadFinished(_) => Some(true),
+            EngineEvent::LoadFinished(_) if shown => Some(true),
             EngineEvent::TitleChanged { .. } => Some(false),
             _ => None,
         };
-        let url_changed = matches!(event, EngineEvent::UrlChanged { .. });
+        let url_changed = matches!(
+            event,
+            EngineEvent::UrlChanged { .. } | EngineEvent::LoadingUrl { .. }
+        ) || (!shown && matches!(event, EngineEvent::LoadFinished(_)));
         // Blocks in normal tabs count towards the protection summary;
         // nothing about private tabs is kept, not even a count.
         let blocked = match &event {
@@ -486,6 +495,11 @@ impl Core {
                 let private = || self.state.tab(tab).is_some_and(|t| t.private);
                 let p = self.prepare_url(&url, private)?;
                 (Command::Navigate { tab, url: p.url }, p.upgraded)
+            }
+            Command::NavigateFromPage { tab, url } => {
+                let private = || self.state.tab(tab).is_some_and(|t| t.private);
+                let p = self.prepare_url(&url, private)?;
+                (Command::NavigateFromPage { tab, url: p.url }, p.upgraded)
             }
             Command::RestoreTabs { mut tabs, active } => {
                 // Placeholders keep `http` until they load, so the load

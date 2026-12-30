@@ -7,6 +7,7 @@
 //! what the engine reported. This crate never calls a port itself, which
 //! keeps it pure and trivially testable; `pb-api` executes the effects.
 
+mod address;
 mod command;
 mod error;
 mod events;

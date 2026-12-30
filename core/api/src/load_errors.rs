@@ -179,11 +179,7 @@ impl Core {
             let id = *id;
             let p = self.prepare_url(url, || next.tab(id).is_some_and(|t| t.private))?;
             if p.upgraded {
-                let shown = EngineEvent::UrlChanged {
-                    tab: id,
-                    url: p.url.clone(),
-                };
-                next.apply_event(shown, |u| Some(u.to_owned()));
+                next.replace_load_url(id, &p.url);
                 self.https.note_load(id, Some(p.url.clone()));
                 *url = p.url;
             }
@@ -197,7 +193,10 @@ impl Core {
     pub(crate) fn track_upgrade(&mut self, tab: Option<TabId>, upgraded: bool) {
         let Some(tab) = tab else { return };
         let url = if upgraded {
-            self.state.tab(tab).and_then(|t| t.url.clone())
+            self.state
+                .tab(tab)
+                .and_then(|t| t.loading_url())
+                .map(str::to_owned)
         } else {
             None
         };
@@ -224,7 +223,10 @@ impl Core {
             // finish a failed load keep the upgrade, so Retry still falls
             // back.
             EngineEvent::LoadFinished(tab)
-                if self.state.tab(tab).is_some_and(|t| t.load_error.is_none()) =>
+                if self
+                    .state
+                    .tab(tab)
+                    .is_some_and(|t| t.load_error.is_none() && !t.load_not_shown()) =>
             {
                 self.https.note_load(tab, None);
                 event

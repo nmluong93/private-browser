@@ -20,6 +20,9 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
     /** The page shown, or the one that failed to load. */
     var url: String? = null
 
+    /** The page really on screen, as Gecko reports it: never a pending load. */
+    var pageUrl: String? = null
+
     /** Gecko has no page to reload: load [url] again instead. */
     var mustLoad = false
 
@@ -31,6 +34,9 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
 
     /** The host the core last loaded over plain HTTP here. */
     var httpHost: String? = null
+
+    /** The core asked for a load that Gecko has not started yet. */
+    var awaitingStart = false
 
     /** A real page is loading, not the blank one a new session starts on. */
     var loading = false

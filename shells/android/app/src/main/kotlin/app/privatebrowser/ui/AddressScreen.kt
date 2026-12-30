@@ -35,7 +35,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import app.privatebrowser.Browser
@@ -79,34 +78,31 @@ fun AddressScreen(browser: Browser, tab: TabInfo?, private: Boolean, close: () -
                 }
             }
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus),
-            label = { Text(stringResource(R.string.address_hint)) },
-            singleLine = true,
-            trailingIcon = {
-                if (text.text.isNotEmpty()) {
-                    IconButton({ text = TextFieldValue("") }) {
-                        Icon(Icons.Default.Clear, stringResource(R.string.clear))
+        NoLearning {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus),
+                label = { Text(stringResource(R.string.address_hint)) },
+                singleLine = true,
+                trailingIcon = {
+                    if (text.text.isNotEmpty()) {
+                        IconButton({ text = TextFieldValue("") }) {
+                            Icon(Icons.Default.Clear, stringResource(R.string.clear))
+                        }
                     }
-                }
-            },
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Go,
-                // Ask the keyboard not to learn addresses.
-                platformImeOptions = PlatformImeOptions(NO_LEARNING),
-            ),
-            keyboardActions = KeyboardActions(onGo = { open(text.text) }),
-        )
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go,
+                ),
+                keyboardActions = KeyboardActions(onGo = { open(text.text) }),
+            )
+        }
     }
 }
-
-/** The private IME option Gboard and others read as "no personal learning". */
-private const val NO_LEARNING = "com.google.android.inputmethod.latin.noPersonalizedLearning"
 
 @Composable
 private fun AddressRow(row: AddressRowInfo, onClick: () -> Unit) {

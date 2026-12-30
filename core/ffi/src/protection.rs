@@ -79,7 +79,7 @@ impl BrowserCore {
     /// rules, ADR 0017), or `None` to let the navigation go on. Call from
     /// the engine's main-frame navigation callback for GET loads the core
     /// did not start (links, redirects), never for form submissions,
-    /// back/forward or reload. On `Some`, cancel and dispatch `Navigate`
+    /// back/forward or reload. On `Some`, cancel and dispatch `NavigateFromPage`
     /// with the clean address in the same tab. `source_url` is the page
     /// navigated from, or empty. A site that redirects back, or a page
     /// sending itself to a tracked form of its own address, is let
