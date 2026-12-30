@@ -155,7 +155,7 @@ class BrowsingTest {
         waitForTab { it.title?.startsWith("done") == true }
         val before = checkNotNull(pageView())
         val height = before.height
-        rule.onNodeWithText("localhost").performClick()
+        rule.onNodeWithText("127.0.0.2").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("a")
         rule.waitForIdle()
         assertTrue("the page view is the same one", pageView() === before)

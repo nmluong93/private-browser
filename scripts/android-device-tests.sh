@@ -35,7 +35,7 @@ shot 15 page
 adb shell cmd uimode night yes
 shot 5 page-dark
 size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n 1)
-adb shell input tap $((${size%x*} * 2 / 5)) $((${size#*x} * 93 / 100))
+adb shell input tap $((${size%x*} * 2 / 5)) $((${size#*x} * 88 / 100))
 shot 5 address-dark
 adb shell cmd uimode night no
 shot 5 address
