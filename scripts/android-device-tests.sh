@@ -27,13 +27,17 @@ $traffic quiet
 $traffic watch
 # Two runs in new processes: the second is a relaunch, where Gecko starts
 # the extension in another way.
+one_test() {
+  echo "--- $1"
+  adb shell am instrument -w -e class "app.privatebrowser.$2" \
+    app.privatebrowser.test/androidx.test.runner.AndroidJUnitRunner | tee "/tmp/device/$1.txt"
+  grep -q '^OK (1 test)' "/tmp/device/$1.txt"
+}
 quiet=regression_ads_are_blocked_after_a_long_look_at_the_start_page
-for run in first relaunch; do
-  echo "--- $run"
-  adb shell am instrument -w -e class "app.privatebrowser.BrowsingTest#$quiet" \
-    app.privatebrowser.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/device/$run.txt
-  grep -q '^OK (1 test)' "/tmp/device/$run.txt"
-done
+one_test first "BrowsingTest#$quiet"
+one_test relaunch "BrowsingTest#$quiet"
+# Ends with a Burn, after which Gecko needs a new process.
+one_test traces TracesTest
 shot() { sleep "$1"; adb exec-out screencap -p > "/tmp/device/$2.png"; }
 adb shell am start -W -n app.privatebrowser/.MainActivity
 shot 8 start

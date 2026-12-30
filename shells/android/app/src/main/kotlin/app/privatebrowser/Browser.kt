@@ -16,6 +16,8 @@ import app.privatebrowser.adapters.AndroidPlatform
 import app.privatebrowser.adapters.EngineEvents
 import app.privatebrowser.adapters.GeckoEngine
 import app.privatebrowser.adapters.KeystoreSecureStore
+import app.privatebrowser.adapters.MediaLoader
+import app.privatebrowser.adapters.MediaSeen
 import app.privatebrowser.adapters.ShieldsExtension
 import app.privatebrowser.adapters.ShieldsHost
 import app.privatebrowser.adapters.TabDelegates
@@ -26,6 +28,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -78,6 +81,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     lateinit var engine: GeckoEngine
         private set
     val page = PageUi()
+    val videos = VideoDownloads(app, { MediaLoader(runtime) }) { notice = Notice(it) }
 
     /** Null until the core has started. */
     var core by mutableStateOf<BrowserCore?>(null)
@@ -129,6 +133,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
             notice = Notice(if (erased) R.string.burn_done else R.string.burn_incomplete)
         }
         scope.launch(Dispatchers.IO) { engineFiles.emptyTrash() }
+        videos.cleanUp()
         runtime = createRuntime(app)
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
         engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
@@ -282,7 +287,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
             // Can take seconds, so only once both marks are on disk: the
             // next start finishes the Burn if the app is closed meanwhile.
-            page.cancelDownloads()
+            stopDownloads()
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
             finishBurn(core, burned)
@@ -296,6 +301,12 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
             }
             refresh()
         }
+    }
+
+    /** Both kinds at once, as each may wait for a server. */
+    private suspend fun stopDownloads() = coroutineScope {
+        launch { page.cancelDownloads() }
+        launch { videos.cancelAll() }
     }
 
     private suspend fun finishBurn(core: BrowserCore, cleared: Boolean): Boolean {
@@ -368,7 +379,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         if (!plan.clearHistory) return
         leaving = true
         scope.launch {
-            page.cancelDownloads()
+            stopDownloads()
             finishBurn(core, plan.websiteDataCleared)
             eraseAndLeave()
         }
@@ -419,6 +430,12 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     override fun cleanLink(tab: ULong, url: String, source: String) =
         core?.cleanLink(tab, url, source)
+
+    override fun onMedia(tab: ULong, media: MediaSeen) {
+        core?.noteMedia(
+            tab, media.page, media.document, media.url, media.contentType, media.player,
+        )
+    }
 
     // A slow phone: pages so far loaded unfiltered, and the shield said so.
     override fun onLateStart() {

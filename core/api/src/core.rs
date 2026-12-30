@@ -16,6 +16,7 @@ use crate::inactive::TabUse;
 use crate::permissions::Permissions;
 use crate::recency::{DEFAULT_LIVE_TABS, Recency};
 use crate::stats::Stats;
+use crate::videos::Videos;
 use crate::zoom::Zoom;
 
 /// The browser core: owns state, applies privacy policy and drives the engine.
@@ -69,6 +70,8 @@ pub struct Core {
     pub(crate) tab_use: TabUse,
     /// Page zoom per site (ADR 0026).
     pub(crate) zoom: Zoom,
+    /// Videos found on open pages (ADR 0031). Memory only.
+    pub(crate) videos: Videos,
 }
 
 /// Most history updates kept until the shell takes them.
@@ -113,6 +116,7 @@ impl Core {
             stats: Stats::default(),
             tab_use: TabUse::default(),
             zoom: Zoom::default(),
+            videos: Videos::default(),
         })
     }
 
@@ -275,6 +279,7 @@ impl Core {
         if let Some(tab) = loads.map(|t| t.or(self.state.active())) {
             self.track_upgrade(tab, upgraded);
         }
+        self.videos.prune(&self.state);
         if closes {
             self.recency.prune(&self.state);
             self.tab_use.prune(&self.state);
@@ -318,6 +323,7 @@ impl Core {
         self.https.clear();
         self.permissions.clear();
         self.zoom.clear();
+        self.videos.clear();
         self.cleaned_links = VecDeque::new();
         self.rotate_fingerprint_keys();
         if let Some(last) = last {
@@ -401,6 +407,7 @@ impl Core {
     pub fn handle_engine_event(&mut self, event: EngineEvent) -> bool {
         let event = self.classify_load(event);
         let tab = event.tab();
+        self.videos.on_event(&event);
         // A load that ends without showing its page is not a visit.
         let shown = !self.state.tab(tab).is_some_and(|t| t.load_not_shown());
         let kind = match &event {

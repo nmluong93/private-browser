@@ -51,5 +51,7 @@ its Kotlin bindings and downloads the pinned filter lists.
   `handleEngineEvent` and touch the core again only from a later message.
 - GeckoView drops a JSON object sent as an answer to the extension without
   an error, and the page then waits forever: answer with JSON text.
+- Video downloads (ADR 0031): ask `FoundVideo.request` about every address and
+  redirect; never let Gecko follow one.
 - Release builds are shrunk because that also removes GeckoView's log of page
   addresses (`app/proguard-rules.pro`, `scripts/check-android-log.sh`).

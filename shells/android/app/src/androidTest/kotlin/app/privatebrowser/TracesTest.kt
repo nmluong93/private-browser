@@ -2,6 +2,7 @@ package app.privatebrowser
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -29,7 +30,8 @@ import uniffi.pb_ffi.LoadErrorKind
 /**
  * Searches every file the app can write for what a page left behind: its
  * address, text, cookie and stored data. Each page carries a mark of its own.
- * Gecko is of no use after this test, so it must stay the last one that runs.
+ * Gecko is of no use after this test, so it runs in a process of its own
+ * (scripts/android-device-tests.sh).
  */
 @RunWith(AndroidJUnit4::class)
 class TracesTest {
@@ -82,6 +84,8 @@ class TracesTest {
             browser.page.download(Ask.Download("$normal.bin", download.response))
         }
         rule.waitUntil(WAIT_MS) { unfinished("$normal.bin") == 1 }
+        leaveUnfinished("$normal.mp4")
+        assertEquals("the search must find it", 1, unfinished("$normal.mp4"))
         instrumentation.runOnMainSync {
             browser.burn()
             browser.openLink(LINK)
@@ -91,6 +95,7 @@ class TracesTest {
         // the old tabs and history back.
         assertEquals("Burn was on record before the wait", true, download.burnPending)
         assertEquals("Burn left part of a download", 0, unfinished("$normal.bin"))
+        assertEquals("Burn left part of a video", 0, unfinished("$normal.mp4"))
         assertEquals("a link that arrived meanwhile is kept", LINK, browser.pendingLink)
         assertEquals("Burn left traces", emptyList<String>(), filesWith(normal))
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
@@ -110,6 +115,15 @@ class TracesTest {
         override fun close() {
             burnPending = runBlocking { browser.withData { it.burnPending() } }
         }
+    }
+
+    /** What a video download leaves when it is cut off. */
+    private fun leaveUnfinished(name: String) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        checkNotNull(app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
     }
 
     private fun unfinished(name: String): Int {

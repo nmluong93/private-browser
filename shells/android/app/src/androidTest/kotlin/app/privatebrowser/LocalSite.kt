@@ -8,6 +8,8 @@ import kotlin.concurrent.thread
 /** A small web site on the device itself, so tests need no network. */
 class LocalSite(
     private val pages: Map<String, Pair<String, String>>,
+    private val files: (String) -> Pair<String, ByteArray>? = { null },
+    private val moved: Map<String, String> = emptyMap(),
     private val caching: String = "no-store",
 ) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
@@ -38,8 +40,17 @@ class LocalSite(
             ?: return
         requested += path
         headers += lines
-        val (type, body) = pages[path.substringBefore('?')] ?: ("text/plain" to "")
-        val bytes = body.toByteArray()
+        val name = path.substringBefore('?')
+        moved[name]?.let { target ->
+            client.getOutputStream().write(
+                ("HTTP/1.1 302 Found\r\nLocation: $target\r\nContent-Length: 0\r\n" +
+                    "Connection: close\r\n\r\n").toByteArray()
+            )
+            return
+        }
+        val (type, bytes) = files(name)
+            ?: pages[name]?.let { (type, body) -> type to body.toByteArray() }
+            ?: ("text/plain" to ByteArray(0))
         client.getOutputStream().apply {
             write(
                 ("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
