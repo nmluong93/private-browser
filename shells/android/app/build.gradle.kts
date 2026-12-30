@@ -20,6 +20,9 @@ android {
         versionCode = providers.gradleProperty("pb.versionCode").get().toInt()
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Leaves the process without a working Gecko, so it gets one of its
+        // own: see scripts/android-device-tests.sh.
+        testInstrumentationRunnerArguments["notClass"] = "app.privatebrowser.TracesTest"
         ndk { abiFilters += abis }
     }
     signingConfigs {
