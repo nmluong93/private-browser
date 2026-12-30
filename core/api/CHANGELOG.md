@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Light and dark theme. New `Theme`, `Core::theme` and
+  `Core::set_theme`. Settings files gain an optional `"theme"` field;
+  older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`
+  and `set_theme`. **Breaking:** `Settings` gains the field `theme`.
+- `Core::address_bar_rows_as_typed`: the drop-down without a completion.
+  FFI: the same method. Additive.
 - `registrable_domain(site)`, for engines that clear website data by
   registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`

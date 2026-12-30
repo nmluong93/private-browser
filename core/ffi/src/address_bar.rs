@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! The address bar's drop-down rows and inline completion (ADR 0022).
 
-use pb_api::{AddressRow, Suggestion, TabId};
+use pb_api::{AddressRow, AddressRows, Suggestion, TabId};
 
 use crate::{BrowserCore, SuggestionInfo};
 
@@ -98,19 +98,45 @@ impl BrowserCore {
         saved: Vec<SuggestionInfo>,
         limit: u32,
     ) -> AddressBarInfo {
-        let saved: Vec<Suggestion> = saved
-            .into_iter()
-            .map(|s| Suggestion {
-                url: s.url,
-                title: s.title,
-                bookmarked: s.bookmarked,
-            })
-            .collect();
+        let saved = suggestions(saved);
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        let rows =
-            self.lock()
-                .address_bar_rows(&input, private, current_tab.map(TabId), &saved, limit);
-        AddressBarInfo {
+        self.lock()
+            .address_bar_rows(&input, private, current_tab.map(TabId), &saved, limit)
+            .into()
+    }
+
+    /// `address_bar_rows` without a completion, for after the user deletes
+    /// text or refuses one: Enter does exactly what was typed.
+    pub fn address_bar_rows_as_typed(
+        &self,
+        input: String,
+        private: bool,
+        current_tab: Option<u64>,
+        saved: Vec<SuggestionInfo>,
+        limit: u32,
+    ) -> AddressBarInfo {
+        let saved = suggestions(saved);
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        self.lock()
+            .address_bar_rows_as_typed(&input, private, current_tab.map(TabId), &saved, limit)
+            .into()
+    }
+}
+
+fn suggestions(saved: Vec<SuggestionInfo>) -> Vec<Suggestion> {
+    saved
+        .into_iter()
+        .map(|s| Suggestion {
+            url: s.url,
+            title: s.title,
+            bookmarked: s.bookmarked,
+        })
+        .collect()
+}
+
+impl From<AddressRows> for AddressBarInfo {
+    fn from(rows: AddressRows) -> Self {
+        Self {
             rows: rows.rows.into_iter().map(Into::into).collect(),
             completion: rows.completion,
         }

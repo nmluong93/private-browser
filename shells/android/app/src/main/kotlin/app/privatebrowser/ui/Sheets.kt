@@ -15,10 +15,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,9 +81,16 @@ fun MenuSheet(
     LaunchedEffect(url) {
         bookmarked = url != null && browser.withData { it.isBookmarked(url) } == true
     }
-    val run = { command: BrowserCommand -> browser.dispatch(command); close() }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val hide = { scope.launch { sheet.hide() }.invokeOnCompletion { close() } }
+    val run = { command: BrowserCommand -> browser.dispatch(command); hide() }
+    // A new tab is for typing, so it opens ready for that.
+    val newTab = { inPrivate: Boolean ->
+        browser.dispatch(BrowserCommand.OpenTab(null, inPrivate))
+        go(Screen.ADDRESS)
+    }
 
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             if (tab != null && url != null) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
@@ -98,10 +116,13 @@ fun MenuSheet(
                     }
                 }
             }
-            Item(R.string.new_tab) { run(BrowserCommand.OpenTab(null, false)) }
-            Item(R.string.new_private_tab) { run(BrowserCommand.OpenTab(null, true)) }
+            Item(R.string.new_tab, rememberVectorPainter(Icons.Default.Add)) { newTab(false) }
+            Item(R.string.new_private_tab, rememberVectorPainter(Icons.Default.Lock)) { newTab(true) }
             if (tab != null && url != null) {
-                Item(if (bookmarked) R.string.bookmark_remove else R.string.bookmark_add) {
+                Item(
+                    if (bookmarked) R.string.bookmark_remove else R.string.bookmark_add,
+                    rememberVectorPainter(Icons.Default.Star),
+                ) {
                     val title = tab.title
                     val added = !bookmarked
                     scope.launch {
@@ -111,46 +132,57 @@ fun MenuSheet(
                         browser.notice = Notice(
                             if (added) R.string.bookmark_added else R.string.bookmark_removed
                         )
-                        close()
+                        hide()
                     }
                 }
-                Item(R.string.find_in_page) {
+                Item(R.string.find_in_page, rememberVectorPainter(Icons.Default.Search)) {
                     // The core shows the bar once a search has started.
                     browser.page.findOpen = tab.id
                     close()
                 }
-                Toggle(R.string.desktop_site, tab.desktopMode) {
+                Toggle(R.string.desktop_site, tab.desktopMode, icon = painterResource(R.drawable.ic_desktop)) {
                     run(BrowserCommand.SetDesktopMode(tab.id, it))
                 }
                 if (tab.playingAudio || tab.muted) {
-                    Item(if (tab.muted) R.string.unmute else R.string.mute) {
+                    Item(
+                        if (tab.muted) R.string.unmute else R.string.mute,
+                        painterResource(R.drawable.ic_sound),
+                    ) {
                         run(BrowserCommand.SetTabMuted(tab.id, !tab.muted))
                     }
                 }
-                Item(R.string.share) {
+                Item(R.string.share, rememberVectorPainter(Icons.Default.Share)) {
                     browser.page.share(url)
                     close()
                 }
             }
             if (browser.snapshot.canReopenClosedTab && !private) {
-                Item(R.string.reopen_tab) { run(BrowserCommand.ReopenClosedTab) }
+                Item(R.string.reopen_tab, painterResource(R.drawable.ic_reopen)) { run(BrowserCommand.ReopenClosedTab) }
             }
-            Item(R.string.bookmarks) { go(Screen.BOOKMARKS) }
-            Item(R.string.history) { go(Screen.HISTORY) }
-            Item(R.string.settings) { go(Screen.SETTINGS) }
-            Item(R.string.burn) { confirmBurn = true }
+            Item(R.string.bookmarks, rememberVectorPainter(Icons.Default.Star)) { go(Screen.BOOKMARKS) }
+            Item(R.string.history, painterResource(R.drawable.ic_history)) { go(Screen.HISTORY) }
+            Item(R.string.settings, rememberVectorPainter(Icons.Default.Settings)) { go(Screen.SETTINGS) }
+            Item(R.string.burn, rememberVectorPainter(Icons.Default.Delete)) { confirmBurn = true }
         }
     }
 }
 
 @Composable
-internal fun Item(text: Int, onClick: () -> Unit) = ListItem(
+internal fun Item(text: Int, icon: Painter? = null, onClick: () -> Unit) = ListItem(
     headlineContent = { Text(stringResource(text)) },
+    leadingContent = icon?.let { { Icon(it, null) } },
     modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
 )
 
 @Composable
-internal fun Toggle(text: Int, on: Boolean, detail: Int? = null, set: (Boolean) -> Unit) = ListItem(
+internal fun Toggle(
+    text: Int,
+    on: Boolean,
+    detail: Int? = null,
+    icon: Painter? = null,
+    set: (Boolean) -> Unit,
+) = ListItem(
+    leadingContent = icon?.let { { Icon(it, null) } },
     headlineContent = { Text(stringResource(text)) },
     supportingContent = detail?.let { { Text(stringResource(it)) } },
     trailingContent = { Switch(on, onCheckedChange = null) },

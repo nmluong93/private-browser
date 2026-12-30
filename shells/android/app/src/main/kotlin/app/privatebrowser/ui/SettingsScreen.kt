@@ -29,6 +29,7 @@ import uniffi.pb_ffi.HistoryRetentionKind
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SearchEngineKind
 import uniffi.pb_ffi.TabRetentionKind
+import uniffi.pb_ffi.ThemeKind
 
 @Composable
 fun SettingsScreen(browser: Browser, back: () -> Unit) = ListScreen(R.string.settings, back) {
@@ -40,13 +41,16 @@ fun SettingsScreen(browser: Browser, back: () -> Unit) = ListScreen(R.string.set
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Choice(
-            R.string.set_search, policy.searchEngine,
+            R.string.set_theme, browser.theme,
             mapOf(
-                SearchEngineKind.DUCK_DUCK_GO to R.string.search_duckduckgo,
-                SearchEngineKind.STARTPAGE to R.string.search_startpage,
-                SearchEngineKind.BRAVE_SEARCH to R.string.search_brave,
-                SearchEngineKind.MOJEEK to R.string.search_mojeek,
+                ThemeKind.SYSTEM to R.string.theme_system,
+                ThemeKind.LIGHT to R.string.theme_light,
+                ThemeKind.DARK to R.string.theme_dark,
             ),
+        ) { browser.chooseTheme(it) }
+        Choice(
+            R.string.set_search, policy.searchEngine,
+            SearchEngineKind.entries.associateWith(::engineName),
         ) { set(policy.copy(searchEngine = it)) }
         HorizontalDivider()
         Toggle(R.string.set_https, policy.httpsOnly, R.string.set_https_detail) {
@@ -112,6 +116,13 @@ fun SettingsScreen(browser: Browser, back: () -> Unit) = ListScreen(R.string.set
             },
         )
     }
+}
+
+internal fun engineName(engine: SearchEngineKind): Int = when (engine) {
+    SearchEngineKind.DUCK_DUCK_GO -> R.string.search_duckduckgo
+    SearchEngineKind.STARTPAGE -> R.string.search_startpage
+    SearchEngineKind.BRAVE_SEARCH -> R.string.search_brave
+    SearchEngineKind.MOJEEK -> R.string.search_mojeek
 }
 
 @Composable

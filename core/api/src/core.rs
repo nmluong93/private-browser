@@ -57,6 +57,8 @@ pub struct Core {
     pub(crate) https: HttpsFallback,
     /// Site permissions and recent "not now"s (ADR 0015).
     pub(crate) permissions: Permissions,
+    /// Light, dark or like the device.
+    pub(crate) theme: crate::Theme,
     /// Tabs most recently active first (ADR 0021). Memory only.
     pub(crate) recency: Recency,
     /// Most live normal tabs; `0` means no budget (ADR 0021).
@@ -105,6 +107,7 @@ impl Core {
             fingerprint: None,
             https: HttpsFallback::default(),
             permissions: Permissions::default(),
+            theme: crate::Theme::default(),
             recency: Recency::default(),
             live_tab_limit: DEFAULT_LIVE_TABS,
             stats: Stats::default(),

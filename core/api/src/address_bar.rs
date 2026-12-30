@@ -118,6 +118,32 @@ impl Core {
         saved: &[Suggestion],
         limit: usize,
     ) -> AddressRows {
+        self.rows_for(input, private, current, saved, limit, true)
+    }
+
+    /// [`address_bar_rows`](Self::address_bar_rows) for exactly what was
+    /// typed: never a completion, so the Enter row is `input` itself. For
+    /// after the user deletes text, or refuses a completion.
+    pub fn address_bar_rows_as_typed(
+        &self,
+        input: &str,
+        private: bool,
+        current: Option<TabId>,
+        saved: &[Suggestion],
+        limit: usize,
+    ) -> AddressRows {
+        self.rows_for(input, private, current, saved, limit, false)
+    }
+
+    fn rows_for(
+        &self,
+        input: &str,
+        private: bool,
+        current: Option<TabId>,
+        saved: &[Suggestion],
+        limit: usize,
+        completing: bool,
+    ) -> AddressRows {
         if limit == 0 {
             return AddressRows::default();
         }
@@ -147,7 +173,7 @@ impl Core {
             });
         }
         // From all candidates, before the limit cuts any.
-        let completion = complete(input, &rest);
+        let completion = completing.then(|| complete(input, &rest)).flatten();
         let typed = completion.as_deref().unwrap_or(input);
         let enter = match interpret_input(typed, &self.policy) {
             Ok(AddressInput::Url(url)) => Some(AddressRow::Go { url }),

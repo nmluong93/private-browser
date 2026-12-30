@@ -31,3 +31,11 @@ adb shell am start -W -n app.privatebrowser/.MainActivity
 shot 8 start
 adb shell am start -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
 shot 15 page
+# The same page in the dark theme, then the address bar over it.
+adb shell cmd uimode night yes
+shot 5 page-dark
+size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n 1)
+adb shell input tap $((${size%x*} * 2 / 5)) $((${size#*x} * 93 / 100))
+shot 5 address-dark
+adb shell cmd uimode night no
+shot 5 address

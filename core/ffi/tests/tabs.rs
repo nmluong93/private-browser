@@ -235,3 +235,28 @@ fn a_shell_can_close_duplicate_tabs() {
     assert_eq!(snap.tabs.len(), 2);
     assert!(core.duplicate_tabs(false).is_empty());
 }
+
+#[test]
+fn the_theme_choice_is_saved_with_the_settings() {
+    use pb_ffi::ThemeKind;
+    let (_, core) = new_core();
+    assert_eq!(core.theme(), ThemeKind::System);
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        core.set_theme(theme);
+        let (_, other) = new_core();
+        other.import_settings(core.export_settings()).unwrap();
+        assert_eq!(other.theme(), theme);
+    }
+}
+
+#[test]
+fn a_shell_can_ask_for_rows_without_a_completion() {
+    let (_, core) = new_core();
+    open(&core, "https://github.com/", false);
+    let info = core.address_bar_rows_as_typed("git".into(), false, None, vec![], 8);
+    assert_eq!(info.completion, None);
+    assert!(matches!(
+        info.rows[0],
+        pb_ffi::AddressRowInfo::Search { .. }
+    ));
+}
