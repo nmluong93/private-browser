@@ -2,9 +2,11 @@ package app.privatebrowser
 
 import android.app.ActivityManager
 import android.app.Application
+import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,12 +26,16 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
 import uniffi.pb_ffi.AddressBarInfo
+import uniffi.pb_ffi.AddressRowInfo
 import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.BrowserCore
 import uniffi.pb_ffi.BrowserException
@@ -37,6 +43,8 @@ import uniffi.pb_ffi.BrowserSnapshot
 import uniffi.pb_ffi.EngineEventInfo
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
+import uniffi.pb_ffi.SuggestionInfo
+import uniffi.pb_ffi.ThemeKind
 import uniffi.pb_ffi.defaultPolicy
 
 /** A short message for the user, with an optional way to take it back. */
@@ -77,6 +85,8 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     var snapshot by mutableStateOf(BrowserSnapshot(emptyList(), null, false))
         private set
     var notice by mutableStateOf<Notice?>(null)
+    var theme by mutableStateOf(ThemeKind.SYSTEM)
+        private set
 
     private var rulesFailed by mutableStateOf(false)
     private var blockerSilent by mutableStateOf(false)
@@ -145,6 +155,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val launch = core.onLaunch(saved.session, saved.burnPending)
         applyFingerprinting(core.policy())
         eraseOnExit(core.policy())
+        applyTheme(core.theme())
         this.core = core
         snapshot = launch.snapshot
         forgetEnginePermissions(runtime)
@@ -200,10 +211,28 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     fun submit(input: String, tab: ULong?, private: Boolean) =
         guarded { it.submitAddressBar(input, tab, private) }
 
-    fun suggestions(input: String, private: Boolean): AddressBarInfo? {
+    /**
+     * The address bar's rows for [input]. Saved pages are looked up on the
+     * storage thread, so typing never waits for them.
+     */
+    suspend fun suggestions(
+        input: String, private: Boolean, completing: Boolean,
+    ): AddressBarInfo? {
+        val saved = withData { it.suggest(input, SUGGESTIONS) }.orEmpty()
+        currentCoroutineContext().ensureActive() // the user typed on
         val core = core ?: return null
-        val saved = runCatching { storage.data?.suggest(input, SUGGESTIONS) }.getOrNull()
-        return core.addressBarRows(input, private, snapshot.active, saved.orEmpty(), SUGGESTIONS)
+        val tab = snapshot.active
+        return if (completing) core.addressBarRows(input, private, tab, saved, SUGGESTIONS)
+        else core.addressBarRowsAsTyped(input, private, tab, saved, SUGGESTIONS)
+    }
+
+    /** The address bar's rows before anything is typed. */
+    suspend fun recentPages(private: Boolean): List<AddressRowInfo> {
+        // One more than shown: the core leaves out the current page.
+        val pages = withData { it.history(RECENT + 1u, 0u) }.orEmpty()
+            .map { SuggestionInfo(it.url, it.title, bookmarked = false) }
+        currentCoroutineContext().ensureActive() // the user typed meanwhile
+        return core?.addressBarRecent(private, snapshot.active, pages, RECENT).orEmpty()
     }
 
     fun continueOverHttp(tab: ULong) = guarded { it.continueOverHttp(tab) }
@@ -225,6 +254,13 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
             core.historyMaxAgeMs()?.let { age -> storage.withData { it.expireHistory(age) } }
             if (relist) prepareRules(core)
         }
+    }
+
+    fun chooseTheme(choice: ThemeKind) {
+        val core = core ?: return
+        core.setTheme(choice)
+        applyTheme(choice)
+        saveSettings()
     }
 
     suspend fun <T> withData(block: (uniffi.pb_ffi.BrowserData) -> T): T? =
@@ -422,6 +458,28 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         runtime.settings.setFingerprintingProtectionPrivateBrowsing(true)
     }
 
+    /** Colors for the screens, the system's own parts and web pages. */
+    private fun applyTheme(choice: ThemeKind) {
+        theme = choice
+        runtime.settings.setPreferredColorScheme(
+            when (choice) {
+                ThemeKind.SYSTEM -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
+                ThemeKind.LIGHT -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+                ThemeKind.DARK -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
+            }
+        )
+        // Android remembers it, so the next start opens in the right colors.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            app.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+                when (choice) {
+                    ThemeKind.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                    ThemeKind.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                    ThemeKind.DARK -> UiModeManager.MODE_NIGHT_YES
+                }
+            )
+        }
+    }
+
     private fun liveTabs(): UInt {
         val memory = app.getSystemService(ActivityManager::class.java)
         return if (memory.isLowRamDevice) 3u else 8u
@@ -435,6 +493,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     private companion object {
         const val DAY_MS = 86_400_000L
         const val SUGGESTIONS = 8u
+        const val RECENT = 6u
     }
 }
 

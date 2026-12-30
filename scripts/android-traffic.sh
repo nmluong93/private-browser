@@ -4,17 +4,21 @@
 #   android-traffic.sh watch   count the installed app's packets from now on
 #   android-traffic.sh quiet   fail if it sent anything off the device
 #   android-traffic.sh seen    fail unless it did (proves the watching works)
+#   android-traffic.sh save <pcap>
+#                              fetch the name lookups of the whole device
 #   android-traffic.sh names <pcap> <host>...
 #                              fail on a lookup of a host that is not listed,
 #                              or when a listed "+host" was not looked up
 #
 # Packets are counted by the app's user id, so other apps do not matter and
 # an address without a name is seen too. Android looks names up on the app's
-# behalf, so lookups are checked in the emulator's traffic instead.
+# behalf, so lookups are captured for the whole device, on the device: the
+# emulator's own capture misses its Wi-Fi.
 set -euo pipefail
 
 app=app.privatebrowser
 chain=pb_traffic
+lookups=/data/local/tmp/lookups.pcap
 
 uid() {
   adb shell pm list packages -U "$app" | tr -d '\r' \
@@ -41,6 +45,12 @@ case "${1:-}" in
         $cmd -w -A $chain -j RETURN
         $cmd -w -I OUTPUT -m owner --uid-owner $id -j $chain"
     done
+    if ! adb shell pidof tcpdump > /dev/null; then
+      adb shell "nohup tcpdump -i any -U -w $lookups port 53 > /dev/null 2>&1 &"
+      sleep 2
+      adb shell pidof tcpdump > /dev/null \
+        || { echo "traffic: cannot capture lookups" >&2; exit 1; }
+    fi
     echo "traffic: watching $app"
     ;;
   quiet)
@@ -63,10 +73,15 @@ case "${1:-}" in
     fi
     echo "traffic: OK, the page's own traffic was seen"
     ;;
+  save)
+    adb shell pkill tcpdump || true
+    sleep 1
+    adb pull "$lookups" "$2" > /dev/null
+    ;;
   names)
     pcap="$2"
     shift 2
-    names=$(tshark -r "$pcap" -Y 'dns.flags.response == 0 && !mdns' \
+    names=$(tshark -r "$pcap" -Y 'dns.flags.response == 0' \
       -T fields -e dns.qry.name | tr ',' '\n' | sort -u)
     echo "$names"
     bad=0
@@ -84,7 +99,7 @@ case "${1:-}" in
     exit "$bad"
     ;;
   *)
-    sed -n '2,16p' "$0" >&2
+    sed -n '2,20p' "$0" >&2
     exit 2
     ;;
 esac

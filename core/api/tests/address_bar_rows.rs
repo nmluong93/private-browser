@@ -308,3 +308,35 @@ fn regression_non_ascii_input_longer_than_four_bytes_does_not_panic() {
     assert!(matches!(rows.rows[1], AddressRow::SwitchToTab { tab, .. } if tab == t));
     assert_eq!(rows.completion, None);
 }
+
+#[test]
+fn a_refused_completion_leaves_enter_with_what_was_typed() {
+    let mut b = browser();
+    open(&mut b, "https://github.com/", "GitHub", false);
+    let rows = b
+        .core
+        .address_bar_rows_as_typed("git", false, None, &[], 10);
+    assert_eq!(rows.completion, None);
+    assert!(matches!(rows.rows[0], AddressRow::Search { .. }));
+    assert_eq!(rows.rows[1].url(), "https://github.com/");
+}
+
+#[test]
+fn recent_pages_skip_the_current_one_and_never_show_in_private() {
+    let mut b = browser();
+    let tab = open(&mut b, "https://here.example/", "Here", false);
+    let history = [
+        saved("https://here.example/", false),
+        saved("https://a.example/", false),
+        saved("https://b.example/", false),
+        saved("https://c.example/", false),
+    ];
+    let rows = b.core.address_bar_recent(false, Some(tab), &history, 2);
+    let urls: Vec<_> = rows.iter().map(AddressRow::url).collect();
+    assert_eq!(urls, ["https://a.example/", "https://b.example/"]);
+    assert!(
+        b.core
+            .address_bar_recent(true, None, &history, 6)
+            .is_empty()
+    );
+}

@@ -98,14 +98,16 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -tcpdump /tmp/network.pcap
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: scripts/android-device-tests.sh
       - name: The browser looked up nobody by itself
         run: |
           sudo apt-get install -y -q tshark > /dev/null
-          # Android's own two, and the page the tests open at the end.
-          scripts/android-traffic.sh names /tmp/network.pcap \
-            connectivitycheck.gstatic.com www.google.com +example.com
+          # Android's own (connection check, clock, key service), and the page
+          # the tests open at the end.
+          scripts/android-traffic.sh names /tmp/device/dns.pcap \
+            connectivitycheck.gstatic.com www.google.com time.android.com \
+            remoteprovisioning.googleapis.com +example.com
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

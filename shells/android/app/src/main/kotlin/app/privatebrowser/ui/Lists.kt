@@ -126,7 +126,7 @@ private fun ColumnScope.Rows(
                         )
                     }
                 },
-                modifier = Modifier.clickable { onOpen(row.url) },
+                modifier = Modifier.animateItem().clickable { onOpen(row.url) },
             )
         }
         if (rows.size % PAGE.toInt() == 0) {

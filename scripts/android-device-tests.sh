@@ -41,4 +41,17 @@ $traffic quiet
 adb shell am start -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
 shot 15 page
 $traffic seen
+# The same page in the dark theme, then the address bar over it.
+adb shell cmd uimode night yes
+shot 5 page-dark
+size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n 1)
+adb shell input tap $((${size%x*} * 2 / 5)) $((${size#*x} * 88 / 100))
+shot 5 address-dark
+adb shell cmd uimode night no
+shot 5 address
+# Start over on the page for Burn.
+adb shell am force-stop app.privatebrowser
+adb shell am start -W -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
+sleep 15
 ../../scripts/android-burn-check.sh example.com
+$traffic save /tmp/device/dns.pcap
