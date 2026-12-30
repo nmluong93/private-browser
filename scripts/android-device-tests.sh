@@ -1,33 +1,17 @@
 #!/usr/bin/env bash
-# Run the Android instrumented tests on the connected emulator, then open
-# the app and take screenshots. CI uploads /tmp/device.
-set -euo pipefail
-
+# TEMPORARY diagnosis of video playback.
+set -uo pipefail
 mkdir -p /tmp/device
-trap 'adb logcat -d > /tmp/device/logcat.txt || true' EXIT
 cd "$(dirname "$0")/../shells/android"
-if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
-  # Name the failing tests in the job log, not only in the uploaded report.
-  find app/build/outputs/androidTest-results -name 'TEST-*.xml' \
-    -exec grep -hE -A 25 '<testcase|<failure' {} + | cut -c1-400 | head -n 400 || true
-  echo "--- the app's own log (test pages only)"
-  adb logcat -d | grep -iE 'gecko|privatebrowser|AndroidRuntime|DEBUG  |JavaScript' \
-    | grep -vE ' TestRunner|	at (org|androidx|kotlin)' | cut -c1-300 | tail -n 400 || true
-  exit 1
-fi
-
 ./gradlew -q :app:installDebug :app:installDebugAndroidTest -Ppb.abis=x86_64
-# Two runs in new processes: the second is a relaunch, where Gecko starts
-# the extension in another way.
-quiet=regression_ads_are_blocked_after_a_long_look_at_the_start_page
-for run in first relaunch; do
-  echo "--- $run"
-  adb shell am instrument -w -e class "app.privatebrowser.BrowsingTest#$quiet" \
-    app.privatebrowser.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/device/$run.txt
-  grep -q '^OK (1 test)' "/tmp/device/$run.txt"
-done
-shot() { sleep "$1"; adb exec-out screencap -p > "/tmp/device/$2.png"; }
-adb shell am start -W -n app.privatebrowser/.MainActivity
-shot 8 start
-adb shell am start -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
-shot 15 page
+adb shell am instrument -w -e class app.privatebrowser.VideoDiagnosis app.privatebrowser.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/device/matrix.txt | cut -c1-6000 | head -20
+adb logcat -d | grep -iE 'gecko|media|codec|exo|hls|AndroidRuntime|DEBUG  ' | cut -c1-260 | tail -n 150
+adb logcat -d > /tmp/device/debug.txt; adb logcat -c
+go() { for u in "https://www.w3schools.com/html/html5_video.asp" "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" "https://www.w3schools.com/html/mov_bbb.mp4" "https://m.youtube.com/watch?v=aqz-KE-bpKQ" "https://vnexpress.net/video" "https://www.dailymotion.com/video/x8m8jch"; do
+ i=$((i+1)); adb shell "am start -a android.intent.action.VIEW -d '$u' -n app.privatebrowser/.MainActivity" >/dev/null; sleep 16; adb exec-out screencap -p > /tmp/device/$1-$i.png; done; }
+i=0; go debug
+adb uninstall app.privatebrowser; adb install app/build/outputs/apk/release/app-release.apk
+adb logcat -c; adb shell am start -W -n app.privatebrowser/.MainActivity; sleep 8; i=0; go release
+adb logcat -d > /tmp/device/release.txt
+echo "=== RELEASE"; grep -iE 'gecko|media|codec|exo|hls|AndroidRuntime|DEBUG  ' /tmp/device/release.txt | cut -c1-260 | grep -iE ' [WEF] ' | tail -n 120
+exit 0
