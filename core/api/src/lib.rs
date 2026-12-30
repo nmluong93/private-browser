@@ -8,6 +8,7 @@
 //! The public API follows semver; record every change in `CHANGELOG.md`.
 
 mod address_bar;
+mod appearance;
 mod core;
 mod error;
 mod fingerprint;
@@ -28,6 +29,7 @@ mod zoom;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use address_bar::{AddressRow, AddressRows, MAX_SAVED_ROWS, MAX_TAB_ROWS};
+pub use appearance::Theme;
 pub use error::{DataError, Error};
 pub use forget::{ForgetPlan, registrable_domain};
 pub use lifecycle::{ExitPlan, LaunchPlan};

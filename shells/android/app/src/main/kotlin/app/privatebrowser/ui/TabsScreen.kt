@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -24,6 +25,7 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -60,9 +62,14 @@ fun TabsScreen(
                 )
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            // Opens at the current tab.
+            val list = key(private) {
+                val current = tabs.indexOfFirst { it.id == snapshot.active }
+                rememberLazyListState(current.coerceAtLeast(0))
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
                 items(tabs, key = { it.id.toLong() }) { tab ->
-                    TabRow(tab, tab.id == snapshot.active, {
+                    TabRow(tab, tab.id == snapshot.active, Modifier.animateItem(), {
                         browser.dispatch(BrowserCommand.ActivateTab(tab.id))
                         go(Screen.PAGE)
                     }) {
@@ -94,7 +101,13 @@ fun TabsScreen(
 }
 
 @Composable
-private fun TabRow(tab: TabInfo, active: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+private fun TabRow(
+    tab: TabInfo,
+    active: Boolean,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+) {
     val name = tab.title ?: tab.url?.let(::displayHost) ?: stringResource(R.string.new_tab)
     ListItem(
         headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -111,6 +124,6 @@ private fun TabRow(tab: TabInfo, active: Boolean, onOpen: () -> Unit, onClose: (
         } else {
             ListItemDefaults.colors()
         },
-        modifier = Modifier.clickable(onClick = onOpen).semantics { selected = active },
+        modifier = modifier.clickable(onClick = onOpen).semantics { selected = active },
     )
 }

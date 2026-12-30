@@ -11,7 +11,7 @@ use pb_privacy::{
 use pb_shields::SiteExceptions;
 use serde_json::{Map, Value, json};
 
-use crate::{Core, DataError, Error};
+use crate::{Core, DataError, Error, Theme};
 
 /// Largest settings file accepted.
 pub const MAX_SETTINGS_BYTES: usize = 256 * 1024;
@@ -28,6 +28,8 @@ pub struct Settings {
     pub site_permissions: SitePermissions,
     /// Page zoom per site from normal tabs (ADR 0026).
     pub site_zoom: SiteZoom,
+    /// Light, dark or like the device.
+    pub theme: Theme,
 }
 
 impl Settings {
@@ -55,6 +57,7 @@ impl Settings {
                 .iter()
                 .map(|(s, z)| (s.to_owned(), Value::from(z)))
                 .collect::<Map<_, _>>(),
+            "theme": self.theme.id(),
         });
         value.to_string().into_bytes()
     }
@@ -139,11 +142,19 @@ impl Settings {
             None => SiteZoom::new(),
             Some(v) => zoom_from_json(v)?,
         };
+        let theme = match root.get("theme") {
+            None => Theme::default(),
+            Some(v) => v
+                .as_str()
+                .and_then(Theme::from_id)
+                .ok_or(DataError::Malformed)?,
+        };
         Ok(Self {
             policy,
             site_exceptions,
             site_permissions,
             site_zoom,
+            theme,
         })
     }
 }
@@ -222,6 +233,7 @@ impl Core {
             site_exceptions: self.exceptions.clone(),
             site_permissions: self.permissions.saved.clone(),
             site_zoom: self.zoom.saved.clone(),
+            theme: self.theme,
         }
     }
 
@@ -256,6 +268,7 @@ impl Core {
         }
         self.permissions.saved = settings.site_permissions.clone();
         self.zoom.saved = settings.site_zoom.clone();
+        self.theme = settings.theme;
         // Open normal tabs show the imported zoom.
         let tabs: Vec<_> = self
             .state
@@ -286,6 +299,19 @@ mod tests {
             site_exceptions: SiteExceptions::from_hosts(["a.test", "b.test"]).unwrap(),
             site_permissions: SitePermissions::new(),
             site_zoom: SiteZoom::new(),
+            theme: Theme::Dark,
+        }
+    }
+
+    #[test]
+    fn theme_round_trips_and_older_files_follow_the_device() {
+        let bytes = sample().to_bytes();
+        assert_eq!(Settings::from_bytes(&bytes).unwrap().theme, Theme::Dark);
+        let old = Settings::from_bytes(br#"{"version":1}"#).unwrap();
+        assert_eq!(old.theme, Theme::System);
+        for bad in [r#""sepia""#, "1", "null"] {
+            let file = format!(r#"{{"version":1,"theme":{bad}}}"#);
+            assert!(Settings::from_bytes(file.as_bytes()).is_err(), "{bad}");
         }
     }
 
