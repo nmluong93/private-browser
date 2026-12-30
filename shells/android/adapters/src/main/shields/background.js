@@ -24,16 +24,22 @@ browser.webRequest.onBeforeRequest.addListener(
 
 // Videos the user could download. Only listens: no response waits for it.
 const tell = (found) => browser.runtime.sendNativeMessage(APP, found).catch(() => {});
+const toFrame = (tab, frameId, message) =>
+  browser.tabs.sendMessage(tab, message, { frameId }).catch(() => {});
+browser.webRequest.onBeforeRedirect.addListener(
+  (details) => {
+    // Its page remembers this (video.js), so that it ends with the page.
+    if (details.tabId >= 0) toFrame(details.tabId, details.frameId, { moved: details.url, to: details.redirectUrl });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["media"] }
+);
 browser.webRequest.onHeadersReceived.addListener(
   (details) => {
-    if (details.type === "media" && details.tabId >= 0 && details.statusCode >= 300 && details.statusCode < 400) {
-      // Its page remembers this (video.js), so that it ends with the page.
-      browser.tabs
-        .sendMessage(details.tabId, { moved: details.url }, { frameId: details.frameId })
-        .catch(() => {});
-    }
     const found = media(details);
-    if (found) tell(found);
+    if (!found) return;
+    tell(found);
+    // It may belong to a player that had nothing to offer until now.
+    toFrame(details.tabId, 0, { look: true });
   },
   { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"] },
   ["responseHeaders"]
@@ -72,7 +78,34 @@ browser.runtime.onMessage.addListener((message, sender) => {
       url: message.video,
       contentType: "",
       player: true,
+      frame: sender.frameId,
     });
+    return undefined;
+  }
+  // Where the players are (video.js). The top page starts, and each frame
+  // tells those inside it where they are.
+  if (sender.tab && message && Array.isArray(message.players)) {
+    tell({
+      type: "players",
+      tab: sender.tab.id,
+      frame: sender.frameId,
+      round: message.round,
+      players: message.players,
+    });
+    // The page tells the app when it moves only if there is a button to move.
+    if (sender.frameId !== 0) toFrame(sender.tab.id, 0, { inside: true });
+    return undefined;
+  }
+  if (sender.tab && message && message.moving) {
+    tell({ type: "moving", tab: sender.tab.id });
+    return undefined;
+  }
+  if (sender.tab && message && message.place) {
+    toFrame(sender.tab.id, message.frame, { place: message.place });
+    return undefined;
+  }
+  if (sender.tab && message && message.look) {
+    toFrame(sender.tab.id, 0, { look: true });
     return undefined;
   }
   // As the user's stylesheet, not the page's: a page cannot see it, remove

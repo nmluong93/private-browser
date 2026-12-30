@@ -74,6 +74,7 @@ function media(details) {
     url: details.url,
     contentType,
     player,
+    frame: details.frameId,
   };
 }
 

@@ -175,6 +175,10 @@
     <string name="download_failed">The download failed. Try again.</string>
     <!-- Video downloads -->
     <string name="videos">Download video</string>
+    <!-- Read aloud for the button over a video on a page -->
+    <string name="video_this">Download this video</string>
+    <!-- The same with several videos on the screen: their number, from the top -->
+    <string name="video_this_numbered">Download video %1$d on this page</string>
     <!-- Downloads that are running now -->
     <string name="downloads">Downloads</string>
     <string name="videos_title">Videos on this page</string>

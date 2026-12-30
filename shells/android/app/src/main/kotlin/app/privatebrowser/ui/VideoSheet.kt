@@ -36,22 +36,49 @@ import app.privatebrowser.Browser
 import app.privatebrowser.R
 import app.privatebrowser.VideoDownload
 import app.privatebrowser.VideoOffer
+import app.privatebrowser.adapters.PlayerSeen
 import java.text.NumberFormat
 import uniffi.pb_ffi.QualityInfo
 import uniffi.pb_ffi.TabInfo
 
-/** The page's videos to save, and the downloads on their way. */
+/**
+ * The page's videos to save, and the downloads on their way. With [player],
+ * only the video that this one shows.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoSheet(browser: Browser, tab: TabInfo?, close: () -> Unit) {
-    val offers by produceState<List<VideoOffer>?>(null, tab?.id, tab?.url) {
-        val found = tab?.let { browser.core?.videos(it.id) }.orEmpty()
-        value = browser.videos.offers(found)
-    }
+fun VideoSheet(browser: Browser, tab: TabInfo?, player: PlayerSeen?, close: () -> Unit) {
     var choosing by remember { mutableStateOf<VideoOffer?>(null) }
+    // A player's video is looked up once: should the page move on meanwhile,
+    // it must not become the next one.
+    val page = if (player == null) tab?.url else null
+    val offers by produceState<List<VideoOffer>?>(null, tab?.id, page, player) {
+        if (tab == null || player == null) {
+            value = browser.videos.offers(tab?.let { browser.core?.videos(it.id) }.orEmpty())
+            return@produceState
+        }
+        val found = browser.videosOf(tab.id, player)
+        val (all, sure) = browser.videos.offersOf(found, player.durationMs)
+        val only = all.firstOrNull()?.takeIf { sure && it.problem == null }
+        when {
+            only == null -> Unit
+            only.qualities.size > 1 -> choosing = only
+            // In a private tab the note about saved files comes first.
+            !tab.private -> {
+                browser.videos.startNow(only)
+                close()
+            }
+        }
+        value = all
+    }
     val start = { offer: VideoOffer, quality: Int ->
         choosing = null
-        browser.videos.start(offer, quality)
+        if (player == null) {
+            browser.videos.start(offer, quality)
+        } else {
+            browser.videos.startNow(offer, quality)
+            close()
+        }
     }
     ModalBottomSheet(
         onDismissRequest = close,
@@ -68,16 +95,17 @@ fun VideoSheet(browser: Browser, tab: TabInfo?, close: () -> Unit) {
                         modifier = Modifier.clickable(role = Role.Button) { start(open, i) },
                     )
                 }
+                if (tab?.private == true) Note(R.string.videos_private)
                 return@Column
             }
-            if (browser.videos.running.isNotEmpty()) {
+            if (player == null && browser.videos.running.isNotEmpty()) {
                 Title(R.string.downloads)
                 browser.videos.running.forEach {
                     Running(it, it.name) { browser.videos.cancel(it) }
                 }
             }
             if (tab?.url == null) return@Column
-            Title(R.string.videos_title)
+            Title(if (player == null) R.string.videos_title else R.string.videos)
             val list = offers
             when {
                 list == null -> Looking()

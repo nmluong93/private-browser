@@ -214,10 +214,16 @@ impl VideoManifest {
         self.inner.lists(&video.inner.url)
     }
 
+    /// Whether a player with a video of `player_ms` shows this one; nothing
+    /// when the stream does not tell. `playlists` are those of the first quality, in their order.
+    /// Parses, so call it off the UI thread.
+    pub fn lasts(&self, player_ms: u64, playlists: Vec<PlaylistBody>) -> Option<bool> {
+        self.inner.lasts(player_ms, &bodies(playlists))
+    }
+
     /// What to load for a quality, given its playlists in their order.
     pub fn plan(&self, quality: u32, playlists: Vec<PlaylistBody>) -> Result<PlanInfo, VideoError> {
-        let lists: Vec<_> = playlists.into_iter().map(|p| (p.url, p.body)).collect();
-        let plan = self.inner.plan(index(quality), &lists)?;
+        let plan = self.inner.plan(index(quality), &bodies(playlists))?;
         Ok(PlanInfo {
             tracks: plan
                 .tracks
@@ -232,6 +238,10 @@ impl VideoManifest {
             one_timeline: plan.one_timeline,
         })
     }
+}
+
+fn bodies(playlists: Vec<PlaylistBody>) -> Vec<(String, Vec<u8>)> {
+    playlists.into_iter().map(|p| (p.url, p.body)).collect()
 }
 
 fn index(quality: u32) -> usize {
@@ -261,7 +271,10 @@ pub fn max_manifest_bytes() -> u64 {
 impl BrowserCore {
     /// The engine loaded something that may be a video: `page` is the
     /// tab's page, `document` the page or frame that asked, `player` says
-    /// that a `<video>` element did. Returns whether a video was found.
+    /// that a `<video>` element did, `frame` is the engine's number for the
+    /// page (0) or frame. Returns whether a video was found.
+    // One call from Kotlin and Swift; a record would only move the names.
+    #[allow(clippy::too_many_arguments)]
     pub fn note_media(
         &self,
         tab: u64,
@@ -270,6 +283,7 @@ impl BrowserCore {
         url: String,
         content_type: String,
         player: bool,
+        frame: i64,
     ) -> bool {
         self.lock().note_media(
             TabId(tab),
@@ -279,8 +293,20 @@ impl BrowserCore {
                 url: &url,
                 content_type: &content_type,
                 player,
+                frame,
             },
         )
+    }
+
+    /// The videos that a `<video>` element may be showing: `frame` is where
+    /// it is, `url` what it plays. Empty: offer no download for it. With
+    /// several, [`VideoManifest::lasts`] tells which.
+    pub fn videos_of(&self, tab: u64, frame: i64, url: String) -> Vec<Arc<FoundVideo>> {
+        self.lock()
+            .videos_of(TabId(tab), api::Player { frame, url: &url })
+            .into_iter()
+            .map(|inner| Arc::new(FoundVideo { inner }))
+            .collect()
     }
 
     /// Videos on the page the tab shows, newest first.

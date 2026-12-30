@@ -80,4 +80,4 @@ pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
 pub use site_guard::{MAX_OPENED_SITES, SiteGuard};
 pub use stats::{ProtectionStats, STATS_DAYS};
-pub use videos::{FoundVideo, MAX_VIDEOS_PER_TAB, MediaReport, VideoAccess, VideoRequest};
+pub use videos::{FoundVideo, MAX_VIDEOS_PER_TAB, MediaReport, Player, VideoAccess, VideoRequest};

@@ -22,6 +22,17 @@ a download.
 - **Nothing is loaded before the user asks.** Opening "Download video" loads
   the manifests of the videos found, to show their qualities and why one
   cannot be saved. Choosing one loads its pieces.
+- **A button on each video** saves that one, because a list cannot say which
+  is which. The extension's content script measures where the players are,
+  once the page is at rest, and the app draws its own buttons over the page.
+  Nothing is added to the page, so it cannot tell that the browser is this
+  one, nor press or move a button. While the page scrolls there are none.
+  Each frame measures its own players and tells the frames in it where they
+  are, so embedded players work too. A button shows only when the core knows
+  something to save (`Core::videos_of`): the file that the player names, or,
+  for a player that a script feeds, the streams that its frame loaded. For
+  streams the length of the video decides (`Manifest::lasts`). Only a sure
+  match is saved at once; otherwise the user sees the list.
 - **Every request goes by the core's rules** (`VideoAccess::request`), and
   redirects are not followed but asked about again:
   - `http(s)` only, and only HTTPS for a video on a secure page;
@@ -60,6 +71,8 @@ is already in the tree.
   parses hostile input, and several MB per platform.
 - **A streaming XML parser** (`quick-xml`) leaves entity handling and
   nesting to us.
+- **A button inside the page** would follow it without measuring, but the
+  page could detect, restyle, cover or remove it.
 - **Recording what the page's player decodes** would also cover sites
   without a manifest, but only at playing speed, and it comes close to
   recording protected video.
