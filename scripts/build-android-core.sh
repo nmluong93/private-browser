@@ -17,6 +17,9 @@ host="$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64"
 bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin"
 cd "$core"
 
+# Gradle caches this folder: nothing from an earlier build may stay in it.
+rm -rf "$out/jniLibs" "$out/kotlin"
+
 for abi in "$@"; do
   case "$abi" in
     arm64-v8a) target=aarch64-linux-android ;;

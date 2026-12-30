@@ -41,6 +41,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Extension tests
         run: node --test tests/*.test.js
+      # Pull requests reuse the core that main compiled when no input of it
+      # changed. Main never does, so a wrong cache cannot last, and the Rust
+      # cache that main saves is never empty.
+      - name: Compile the core afresh
+        if: github.ref == 'refs/heads/main'
+        run: ./gradlew :core-bindings:buildCore --rerun
       - name: Unit tests, lint and build
         run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug
       # Signed with a key made here and thrown away, only so that a phone
@@ -82,6 +88,10 @@ jobs:
           workspaces: core
           shared-key: android-x86
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Compile the core afresh
+        if: github.ref == 'refs/heads/main'
+        working-directory: shells/android
+        run: ./gradlew :core-bindings:buildCore --rerun -Ppb.abis=x86_64
       - name: Build
         working-directory: shells/android
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Ppb.abis=x86_64
