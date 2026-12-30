@@ -5,6 +5,7 @@ use adblock::lists::{FilterSet, ParseOptions};
 use pb_ports::{RuleFormat, RulePayload};
 use serde_json::Value;
 
+use super::merge_hiding::merge_hiding;
 use super::redirect_rules::redirects_as_blocks;
 use crate::list::check_count;
 use crate::{Error, FilterList, SiteExceptions};
@@ -40,19 +41,20 @@ pub(crate) fn compile(lists: Vec<FilterList>) -> Result<RulePayload, Error> {
                 .filter(|r| matches!(r.action.typ, CbType::Block)),
         );
     }
-    let limit = MAX_WEBKIT_RULES - RESERVED_RULES;
-    if rules.len() > limit {
-        return Err(Error::TooManyRules {
-            count: rules.len(),
-            limit,
-        });
-    }
     let mut values = rules
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| Error::CompileFailed)?;
     values.iter_mut().for_each(sort_resource_types);
+    let values = merge_hiding(values);
+    let limit = MAX_WEBKIT_RULES - RESERVED_RULES;
+    if values.len() > limit {
+        return Err(Error::TooManyRules {
+            count: values.len(),
+            limit,
+        });
+    }
     let bytes = serde_json::to_vec(&values).map_err(|_| Error::CompileFailed)?;
     Ok(RulePayload {
         format: RuleFormat::WebKitContentRules,
@@ -266,6 +268,18 @@ mod tests {
             matches!(out, Err(Error::TooManyRules { limit: l, .. }) if l == limit),
             "{out:?}"
         );
+    }
+
+    #[test]
+    fn regression_many_hiding_rules_do_not_use_up_the_webkit_limit() {
+        // EasyList, EasyPrivacy and the cookie list hold more rules than
+        // WebKit takes when every hidden element is a rule of its own.
+        let text: String = (0..=MAX_WEBKIT_RULES)
+            .map(|i| format!("##.ad{i}\n"))
+            .collect();
+        let payload = compile(vec![FilterList::new(text).unwrap()]).unwrap();
+        let rules: Vec<Value> = serde_json::from_slice(&payload.bytes).unwrap();
+        assert!(rules.len() < MAX_WEBKIT_RULES / 10, "{}", rules.len());
     }
 
     #[test]

@@ -17,7 +17,7 @@ core/                 Rust workspace (all shared logic lives here)
   data/               encrypted history, bookmarks and suggestions (SQLite)
   ports/              port traits, capabilities, fakes, conformance tests
 shells/
-  apple/              SwiftUI app, iOS + macOS targets (not started)
+  apple/              SwiftUI app on WebKit: macOS (first version), iOS later
   android/            Kotlin app on GeckoView (first version)
 tools/                list builder, performance harness (not started)
 docs/adr/             architecture decision records

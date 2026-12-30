@@ -18,6 +18,9 @@ Safe Browsing, Remote Settings, captive-portal and connectivity checks,
 prefetching, extension and DRM-module updates, and push. CI opens the app on
 an emulator and fails if it looks up a Mozilla or Safe Browsing host.
 
+On macOS, WebKit's fraudulent-website warning and link previews are off
+(`shells/apple/Sources/Adapters/WebKitEngine.swift`, [0031](adr/0031-mac-shell.md)).
+
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.
 Address-bar suggestions come from on-device history and bookmarks only.

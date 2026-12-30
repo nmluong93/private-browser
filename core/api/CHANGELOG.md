@@ -6,6 +6,9 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Fixed: the default lists with cookie banners were over WebKit's rule
+  limit, so nothing was blocked there. Element-hiding rules for the same
+  pages are now joined. No API change.
 - A page never stands under an address it does not have (ADR 0029). New
   `Command::NavigateFromPage` for loads a page asks for, and
   `EngineEvent::LoadingUrl` for the address of a load that shows no page

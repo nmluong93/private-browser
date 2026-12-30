@@ -1,0 +1,63 @@
+import Foundation
+
+/// What to do with a main-page load WebKit is about to start.
+enum MainLoad: Equatable {
+    /// Let the engine go on.
+    case proceed
+    /// Plain HTTP from a page: cancel and let the core decide.
+    case askCore
+    /// The site sent an HTTPS page to plain HTTP: report it.
+    case httpsUnavailable
+    /// An address for another app (phone, mail).
+    case externalApp
+    /// Never loaded.
+    case refuse
+}
+
+/// Sort a main-page load. `httpAllowedHost` is the host the core last loaded
+/// over plain HTTP in this tab, because the user chose to (ADR 0013).
+func sortMainLoad(
+    url: URL,
+    fromCore: Bool,
+    redirect: Bool,
+    userGesture: Bool,
+    httpsOnly: Bool,
+    httpAllowedHost: String?
+) -> MainLoad {
+    switch url.scheme?.lowercased() {
+    case "https", "blob":
+        return .proceed
+    case "about":
+        return url.absoluteString == "about:blank" ? .proceed : .refuse
+    case "http":
+        if fromCore || !httpsOnly { return .proceed }
+        if let allowed = httpAllowedHost, url.host()?.lowercased() == allowed { return .proceed }
+        return redirect ? .httpsUnavailable : .askCore
+    case "tel", "mailto", "sms", "facetime":
+        return userGesture ? .externalApp : .refuse
+    default:
+        return .refuse
+    }
+}
+
+/// Whether a frame inside a page may load `url`.
+func frameMayLoad(_ url: URL) -> Bool {
+    ["https", "http", "blob", "data", "about"].contains(url.scheme?.lowercased() ?? "")
+}
+
+func isWebAddress(_ url: URL) -> Bool {
+    ["https", "http"].contains(url.scheme?.lowercased() ?? "")
+}
+
+/// Whether both addresses have the same scheme, host and port. A page can
+/// only rewrite its own address within its origin.
+func sameOrigin(_ a: URL, _ b: URL) -> Bool {
+    a.scheme?.lowercased() == b.scheme?.lowercased()
+        && a.host()?.lowercased() == b.host()?.lowercased()
+        && a.port == b.port
+}
+
+/// `http://site/x` as `https://site/x`.
+func secureAddress(_ url: URL) -> String {
+    "https:" + url.absoluteString.drop { $0 != ":" }.dropFirst()
+}

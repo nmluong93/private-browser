@@ -2,6 +2,7 @@
 //! here and one arm in [`compile`]; nothing else in the crate changes.
 
 mod gecko;
+mod merge_hiding;
 mod redirect_rules;
 mod webkit;
 

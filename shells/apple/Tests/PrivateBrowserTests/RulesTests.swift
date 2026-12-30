@@ -1,0 +1,103 @@
+import CoreBindings
+import XCTest
+
+@testable import Adapters
+
+final class RulesTests: XCTestCase {
+    private func sort(
+        _ url: String, fromCore: Bool = false, redirect: Bool = false, gesture: Bool = false,
+        httpsOnly: Bool = true, allowed: String? = nil
+    ) -> MainLoad {
+        sortMainLoad(
+            url: URL(string: url)!, fromCore: fromCore, redirect: redirect, userGesture: gesture,
+            httpsOnly: httpsOnly, httpAllowedHost: allowed
+        )
+    }
+
+    func test_secure_pages_load() {
+        XCTAssertEqual(sort("https://a.example/"), .proceed)
+        XCTAssertEqual(sort("HTTPS://a.example/"), .proceed)
+        XCTAssertEqual(sort("about:blank"), .proceed)
+    }
+
+    func test_plain_http_from_a_page_goes_through_the_core() {
+        XCTAssertEqual(sort("http://a.example/"), .askCore)
+        XCTAssertEqual(sort("http://a.example/", redirect: true), .httpsUnavailable)
+        XCTAssertEqual(sort("http://a.example/", fromCore: true), .proceed)
+        XCTAssertEqual(sort("http://a.example/", httpsOnly: false), .proceed)
+    }
+
+    func test_plain_http_stays_on_the_host_the_user_chose() {
+        XCTAssertEqual(sort("http://a.example/x", allowed: "a.example"), .proceed)
+        XCTAssertEqual(sort("http://b.example/x", allowed: "a.example"), .askCore)
+    }
+
+    func test_other_apps_open_only_on_a_click() {
+        XCTAssertEqual(sort("mailto:x@a.example", gesture: true), .externalApp)
+        XCTAssertEqual(sort("mailto:x@a.example"), .refuse)
+    }
+
+    func test_anything_else_is_refused() {
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "about:srcdoc", "x-apple:1"] {
+            XCTAssertEqual(sort(url, gesture: true), .refuse, url)
+        }
+    }
+
+    func test_origin_is_scheme_host_and_port() {
+        let a = URL(string: "https://a.example/1")!
+        XCTAssertTrue(sameOrigin(a, URL(string: "https://A.example/2#x")!))
+        for other in ["http://a.example/1", "https://b.example/1", "https://a.example:8443/1"] {
+            XCTAssertFalse(sameOrigin(a, URL(string: other)!), other)
+        }
+    }
+
+    func test_secure_address_keeps_the_rest() {
+        XCTAssertEqual(
+            secureAddress(URL(string: "http://a.example:81/x?u=http://b/#y")!),
+            "https://a.example:81/x?u=http://b/#y"
+        )
+    }
+
+    func test_load_errors_become_codes() {
+        let kind = { loadErrorKind(NSError(domain: NSURLErrorDomain, code: $0)) }
+        XCTAssertEqual(kind(NSURLErrorNotConnectedToInternet), .offline)
+        XCTAssertEqual(kind(NSURLErrorCannotFindHost), .hostNotFound)
+        XCTAssertEqual(kind(NSURLErrorCannotConnectToHost), .connectionFailed)
+        XCTAssertEqual(kind(NSURLErrorTimedOut), .timedOut)
+        XCTAssertEqual(kind(NSURLErrorServerCertificateUntrusted), .insecureConnection)
+        XCTAssertEqual(loadErrorKind(NSError(domain: "other", code: -1001)), .other)
+    }
+
+    func test_download_names_cannot_leave_the_folder() {
+        XCTAssertEqual(DownloadName.clean("../../.zshrc"), "zshrc")
+        XCTAssertEqual(DownloadName.clean("a\\b\\report 1.pdf"), "report 1.pdf")
+        XCTAssertEqual(DownloadName.clean("..."), "download")
+        XCTAssertEqual(DownloadName.clean("x\u{202E}gpj.exe"), "xgpj.exe")
+        XCTAssertTrue(DownloadName.clean(String(repeating: "a", count: 500) + ".pdf").hasSuffix(".pdf"))
+        XCTAssertLessThanOrEqual(DownloadName.clean(String(repeating: "a", count: 500)).count, 120)
+    }
+
+    func test_a_download_never_replaces_a_file() throws {
+        let folder = try temporaryFolder()
+        let first = DownloadName.free("a.txt", in: folder)
+        try Data().write(to: first)
+        XCTAssertEqual(DownloadName.free("a.txt", in: folder).lastPathComponent, "a 2.txt")
+    }
+
+    func test_the_user_agent_is_safaris() {
+        let v = { safariName(system: OperatingSystemVersion(majorVersion: $0, minorVersion: 1, patchVersion: 0)) }
+        XCTAssertEqual(v(14), "Version/17.6 Safari/605.1.15")
+        XCTAssertEqual(v(15), "Version/18.6 Safari/605.1.15")
+        XCTAssertEqual(v(26), "Version/26.0 Safari/605.1.15")
+    }
+}
+
+extension XCTestCase {
+    func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pb-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+}

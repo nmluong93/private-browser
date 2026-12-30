@@ -1,0 +1,51 @@
+name: Mac
+
+on:
+  pull_request:
+    paths: ["shells/apple/**", "core/**", "scripts/*mac*", "scripts/*apple*", "scripts/fetch-filter-lists.sh", ".github/workflows/mac.yml"]
+  push:
+    branches: [main]
+    paths: ["shells/apple/**", "core/**", "scripts/*mac*", "scripts/*apple*", "scripts/fetch-filter-lists.sh", ".github/workflows/mac.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mac:
+    name: Mac app
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: core
+          shared-key: mac
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The app itself: signed ad hoc, so macOS asks before the first start.
+      - name: Build the app
+        run: scripts/build-mac-app.sh /tmp/mac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: private-browser-mac
+          path: /tmp/mac/*.zip
+          retention-days: 14
+      - name: Tests on the real WebKit
+        working-directory: shells/apple
+        run: |
+          ../../scripts/fetch-filter-lists.sh /tmp/lists
+          PB_FILTER_LISTS=/tmp/lists swift test
+      - name: The app starts and shows a page
+        if: success() || failure()
+        run: scripts/check-mac-app.sh "/tmp/mac/Private Browser.app" /tmp/shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success() || failure()
+        with:
+          name: mac-screenshots
+          path: /tmp/shots
+          if-no-files-found: ignore
+          retention-days: 7
