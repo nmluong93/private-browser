@@ -195,7 +195,7 @@ class BrowsingTest {
         waitForTab { it.title == path && !it.loading }
         val tabs = browser.snapshot.tabs.size
         tapPage()
-        rule.waitUntil(LOAD_MS) { browser.notice?.refused != null }
+        waitForTab { browser.notice?.refused != null }
         assertEquals("$OTHER_SITE/", browser.notice?.refused?.url)
         Thread.sleep(500) // time for a wrong load to start
         assertEquals(tabs, browser.snapshot.tabs.size)
@@ -525,8 +525,8 @@ class BrowsingTest {
               addEventListener("load", check);
             </script>
         """.trimIndent()
-        /** Nobody answers there. */
-        const val OTHER_SITE = "http://127.0.0.3:9"
+        /** Nobody answers there. Not a port that Gecko itself refuses. */
+        const val OTHER_SITE = "http://127.0.0.4:4999"
         /** The ad's picture does not load; its close button is in its link. */
         val AD_WINDOW = """
             <!doctype html><meta charset="utf-8"><title>window</title>
