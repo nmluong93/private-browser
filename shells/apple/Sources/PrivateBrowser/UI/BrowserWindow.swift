@@ -32,7 +32,7 @@ struct BrowserWindow: View {
         .background(theme.bar)
         .tint(theme.accent)
         .environment(\.theme, theme)
-        .preferredColorScheme(browser.isPrivate ? .dark : nil)
+        .preferredColorScheme(browser.isPrivate ? .dark : browser.theme.colorScheme)
         .ignoresSafeArea(edges: .top)
         .frame(minWidth: 640, minHeight: 420)
         .background(WindowReader { window in

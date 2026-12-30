@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Private Browser</string>
     <!-- Toolbar -->
-    <string name="address_hint">Search or type an address</string>
+    <!-- Keep it short: the space is narrow on small phones -->
+    <string name="address_hint">Search or address</string>
     <string name="address_hint_private">Search privately</string>
     <string name="address_edit">Edit the address</string>
     <string name="private_label">Private</string>
@@ -43,7 +44,10 @@
     <string name="start_failed">The browser could not start. Close it and open it again. If that does not help, restart your phone.</string>
     <!-- Address suggestions -->
     <string name="row_go">Go to address</string>
-    <string name="row_search">Search</string>
+    <!-- %s is the search engine, such as DuckDuckGo -->
+    <string name="row_search_with">Search with %s</string>
+    <!-- Puts the address of the page %s in the field, to change it -->
+    <string name="row_fill_in">Edit the address of %s</string>
     <string name="row_switch">Switch to this tab</string>
     <!-- Tabs -->
     <string name="tabs">Tabs</string>
@@ -91,6 +95,11 @@
     <string name="burn_done">Browsing data erased</string>
     <string name="burn_incomplete">Some browsing data could not be erased. Burn again to finish.</string>
     <!-- Settings -->
+    <string name="set_theme">Theme</string>
+    <!-- Same as the phone -->
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="set_search">Search with</string>
     <string name="search_duckduckgo" translatable="false">DuckDuckGo</string>
     <string name="search_startpage" translatable="false">Startpage</string>

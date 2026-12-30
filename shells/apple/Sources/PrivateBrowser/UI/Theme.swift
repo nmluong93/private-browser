@@ -1,3 +1,4 @@
+import CoreBindings
 import SwiftUI
 
 /// Spacing and sizes; views use these, never numbers of their own.
@@ -43,6 +44,17 @@ struct Theme {
         page: Color(red: 0.11, green: 0.07, blue: 0.15),
         field: Color(red: 0.24, green: 0.20, blue: 0.29)
     )
+}
+
+extension ThemeKind {
+    /// Nil follows the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }
 
 extension EnvironmentValues {

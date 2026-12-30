@@ -10,6 +10,13 @@ version bump and a migration note here.
   nothing was blocked there. **Breaking:** a `WebKitContentRules` payload now
   holds one rule list per line. Migration: split it at line breaks and load
   every list.
+- Light and dark theme. New `Theme`, `Core::theme` and
+  `Core::set_theme`. Settings files gain an optional `"theme"` field;
+  older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`
+  and `set_theme`. **Breaking:** `Settings` gains the field `theme`.
+- `Core::address_bar_rows_as_typed`: the drop-down without a completion.
+  `Core::address_bar_recent`: the rows before anything is typed.
+  FFI: the same methods. Additive.
 - Stronger ad blocking (ADR 0030). New `ResourceType::Popup`: ask before a
   page opens a new tab. New `PageCosmetics::procedural`, hiding rules that
   need the content script; `:style()` rules are now part of `hide_css`.

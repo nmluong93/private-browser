@@ -14,6 +14,13 @@ struct SettingsView: View {
                     Text(verbatim: "Brave Search").tag(SearchEngineKind.braveSearch)
                     Text(verbatim: "Mojeek").tag(SearchEngineKind.mojeek)
                 }
+                Picker("Theme", selection: Binding(
+                    get: { browser.theme }, set: { browser.setTheme($0) }
+                )) {
+                    Text("Same as the Mac").tag(ThemeKind.system)
+                    Text("Light").tag(ThemeKind.light)
+                    Text("Dark").tag(ThemeKind.dark)
+                }
             }
             Section("Privacy") {
                 toggle("Secure connections only", "Asks before opening a site without HTTPS", \.httpsOnly)
@@ -52,6 +59,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: Space.text)
         .disabled(browser.core == nil)
+        .preferredColorScheme(browser.theme.colorScheme)
     }
 
     private func value<T>(_ path: WritableKeyPath<PolicyInfo, T>) -> Binding<T> {

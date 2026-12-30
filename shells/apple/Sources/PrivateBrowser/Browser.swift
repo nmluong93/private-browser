@@ -81,6 +81,16 @@ final class Browser {
         return core?.policy() ?? defaultPolicy()
     }
 
+    var theme: ThemeKind {
+        _ = revision
+        return core?.theme() ?? .system
+    }
+
+    func setTheme(_ theme: ThemeKind) {
+        core?.setTheme(theme: theme)
+        saveSettings()
+    }
+
     func shields(_ tab: UInt64) -> ShieldsStatusInfo? {
         _ = revision
         return core?.shieldsStatus(tab: tab)

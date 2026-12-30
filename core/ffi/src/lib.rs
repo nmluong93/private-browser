@@ -10,6 +10,7 @@ uniffi::setup_scaffolding!();
 
 mod adapters;
 mod address_bar;
+mod appearance;
 mod bookmarks;
 mod browser;
 mod commands;
@@ -31,6 +32,7 @@ mod zoom;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
 pub use address_bar::{AddressBarInfo, AddressRowInfo};
+pub use appearance::ThemeKind;
 pub use bookmarks::{BookmarkFolderInfo, ImportSummaryInfo};
 pub use browser::{BrowserCore, CompiledRules, PageCosmetics, RequestMatcher};
 pub use commands::BrowserCommand;
