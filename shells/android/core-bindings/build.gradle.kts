@@ -30,7 +30,14 @@ val buildCore by tasks.registering(Exec::class) {
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(repo.file("scripts/build-android-core.sh"))
     inputs.property("abis", abis)
+    // Compiling the core is the slowest step, so its result is cached. All
+    // that can change the result must be an input here; CI on main always
+    // compiles it, whatever the cache holds.
+    inputs.property("ndk", libs.versions.ndk)
+    inputs.property("host", providers.systemProperty("os.name"))
+    inputs.property("rustflags", providers.environmentVariable("RUSTFLAGS").orElse(""))
     outputs.dir(coreOut)
+    outputs.cacheIf("every input is declared") { true }
     val sdk = androidComponents.sdkComponents
     environment(
         "ANDROID_NDK_HOME",
