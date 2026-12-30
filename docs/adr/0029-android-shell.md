@@ -42,6 +42,13 @@ open whether Gecko blocks from declarative rules or asks per request.
   belong to the page on screen, not to the next one.
 - **A private tab asks before a phone, mail or SMS link opens another app**,
   which may remember it.
+- **Burn deletes Gecko's files and restarts the app.** Gecko forgets a
+  cookie or a cached page when told to, but old copies stay in its database's
+  journal and in deleted cache entries. Only deleting the files erases them,
+  and Gecko needs a new process then. A mark written first finishes a Burn
+  that was cut short. "Clear on exit" does the same. "Forget this site" cannot,
+  because the files are shared by all sites: old copies of its cookies can
+  stay until Gecko reuses the space.
 - **The build checks what it downloads**: Gradle by checksum, every
   dependency against `gradle/verification-metadata.xml`, CI actions by
   commit.

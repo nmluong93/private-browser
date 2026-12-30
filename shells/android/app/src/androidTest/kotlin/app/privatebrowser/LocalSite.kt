@@ -10,6 +10,7 @@ class LocalSite(
     private val pages: Map<String, Pair<String, String>>,
     private val files: (String) -> Pair<String, ByteArray>? = { null },
     private val moved: Map<String, String> = emptyMap(),
+    private val caching: String = "no-store",
 ) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
     val requested = CopyOnWriteArrayList<String>()
@@ -53,7 +54,7 @@ class LocalSite(
         client.getOutputStream().apply {
             write(
                 ("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
-                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray()
+                    "Cache-Control: $caching\r\nConnection: close\r\n\r\n").toByteArray()
             )
             write(bytes)
             flush()
