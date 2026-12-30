@@ -1,0 +1,299 @@
+package app.privatebrowser.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
+import app.privatebrowser.Browser
+import app.privatebrowser.R
+import java.text.NumberFormat
+import org.mozilla.geckoview.GeckoView
+import uniffi.pb_ffi.BrowserCommand
+import uniffi.pb_ffi.TabInfo
+import uniffi.pb_ffi.displayHost as coreDisplayHost
+
+private enum class Sheet { NONE, MENU, SHIELDS }
+
+@Composable
+fun PageScreen(browser: Browser, tab: TabInfo?, private: Boolean, go: (Screen) -> Unit) {
+    var sheet by remember { mutableStateOf(Sheet.NONE) }
+    val fullScreen = browser.page.fullScreen && tab != null
+
+    val finding = tab != null && (tab.find != null || browser.page.findOpen == tab.id)
+    val stopFinding = {
+        browser.page.findOpen = null
+        if (tab?.find != null) browser.dispatch(BrowserCommand.StopFinding(tab.id))
+    }
+
+    BackHandler(tab != null && (fullScreen || finding || tab.canGoBack)) {
+        when {
+            tab == null -> Unit
+            fullScreen -> browser.engine.session(tab.id)?.exitFullScreen()
+            finding -> stopFinding()
+            else -> browser.dispatch(BrowserCommand.GoBack(tab.id))
+        }
+    }
+
+    Column(
+        if (fullScreen) Modifier.fillMaxSize()
+        else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                browser.core == null -> Unit // the first frame, before the core is up
+                tab == null || tab.url == null -> StartPage(browser, private)
+                else -> {
+                    GeckoPage(browser, tab.id)
+                    if (tab.loadError != null) ErrorPage(browser, tab)
+                }
+            }
+        }
+        if (fullScreen) return@Column
+        if (tab != null && tab.loading) {
+            val label = stringResource(R.string.loading)
+            LinearProgressIndicator(
+                progress = { tab.progress.toInt() / 100f },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            )
+        }
+        if (tab != null && finding) {
+            FindBar(browser, tab.id, tab.find, stopFinding)
+        } else {
+            Toolbar(
+                browser, tab, private,
+                onShields = { sheet = Sheet.SHIELDS },
+                onAddress = { go(Screen.ADDRESS) },
+                onTabs = { go(Screen.TABS) },
+                onMenu = { sheet = Sheet.MENU },
+            )
+        }
+    }
+
+    val close = { sheet = Sheet.NONE }
+    when (sheet) {
+        Sheet.NONE -> Unit
+        Sheet.MENU -> MenuSheet(browser, tab, private, go, close)
+        Sheet.SHIELDS -> if (tab != null) ShieldsSheet(browser, tab, close) else close()
+    }
+}
+
+@Composable
+private fun GeckoPage(browser: Browser, tab: ULong) {
+    val session = browser.engine.session(tab) ?: return
+    AndroidView(
+        factory = { context ->
+            GeckoView(context).apply {
+                // Keep the keyboard's suggestions and autofill as the system has them.
+                importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES_EXCLUDE_DESCENDANTS
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        onRelease = { it.releaseSession() },
+        update = { view ->
+            if (view.session !== session) {
+                view.releaseSession()
+                view.setSession(session)
+            }
+        },
+    )
+}
+
+@Composable
+private fun Toolbar(
+    browser: Browser,
+    tab: TabInfo?,
+    private: Boolean,
+    onShields: () -> Unit,
+    onAddress: () -> Unit,
+    onTabs: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Space.small / 2, vertical = Space.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (tab?.url != null) ShieldButton(browser, tab, onShields)
+            AddressField(tab, private, onAddress, Modifier.weight(1f))
+            TabsButton(browser.snapshot.tabs.count { it.private == private }, onTabs)
+            IconButton(onMenu) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.menu))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShieldButton(browser: Browser, tab: TabInfo, onClick: () -> Unit) {
+    // Reading the revision redraws the badge after a per-site change.
+    val status = browser.revision.let { browser.core?.shieldsStatus(tab.id) }
+    val on = status?.enabled == true && !browser.shieldsFailed
+    val blocked = status?.blocked?.toInt() ?: 0
+    val label =
+        if (on) pluralStringResource(R.plurals.shields_on, blocked, blocked)
+        else stringResource(R.string.shields_off)
+    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                painterResource(if (on) R.drawable.ic_shield else R.drawable.ic_shield_off),
+                contentDescription = null,
+                modifier = Modifier.size(Space.badge),
+                tint = if (on) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (on && blocked > 0) {
+                Text(
+                    if (blocked > 99) stringResource(R.string.many)
+                    else NumberFormat.getInstance().format(blocked),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddressField(
+    tab: TabInfo?,
+    private: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val url = tab?.url
+    val hint = stringResource(if (private) R.string.address_hint_private else R.string.address_hint)
+    val insecure = url != null && url.startsWith("http://")
+    Surface(
+        modifier.heightIn(min = Space.touch)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.address_edit)) {
+                onClick()
+            },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        Row(
+            Modifier.padding(horizontal = Space.medium),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            if (private) {
+                Text(
+                    stringResource(R.string.private_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (insecure) {
+                Text(
+                    stringResource(R.string.not_secure),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                url?.let(::displayHost) ?: hint,
+                Modifier.weight(1f),
+                maxLines = 1,
+                // The end of a host is the part that cannot be faked.
+                overflow = TextOverflow.StartEllipsis,
+                color = if (url == null) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/** The site as the core names it; nothing for an address without one. */
+internal fun displayHost(url: String): String = coreDisplayHost(url).orEmpty()
+
+@Composable
+private fun TabsButton(count: Int, onClick: () -> Unit) {
+    val label = pluralStringResource(R.plurals.tabs_open, count, count)
+    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
+        Surface(
+            shape = MaterialTheme.shapes.extraSmall,
+            border = androidx.compose.foundation.BorderStroke(
+                Space.small / 4, MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Text(
+                if (count > 99) stringResource(R.string.many)
+                else NumberFormat.getInstance().format(count),
+                Modifier.padding(horizontal = Space.small, vertical = Space.small / 4),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StartPage(browser: Browser, private: Boolean) {
+    val stats = remember(browser.snapshot, browser.revision) { browser.core?.protectionStats() }
+    Column(
+        Modifier.fillMaxSize().padding(Space.large),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_shield), null,
+            Modifier.size(Space.touch), tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(Space.medium))
+        Text(
+            stringResource(if (private) R.string.start_private_title else R.string.app_name),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Space.small))
+        val total = stats?.blockedTotal?.toLong() ?: 0
+        Text(
+            when {
+                private -> stringResource(R.string.start_private_text)
+                total == 0L -> stringResource(R.string.start_text)
+                else -> pluralStringResource(
+                    R.plurals.blocked_total, total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    NumberFormat.getInstance().format(total),
+                )
+            },
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

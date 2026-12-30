@@ -29,7 +29,7 @@ mod zoom;
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
 pub use address_bar::{AddressRow, AddressRows, MAX_SAVED_ROWS, MAX_TAB_ROWS};
 pub use error::{DataError, Error};
-pub use forget::ForgetPlan;
+pub use forget::{ForgetPlan, registrable_domain};
 pub use lifecycle::{ExitPlan, LaunchPlan};
 pub use load_errors::{ErrorAction, ErrorPage, MAX_HTTP_SITES};
 pub use pb_data::Error as StoreError;
@@ -46,7 +46,7 @@ pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
     AddressInput, DEFAULT_ZOOM, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES,
     MAX_ZOOM_SITES, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
-    SiteZoom, TabRetention, ZOOM_LEVELS,
+    SiteZoom, TabRetention, ZOOM_LEVELS, display_host,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{

@@ -46,6 +46,19 @@ fn is_public_suffix(host: &str) -> bool {
         .is_some_and(|s| s.is_known() && s.trim().as_bytes() == host.as_bytes())
 }
 
+/// The registrable domain (`example.co.uk`) that contains `site`, for
+/// engines that clear website data by registrable domain only. A host
+/// without one (an IP address, `localhost`, a public suffix) is returned
+/// unchanged.
+pub fn registrable_domain(site: &str) -> String {
+    let host = site.trim_end_matches('.').to_ascii_lowercase();
+    let is_ip = host.starts_with('[') || host.parse::<std::net::IpAddr>().is_ok();
+    if is_ip {
+        return host;
+    }
+    psl::domain_str(&host).map_or_else(|| host.clone(), str::to_owned)
+}
+
 /// `host` (a [`site_host`]) is `site` or one of its subdomains.
 pub(crate) fn on_site(host: &str, site: &str) -> bool {
     host == site
@@ -87,6 +100,21 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registrable_domain_never_covers_a_whole_public_suffix() {
+        for (site, expected) in [
+            ("a.b.example.co.uk", "example.co.uk"),
+            ("Example.org.", "example.org"),
+            ("me.github.io", "me.github.io"),
+            ("co.uk", "co.uk"),
+            ("localhost", "localhost"),
+            ("192.168.1.20", "192.168.1.20"),
+            ("[::1]", "[::1]"),
+        ] {
+            assert_eq!(registrable_domain(site), expected);
+        }
+    }
 
     #[test]
     fn regression_forget_never_covers_a_public_suffix() {

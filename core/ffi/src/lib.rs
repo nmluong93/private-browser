@@ -40,6 +40,7 @@ pub use data::{
 };
 pub use error::{AdapterError, BrowserError};
 pub use find::{FindRequestInfo, max_find_query_chars};
+pub use forget::{display_host, registrable_domain};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};

@@ -53,6 +53,29 @@ fn a_shell_can_size_the_live_tab_budget_and_list_recent_tabs() {
 }
 
 #[test]
+fn a_shell_can_load_what_a_page_asked_for_without_showing_its_address() {
+    let (_, core) = new_core();
+    let page = "https://a.example/";
+    let tab = open(&core, page, false);
+    core.handle_engine_event(EngineEventInfo::UrlChanged {
+        tab,
+        url: page.into(),
+    });
+    let url = "https://b.example/".to_owned();
+    let snap = core
+        .dispatch(BrowserCommand::NavigateFromPage {
+            tab,
+            url: url.clone(),
+        })
+        .unwrap();
+    assert_eq!(snap.tabs[0].url.as_deref(), Some(page));
+    core.handle_engine_event(EngineEventInfo::LoadingUrl { tab, url });
+    assert_eq!(core.snapshot().tabs[0].url.as_deref(), Some(page));
+    let shown = pb_ffi::display_host("https://www.a.example:81/b.example".into());
+    assert_eq!(shown.as_deref(), Some("a.example:81"));
+}
+
+#[test]
 fn a_shell_can_search_tabs_without_mixing_private_and_normal() {
     let (_, core) = new_core();
     let n = open(&core, "https://news.example/", false);

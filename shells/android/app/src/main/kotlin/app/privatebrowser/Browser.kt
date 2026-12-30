@@ -1,0 +1,356 @@
+package app.privatebrowser
+
+import android.app.ActivityManager
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.privatebrowser.adapters.AndroidPlatform
+import app.privatebrowser.adapters.EngineEvents
+import app.privatebrowser.adapters.GeckoEngine
+import app.privatebrowser.adapters.KeystoreSecureStore
+import app.privatebrowser.adapters.ShieldsExtension
+import app.privatebrowser.adapters.ShieldsHost
+import app.privatebrowser.adapters.TabDelegates
+import java.io.File
+import java.util.TimeZone
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import uniffi.pb_ffi.AddressBarInfo
+import uniffi.pb_ffi.BrowserCommand
+import uniffi.pb_ffi.BrowserCore
+import uniffi.pb_ffi.BrowserException
+import uniffi.pb_ffi.BrowserSnapshot
+import uniffi.pb_ffi.EngineEventInfo
+import uniffi.pb_ffi.PolicyInfo
+import uniffi.pb_ffi.SealedFileKind
+import uniffi.pb_ffi.defaultPolicy
+
+/** A short message for the user, with an optional undo. */
+data class Notice(val text: Int, val undoClose: Boolean = false)
+
+/**
+ * Connects the core to Gecko, the encrypted files and the screens. It holds
+ * no browser state of its own: screens draw [snapshot] and send commands.
+ * Main thread only.
+ */
+class Browser(private val app: Application) : EngineEvents, ShieldsHost {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val platform = AndroidPlatform(app)
+    private val storage =
+        Storage(File(app.noBackupFilesDir, "browser"), KeystoreSecureStore(app), platform)
+    private val shields = ShieldsExtension()
+    internal lateinit var runtime: GeckoRuntime
+        private set
+    lateinit var engine: GeckoEngine
+        private set
+    val page = PageUi()
+
+    /** Null until the core has started. */
+    var core by mutableStateOf<BrowserCore?>(null)
+        private set
+    var snapshot by mutableStateOf(BrowserSnapshot(emptyList(), null, false))
+        private set
+    var notice by mutableStateOf<Notice?>(null)
+
+    private var rulesFailed by mutableStateOf(false)
+    private var blockerSilent by mutableStateOf(false)
+    private var rulesWanted = 0
+
+    /** Ad blocking could not start; the shield says so. */
+    val shieldsFailed get() = rulesFailed || blockerSilent
+    var startFailed by mutableStateOf(false)
+        private set
+
+    /** Changes when settings or per-site choices do, to redraw them. */
+    var revision by mutableIntStateOf(0)
+        private set
+    private var pendingLink: String? = null
+    private var started = false
+    private var redrawPlanned = false
+
+    fun start() {
+        if (started) return
+        started = true
+        runtime = createRuntime(app)
+        val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
+        engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
+        engine.events = this
+        page.prompts.onStay = { session ->
+            engine.tabOf(session)?.let { later { dispatch(BrowserCommand.Stop(it)) } }
+        }
+        shields.host = this
+        scope.launch {
+            try {
+                launchCore()
+            } catch (_: BrowserException) {
+                startFailed = true
+            }
+        }
+    }
+
+    private suspend fun launchCore() {
+        val saved = storage.open()
+        val core = BrowserCore(engine, shields, defaultPolicy())
+        core.startFingerprinting(platform)
+        saved.settings?.let { runCatching { core.importSettings(it) } }
+        core.setStatsDay(today())
+        core.setLiveTabLimit(liveTabs())
+        val launch = core.onLaunch(saved.session, saved.burnPending)
+        applyFingerprinting(core.policy())
+        this.core = core
+        snapshot = launch.snapshot
+        forgetEnginePermissions(runtime)
+        scope.launch { startShields(core) }
+        if (launch.clearHistory) {
+            val ok = finishBurn(core, launch.websiteDataCleared)
+            if (!ok) notice = Notice(R.string.burn_incomplete)
+        } else if (launch.saveSettings) {
+            saveSettings()
+        }
+        core.closeInactiveTabs()
+        refresh()
+        pendingLink?.let(::openLink)
+        pendingLink = null
+        storage.withData { data ->
+            data.warmUp()
+            launch.expireHistoryOlderThanMs?.let(data::expireHistory)
+        }
+    }
+
+    /** Install the blocker, then let pages load; the lists compile meanwhile. */
+    private suspend fun startShields(core: BrowserCore) {
+        scope.launch { prepareRules(core) }
+        blockerSilent = !shields.install(runtime).await()
+        // Nothing else may do this: a page must not load before the blocker
+        // listens, unless it never does.
+        engine.releaseLoads()
+    }
+
+    /** Compile the lists the settings ask for. A newer call wins. */
+    private suspend fun prepareRules(core: BrowserCore) {
+        val mine = ++rulesWanted
+        val matcher = runCatching {
+            val banners = core.policy().hideCookieBanners
+            // Only compiling leaves the main thread: other core calls may
+            // reach the engine, which lives there.
+            val rules = withContext(Dispatchers.Default) {
+                core.compileRules(FilterLists.load(app.assets, banners))
+            }
+            if (mine != rulesWanted) return
+            core.installRules(rules)
+            core.requestMatcher()
+        }.getOrNull()
+        if (mine != rulesWanted) return
+        rulesFailed = matcher == null
+        shields.start(matcher)
+    }
+
+    // ---- what the screens call
+
+    fun dispatch(command: BrowserCommand) = guarded { it.dispatch(command) }
+
+    fun submit(input: String, tab: ULong?, private: Boolean) =
+        guarded { it.submitAddressBar(input, tab, private) }
+
+    fun suggestions(input: String, private: Boolean): AddressBarInfo? {
+        val core = core ?: return null
+        val saved = runCatching { storage.data?.suggest(input, SUGGESTIONS) }.getOrNull()
+        return core.addressBarRows(input, private, snapshot.active, saved.orEmpty(), SUGGESTIONS)
+    }
+
+    fun continueOverHttp(tab: ULong) = guarded { it.continueOverHttp(tab) }
+
+    fun setShields(tab: ULong, enabled: Boolean) {
+        guarded { it.setSiteShields(tab, enabled); it.dispatch(BrowserCommand.Reload(tab)) }
+        saveSettings()
+    }
+
+    fun setPolicy(policy: PolicyInfo) {
+        val core = core ?: return
+        val relist = policy.hideCookieBanners != core.policy().hideCookieBanners
+        guarded { it.setPolicy(policy); it.snapshot() }
+        applyFingerprinting(policy)
+        saveSettings()
+        revision++
+        scope.launch {
+            core.historyMaxAgeMs()?.let { age -> storage.withData { it.expireHistory(age) } }
+            if (relist) prepareRules(core)
+        }
+    }
+
+    suspend fun <T> withData(block: (uniffi.pb_ffi.BrowserData) -> T): T? =
+        runCatching { storage.withData(block) }.getOrNull()
+
+    /** Close every tab and erase history, website data and permissions. */
+    fun burn() {
+        val core = core ?: return
+        scope.launch {
+            val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
+            val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
+            core.takeHistoryUpdates()
+            val ok = finishBurn(core, burned) && marked
+            notice = Notice(if (ok) R.string.burn_done else R.string.burn_incomplete)
+            refresh()
+        }
+    }
+
+    private suspend fun finishBurn(core: BrowserCore, cleared: Boolean): Boolean {
+        val engineCleared = engine.lastClear?.await() ?: true
+        return storage.finishBurn(core.exportSettings(), cleared && engineCleared)
+    }
+
+    fun forgetSite(url: String) {
+        val core = core ?: return
+        scope.launch {
+            val done = runCatching {
+                val plan = core.forgetSite(url)
+                val cleared = engine.lastClear?.await() ?: true
+                storage.withData { it.forgetSite(plan.site) }
+                if (plan.saveSettings) saveSettings()
+                check(cleared)
+            }
+            notice = Notice(if (done.isSuccess) R.string.forget_done else R.string.forget_failed)
+            refresh()
+        }
+    }
+
+    /** A link from another app. */
+    fun openLink(url: String) {
+        if (core == null) pendingLink = url
+        else dispatch(BrowserCommand.OpenTab(url, false))
+    }
+
+    fun onForeground() {
+        val core = core ?: return
+        core.setStatsDay(today())
+        if ((runCatching { core.closeInactiveTabs() }.getOrNull() ?: 0u) > 0u) refresh()
+    }
+
+    /** The app may be stopped any time after this: save the open tabs. */
+    fun onBackground() {
+        val core = core ?: return
+        if (core.policy().clearOnExit) return
+        val session = core.exportSession()
+        scope.launch { runCatching { storage.save(SealedFileKind.SESSION, session) } }
+    }
+
+    /** The user closed the app, rather than leaving it in the background. */
+    fun onExit() {
+        val core = core ?: return
+        val plan = core.onExit()
+        refresh()
+        if (plan.clearHistory) scope.launch { finishBurn(core, plan.websiteDataCleared) }
+    }
+
+    fun onMemoryPressure() {
+        runCatching { core?.onMemoryPressure() }
+        refresh()
+    }
+
+    fun saveSettings() {
+        val settings = core?.exportSettings() ?: return
+        revision++
+        scope.launch { runCatching { storage.save(SealedFileKind.SETTINGS, settings) } }
+    }
+
+    // ---- what the engine reports
+
+    override fun onEngineEvent(event: EngineEventInfo) {
+        val core = core ?: return
+        // Never waits, even when the engine calls from inside a command.
+        if (!core.handleEngineEvent(event) || redrawPlanned) return
+        redrawPlanned = true
+        later {
+            redrawPlanned = false
+            refresh()
+            val visits = core.takeHistoryUpdates()
+            if (visits.isNotEmpty()) scope.launch {
+                runCatching { storage.withData { it.record(visits) } }
+            }
+        }
+    }
+
+    override fun onNavigateRequested(tab: ULong, url: String) = later {
+        dispatch(BrowserCommand.NavigateFromPage(tab, url))
+    }
+
+    override fun onNewTabRequested(url: String, private: Boolean) = later {
+        dispatch(BrowserCommand.OpenTab(url, private))
+    }
+
+    override fun onExternalLink(tab: ULong, url: String) = page.onExternalLink(tab, url)
+
+    override fun cleanLink(tab: ULong, url: String, source: String) =
+        core?.cleanLink(tab, url, source)
+
+    // A slow phone: pages so far loaded unfiltered, and the shield said so.
+    override fun onLateStart() {
+        blockerSilent = false
+    }
+
+    override fun onBlocked(tab: ULong, count: UInt) =
+        onEngineEvent(EngineEventInfo.RequestsBlocked(tab, count))
+
+    // Not from inside an engine callback: the command calls the engine back.
+    private fun later(block: () -> Unit) {
+        scope.launch(Dispatchers.Main) { block() }
+    }
+
+    private fun refresh() {
+        core?.let { snapshot = it.snapshot() }
+    }
+
+    private fun guarded(block: (BrowserCore) -> BrowserSnapshot) {
+        val core = core ?: return
+        try {
+            snapshot = block(core)
+        } catch (e: BrowserException) {
+            notice = Notice(messageFor(e))
+            refresh()
+        }
+    }
+
+    private fun applyFingerprinting(policy: PolicyInfo) {
+        runtime.settings.setFingerprintingProtection(policy.blockFingerprinting)
+        runtime.settings.setFingerprintingProtectionPrivateBrowsing(true)
+    }
+
+    private fun liveTabs(): UInt {
+        val memory = app.getSystemService(ActivityManager::class.java)
+        return if (memory.isLowRamDevice) 3u else 8u
+    }
+
+    private fun today(): UInt {
+        val now = System.currentTimeMillis()
+        return ((now + TimeZone.getDefault().getOffset(now)) / DAY_MS).toUInt()
+    }
+
+    private companion object {
+        const val DAY_MS = 86_400_000L
+        const val SUGGESTIONS = 8u
+    }
+}
+
+/** Whether the engine's work succeeded. */
+private suspend fun GeckoResult<Void>.await(): Boolean = suspendCancellableCoroutine { next ->
+    accept({ next.resume(true) }, { next.resume(false) })
+}
+
+private fun messageFor(error: BrowserException): Int = when (error) {
+    is BrowserException.InvalidUrl, is BrowserException.DisallowedScheme -> R.string.error_address
+    is BrowserException.EmptyInput -> R.string.error_empty
+    is BrowserException.InputTooLong -> R.string.error_too_long
+    is BrowserException.TooManyTabs -> R.string.error_too_many_tabs
+    is BrowserException.PrivateTab -> R.string.error_private_tab
+    is BrowserException.BurnIncomplete -> R.string.burn_incomplete
+    else -> R.string.error_generic
+}

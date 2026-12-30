@@ -172,8 +172,9 @@ fn secure_context(url: &str) -> bool {
 /// when the page may not use powerful features: an error page, a page
 /// that is not secure, or a page that is not the tab's current site.
 ///
-/// The tab's URL changes as soon as a navigation starts, while the old
-/// page still runs; `page_url` (the requesting top-level document, from
+/// The tab's URL changes as soon as the user starts a navigation, while
+/// the old page still runs, so the page the engine last showed must be on
+/// the same site, and `page_url` (the requesting top-level document, from
 /// the engine) only narrows the answer, so the old page never gets the
 /// new site's permissions, and an engine-reported URL never widens it.
 fn tab_site(tab: &Tab, page_url: &str) -> Option<String> {
@@ -185,6 +186,11 @@ fn tab_site(tab: &Tab, page_url: &str) -> Option<String> {
         return None;
     }
     let site = site_host(url)?;
+    if let Some(page) = tab.page_url()
+        && site_host(page?)? != site
+    {
+        return None;
+    }
     (site_host(page_url)? == site).then_some(site)
 }
 

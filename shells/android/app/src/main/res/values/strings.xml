@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Private Browser</string>
+    <!-- Toolbar -->
+    <string name="address_hint">Search or type an address</string>
+    <string name="address_hint_private">Search privately</string>
+    <string name="address_edit">Edit the address</string>
+    <string name="private_label">Private</string>
+    <string name="not_secure">Not secure</string>
+    <string name="menu">Menu</string>
+    <string name="loading">Page loading</string>
+    <string name="clear">Clear</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <!-- Shown instead of a number over 99 -->
+    <string name="many">99+</string>
+    <plurals name="tabs_open">
+        <item quantity="one">%d open tab</item>
+        <item quantity="other">%d open tabs</item>
+    </plurals>
+    <!-- Shields -->
+    <plurals name="shields_on">
+        <item quantity="one">Shields on. %d ad or tracker blocked on this page</item>
+        <item quantity="other">Shields on. %d ads and trackers blocked on this page</item>
+    </plurals>
+    <string name="shields_off">Shields off for this site</string>
+    <string name="shields_failed">Ad blocking could not start. Close and reopen the app to try again.</string>
+    <string name="shields_site">Block ads and trackers here</string>
+    <string name="shields_site_detail">Turn off only if the page does not work</string>
+    <string name="shields_private">Shields are always on in private tabs.</string>
+    <string name="forget_site">Forget this site</string>
+    <string name="forget_done">The site\'s data and history are gone</string>
+    <string name="forget_failed">The site could not be forgotten completely. Try again.</string>
+    <!-- Start page -->
+    <string name="start_text">Ads and trackers are blocked on every page you open.</string>
+    <string name="start_private_title">Private tab</string>
+    <string name="start_private_text">Pages you open here are not kept in history, and their cookies go when you close your private tabs. Your network and the sites themselves can still see your visit.</string>
+    <plurals name="blocked_total">
+        <item quantity="one">%s ad or tracker blocked so far</item>
+        <item quantity="other">%s ads and trackers blocked so far</item>
+    </plurals>
+    <string name="start_failed">The browser could not start. Close it and open it again. If that does not help, restart your phone.</string>
+    <!-- Address suggestions -->
+    <string name="row_go">Go to address</string>
+    <string name="row_search">Search</string>
+    <string name="row_switch">Switch to this tab</string>
+    <!-- Tabs -->
+    <string name="tabs">Tabs</string>
+    <string name="tabs_private">Private</string>
+    <string name="no_tabs">No open tabs</string>
+    <string name="no_private_tabs">No private tabs</string>
+    <string name="new_tab">New tab</string>
+    <string name="new_private_tab">New private tab</string>
+    <!-- %s is the page title -->
+    <string name="close_tab_named">Close %s</string>
+    <string name="tab_closed">Tab closed</string>
+    <string name="reopen_tab">Reopen closed tab</string>
+    <!-- Menu -->
+    <string name="action_back">Back</string>
+    <string name="action_forward">Forward</string>
+    <string name="action_reload">Reload</string>
+    <string name="action_stop">Stop loading</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="bookmark_add">Add bookmark</string>
+    <string name="bookmark_remove">Remove bookmark</string>
+    <string name="bookmark_added">Bookmark added</string>
+    <string name="bookmark_removed">Bookmark removed</string>
+    <string name="find_in_page">Find in page</string>
+    <!-- Match number of matches, such as 2 of 7 -->
+    <string name="find_count">%1$d of %2$d</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
+    <string name="find_close">Close find</string>
+    <string name="desktop_site">Desktop site</string>
+    <string name="mute">Mute tab</string>
+    <string name="unmute">Unmute tab</string>
+    <string name="share">Share</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmarks_empty">No bookmarks yet</string>
+    <string name="history">History</string>
+    <string name="history_empty">No history</string>
+    <string name="history_clear">Clear all history</string>
+    <string name="delete_named">Delete %s</string>
+    <string name="settings">Settings</string>
+    <!-- Burn: closes every tab and erases browsing data -->
+    <string name="burn">Burn browsing data</string>
+    <string name="burn_title">Burn browsing data?</string>
+    <string name="burn_text">This closes all tabs and erases history, cookies and site permissions. Bookmarks stay. It cannot be undone.</string>
+    <string name="burn_confirm">Burn</string>
+    <string name="burn_done">Browsing data erased</string>
+    <string name="burn_incomplete">Some browsing data could not be erased. Burn again to finish.</string>
+    <!-- Settings -->
+    <string name="set_search">Search with</string>
+    <string name="search_duckduckgo" translatable="false">DuckDuckGo</string>
+    <string name="search_startpage" translatable="false">Startpage</string>
+    <string name="search_brave" translatable="false">Brave Search</string>
+    <string name="search_mojeek" translatable="false">Mojeek</string>
+    <string name="set_https">Secure connections only</string>
+    <string name="set_https_detail">Asks before opening a site without HTTPS</string>
+    <string name="set_cookies">Block cross-site cookies</string>
+    <string name="set_params">Clean links</string>
+    <string name="set_params_detail">Removes tracking codes from addresses</string>
+    <string name="set_fingerprint">Resist fingerprinting</string>
+    <string name="set_gpc">Ask sites not to sell my data</string>
+    <string name="set_gpc_detail">Sends the Global Privacy Control signal</string>
+    <string name="set_banners">Hide cookie banners</string>
+    <string name="set_history">Keep history for</string>
+    <string name="set_inactive">Close unused tabs</string>
+    <string name="set_exit">Burn on exit</string>
+    <string name="set_exit_detail">Erases browsing data when you close the app</string>
+    <string name="one_day">One day</string>
+    <string name="one_week">One week</string>
+    <string name="one_month">30 days</string>
+    <string name="three_months">90 days</string>
+    <string name="one_year">One year</string>
+    <string name="forever">Until I clear it</string>
+    <string name="never">Never</string>
+    <string name="after_one_day">After a day</string>
+    <string name="after_one_week">After a week</string>
+    <string name="after_one_month">After 30 days</string>
+    <string name="shorten_text">Pages older than this will be deleted from your history now.</string>
+    <string name="shorten_yes">Delete older pages</string>
+    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0).</string>
+    <!-- Messages -->
+    <string name="error_address">That is not an address this browser can open.</string>
+    <string name="error_empty">Type an address or something to search for.</string>
+    <string name="error_too_long">That address is too long.</string>
+    <string name="error_too_many_tabs">Too many tabs are open. Close some and try again.</string>
+    <string name="error_private_tab">Not available in private tabs.</string>
+    <string name="error_generic">That did not work. Try again.</string>
+    <string name="error_no_app">No app on this phone can open that link.</string>
+    <!-- Pages that did not load -->
+    <string name="load_offline">You are offline</string>
+    <string name="load_offline_advice">Check your connection, then try again.</string>
+    <string name="load_host">Site not found</string>
+    <string name="load_host_advice">Check the address for typing mistakes.</string>
+    <string name="load_connection">The site did not respond</string>
+    <string name="load_timeout">The site took too long</string>
+    <string name="load_other">The page could not be opened</string>
+    <string name="load_retry_advice">The site may be busy or down. Try again in a moment.</string>
+    <string name="load_insecure">This connection is not safe</string>
+    <string name="load_insecure_advice">The site could not prove who it is. Someone may be trying to read what you send, so the page was not opened.</string>
+    <string name="load_https">No secure version of this site</string>
+    <string name="load_https_advice">Without HTTPS, others on your network can see and change what you do on this site.</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_close_tab">Close tab</string>
+    <string name="action_http">Open without security</string>
+    <!-- Links and downloads -->
+    <string name="link_new_tab">Open in new tab</string>
+    <string name="link_private_tab">Open in private tab</string>
+    <string name="link_copy">Copy link</string>
+    <string name="other_app_title">Leave private browsing?</string>
+    <string name="other_app_text">Another app will open this link and may remember it.</string>
+    <string name="other_app_yes">Open the app</string>
+    <string name="download_title">Download this file?</string>
+    <string name="download_yes">Download</string>
+    <string name="download_started">Downloading</string>
+    <string name="download_done">Saved in Downloads</string>
+    <string name="download_failed">The download failed. Try again.</string>
+    <!-- Site permissions; %s is the site -->
+    <string name="ask_camera">%s wants to use your camera.</string>
+    <string name="ask_microphone">%s wants to use your microphone.</string>
+    <string name="ask_location">%s wants to know your location.</string>
+    <string name="ask_notifications">%s wants to send you notifications.</string>
+    <string name="ask_not_now">Not now</string>
+    <string name="ask_never">Never for this site</string>
+    <string name="ask_once">Allow this time</string>
+    <string name="ask_always">Always allow for this site</string>
+    <!-- Dialogs a page opens -->
+    <string name="auth_title">Sign in</string>
+    <string name="auth_user">User name</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_sign_in">Sign in</string>
+    <string name="leave_title">Leave this page?</string>
+    <string name="leave_message">What you typed may be lost.</string>
+    <string name="leave_yes">Leave</string>
+    <string name="leave_no">Stay</string>
+    <string name="resend_title">Send the form again?</string>
+    <string name="resend_message">Reloading repeats what you sent, such as an order.</string>
+    <string name="resend_yes">Send again</string>
+</resources>

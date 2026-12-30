@@ -6,6 +6,22 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- A page never stands under an address it does not have (ADR 0029). New
+  `Command::NavigateFromPage` for loads a page asks for, and
+  `EngineEvent::LoadingUrl` for the address of a load that shows no page
+  yet; `Tab::page_url`, `Tab::loading_url` and `Tab::load_not_shown`. FFI:
+  the same `BrowserCommand` and `EngineEventInfo` variants. A load that
+  ends without a page gives the tab its old address back and is not a
+  visit. Permissions also need the page on screen to be on the tab's site.
+  **Breaking:** exhaustive matches on `Command` and `EngineEvent` need the
+  new variants. Migration: dispatch `NavigateFromPage` instead of
+  `Navigate` for links and scripts (also after `clean_link`), send
+  `LoadingUrl` when a page starts a load and right before `LoadFailed`,
+  and send `UrlChanged` only for the page on screen.
+- `display_host(url)`: what the address bar shows, with an unusual port.
+  FFI: the same function. Additive.
+- `registrable_domain(site)`, for engines that clear website data by
+  registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`
   (one window mode at a time; pages compared without fragments except
   app routes `#/` and `#!`; the active and pinned tabs stay); close them with `Command::CloseTabs`. FFI:

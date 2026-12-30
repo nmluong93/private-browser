@@ -1,0 +1,120 @@
+name: Android
+
+on:
+  pull_request:
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", ".github/workflows/android.yml"]
+  push:
+    branches: [main]
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NDK: 29.0.14206865
+
+jobs:
+  # Unit tests, lint and the phone build.
+  build:
+    name: Android build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shells/android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" "platforms;android-37.2" > /dev/null
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: core
+          shared-key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Extension tests
+        run: node --test tests/*.test.js
+      - name: Unit tests, lint and build
+        run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug
+      # Signed with a key made here and thrown away, only so that a phone
+      # accepts the app. Releases use the real key, which CI never sees.
+      - name: The release app logs no page addresses
+        env:
+          PB_KEYSTORE: /tmp/throwaway.p12
+          PB_KEYSTORE_PASSWORD: throwaway
+          PB_KEY_ALIAS: throwaway
+        run: |
+          keytool -genkeypair -keystore "$PB_KEYSTORE" -storetype PKCS12 -keyalg EC \
+            -alias "$PB_KEY_ALIAS" -storepass:env PB_KEYSTORE_PASSWORD \
+            -validity 30 -dname "CN=Private Browser CI test"
+          ./gradlew :app:assembleRelease
+          ../../scripts/check-android-log.sh app/build/outputs/apk/release/app-release.apk
+          mv app/build/outputs/apk/release/app-release.apk /tmp/private-browser-test.apk
+      # Not zipped, so a phone can install it straight from the browser.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: /tmp/private-browser-test.apk
+          archive: false
+          retention-days: 14
+
+  # The app on a real engine: port conformance and the critical flows.
+  device:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" "platforms;android-37.2" > /dev/null
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: core
+          shared-key: android-x86
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        working-directory: shells/android
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Ppb.abis=x86_64
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tests on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -tcpdump /tmp/network.pcap
+          script: scripts/android-device-tests.sh
+      - name: The browser contacted nobody by itself
+        run: |
+          sudo apt-get install -y -q tshark > /dev/null
+          tshark -r /tmp/network.pcap -Y 'dns.flags.response == 0' -T fields -e dns.qry.name \
+            | sort | uniq -c
+          if tshark -r /tmp/network.pcap -Y 'dns.flags.response == 0' -T fields -e dns.qry.name \
+            | grep -iE 'mozilla|firefox|safebrowsing|mozgcp'; then
+            echo "Gecko made a request of its own; see docs/network-requests.md" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: device-results
+          path: |
+            /tmp/device/*
+            shells/android/app/build/reports/androidTests/**
+          retention-days: 7
