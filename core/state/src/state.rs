@@ -243,9 +243,7 @@ impl BrowserState {
             return Ok(self.reopen_in_engine(i));
         }
         let tab = self.tab_mut(i);
-        if tab.load_error.is_some() {
-            tab.retry_address();
-        }
+        tab.reload_address();
         tab.start_loading();
         Ok(vec![Effect::Reload(id)])
     }
@@ -350,6 +348,7 @@ impl BrowserState {
         }
         let mut effects = vec![Effect::SetDesktopMode(id, desktop)];
         if tab.url.is_some() {
+            tab.reload_address();
             tab.start_loading();
             effects.push(Effect::Reload(id));
         }

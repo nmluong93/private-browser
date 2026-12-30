@@ -104,7 +104,9 @@ impl Core {
         let private = t.private;
         let url = format!("http:{rest}");
         let added = self.https.allow(host.clone(), private);
-        let result = self.dispatch(Command::Navigate { tab, url });
+        // The page behind the error page is on screen again until the new
+        // one shows, so its address is too.
+        let result = self.dispatch(Command::NavigateFromPage { tab, url });
         if result.is_err() && added {
             self.https.disallow(&host, private);
         }

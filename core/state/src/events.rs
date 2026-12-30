@@ -38,8 +38,7 @@ impl BrowserState {
                 }
                 let tab = self.tab_mut(i);
                 if tab.load_error.is_some() {
-                    // Not a retry, which clears the error itself: the page
-                    // behind the error page loads something.
+                    // The error page goes, and the page behind it is seen.
                     tab.show_page_address();
                 }
                 tab.start_loading();

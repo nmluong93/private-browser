@@ -103,6 +103,8 @@ class TabDelegates(
             hasUserGesture: Boolean,
         ) {
             tab.pageUrl = url
+            // A step within the page starts no load.
+            if (url == tab.requestedUrl) tab.awaitingStart = false
             if (url == null || url == "about:blank" || tab.failed) return
             tab.url = url
             engine.report(EngineEventInfo.UrlChanged(tab.id, url))
@@ -204,6 +206,8 @@ class TabDelegates(
             tab.failed = true
             tab.awaitingStart = false
             engine.revive(tab)
+            // What a retry loads.
+            tab.url?.let { engine.report(EngineEventInfo.LoadingUrl(tab.id, it)) }
             engine.report(EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.OTHER))
         }
     }

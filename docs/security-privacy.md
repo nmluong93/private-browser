@@ -1,8 +1,8 @@
 # Security and privacy checklist
 
 The rules in `CLAUDE.md` are the summary. This is the checklist the
-`code-reviewer` agent and human reviewers apply to every PR that touches
-networking, storage, filter lists, FFI, settings or `pb-privacy`.
+`code-reviewer` agent applies **first, on every PR**, and human reviewers
+apply to every change. Security and privacy is the highest review priority.
 
 ## Data flows
 
@@ -68,6 +68,52 @@ networking, storage, filter lists, FFI, settings or `pb-privacy`.
       committed. Networking/crypto/parser dependencies have an ADR.
 - [ ] OS permissions are requested only when the feature is used.
 - [ ] No `unsafe` in the core; FFI only through UniFFI-generated code in `pb-ffi`.
+
+## Origin and identity
+
+- [ ] Permission, shields-exception, cookie, storage and script-message
+      decisions use the origin of the committed document (or frame) that made
+      the request, as reported by the engine, never the tab's pending, typed
+      or last-requested URL.
+- [ ] A page cannot change the state a decision is keyed on between asking
+      and the decision (for example by starting a navigation first).
+- [ ] Remembered decisions ("always allow") are scoped to exact origin
+      (scheme, host, port) and never apply in private tabs after they close.
+
+## Address bar and UI spoofing
+
+- [ ] The address bar, tab title, security indicator and permission prompts
+      show the committed origin only.
+- [ ] Navigations started by the page are not shown until they commit; a
+      failed, stalled, cancelled or interrupted load reverts to the real
+      origin, including after interstitials such as "no secure version".
+- [ ] Non-default ports, punycode/IDN hosts and lookalike characters are
+      shown faithfully; the registrable domain is visually clear.
+- [ ] Full-screen, dialogs, overlays and very long or crafted titles cannot
+      cover or imitate browser chrome.
+
+## Platform leaks
+
+- [ ] Backup and device-to-device transfer exclude every app storage area
+      (files, databases, shared prefs, engine profile), not just a top folder.
+- [ ] Text fields in private tabs (address, search, find in page) use the
+      platform's standard no-learning / no-personalization flags.
+- [ ] Private tabs are excluded from screenshots, recent-apps previews,
+      clipboard history and share-sheet suggestions where the OS allows.
+- [ ] Links to other apps (tel:, mailto:, sms:, intent:, app links) ask
+      before leaving the browser, always in private tabs.
+- [ ] No exported components, deep links or file providers beyond what a
+      feature needs; engine settings keep file access and JS bridges off.
+
+## Build and supply chain
+
+- [ ] CI actions are pinned to a full commit SHA, above all those that get
+      secrets.
+- [ ] Dependency and tool downloads (Gradle distribution, libraries, Rust
+      crates) are pinned with checksums or lockfiles.
+- [ ] `main` is protected: changes go in only through PRs with passing checks.
+- [ ] Release signing keys and passwords never live in the repo or project
+      files; test keys are clearly separate.
 
 ## Tests
 

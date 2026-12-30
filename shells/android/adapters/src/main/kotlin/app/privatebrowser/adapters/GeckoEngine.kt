@@ -106,6 +106,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     override fun goBack(id: ULong) {
         val tab = tab(id)
         if (!tab.canGoBack) return
+        leaveError(tab)
         tab.movingInHistory = true
         tab.session.goBack()
     }
@@ -113,8 +114,16 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     override fun goForward(id: ULong) {
         val tab = tab(id)
         if (!tab.canGoForward) return
+        leaveError(tab)
         tab.movingInHistory = true
         tab.session.goForward()
+    }
+
+    /** The page behind the error page is on screen again. */
+    private fun leaveError(tab: GeckoTab) {
+        if (!tab.failed) return
+        tab.failed = false
+        tab.url = tab.pageUrl
     }
 
     override fun reload(id: ULong) {

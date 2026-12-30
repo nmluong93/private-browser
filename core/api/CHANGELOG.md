@@ -24,6 +24,8 @@ version bump and a migration note here.
   `Navigate` for links and scripts (also after `clean_link`), send
   `LoadingUrl` when a page starts a load and right before `LoadFailed`,
   and send `UrlChanged` only for the page on screen.
+- `display_host(url)`: what the address bar shows, with an unusual port.
+  FFI: the same function. Additive.
 - `registrable_domain(site)`, for engines that clear website data by
   registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`
