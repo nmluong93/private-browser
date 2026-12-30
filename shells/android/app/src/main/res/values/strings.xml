@@ -26,7 +26,7 @@
         <item quantity="other">Shields on. %d ads and trackers blocked on this page</item>
     </plurals>
     <string name="shields_off">Shields off for this site</string>
-    <string name="shields_failed">Ad blocking could not start. Close and reopen the app to try again.</string>
+    <string name="shields_failed">Ad blocking or site warnings could not start. Close and reopen the app to try again.</string>
     <string name="shields_site">Block ads and trackers here</string>
     <string name="shields_site_detail">Turn off only if the page does not work</string>
     <string name="shields_private">Shields are always on in private tabs.</string>
@@ -130,7 +130,7 @@
     <string name="after_one_month">After 30 days</string>
     <string name="shorten_text">Pages older than this will be deleted from your history now.</string>
     <string name="shorten_yes">Delete older pages</string>
-    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0).</string>
+    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0). Dangerous sites: Threat Intelligence Feeds by HaGeZi (GPL 3.0).</string>
     <!-- Messages -->
     <string name="popup_blocked">Stopped this page from opening another one</string>
     <!-- Button beside popup_blocked: open the new tab after all -->
@@ -155,9 +155,12 @@
     <string name="load_insecure_advice">The site could not prove who it is. Someone may be trying to read what you send, so the page was not opened.</string>
     <string name="load_https">No secure version of this site</string>
     <string name="load_https_advice">Without HTTPS, others on your network can see and change what you do on this site.</string>
+    <string name="load_dangerous">Dangerous site</string>
+    <string name="load_dangerous_advice">This site is known for scams or harmful software. It may try to steal your passwords or money, so it was not opened.</string>
     <string name="action_retry">Try again</string>
     <string name="action_close_tab">Close tab</string>
     <string name="action_http">Open without security</string>
+    <string name="action_dangerous">Open it anyway</string>
     <!-- Links and downloads -->
     <string name="link_new_tab">Open in new tab</string>
     <string name="link_private_tab">Open in private tab</string>

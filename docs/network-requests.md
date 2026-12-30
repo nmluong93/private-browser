@@ -21,6 +21,10 @@ an emulator and counts its packets (`scripts/android-traffic.sh`): the run
 fails if anything leaves the device before a test opens a real site, or if a
 host is looked up that no test asked for.
 
+The warnings about dangerous sites use a list inside the app ([0032](adr/0032-dangerous-site-warnings.md)):
+no address is sent anywhere to be checked, and the list changes only with a
+new version of the app.
+
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.
 Address-bar suggestions come from on-device history and bookmarks only.

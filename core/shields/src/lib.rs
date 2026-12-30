@@ -13,6 +13,7 @@
 mod bundle;
 mod compile;
 mod cosmetic;
+mod dangerous;
 mod error;
 mod exceptions;
 mod hijack;
@@ -37,6 +38,7 @@ pub use compile::{
 pub use cosmetic::{
     MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_PROCEDURAL_RULES, PageCosmetics,
 };
+pub use dangerous::{DangerousSites, MAX_DANGEROUS_SITES};
 pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
 pub use hijack::{Overlay, Tap};

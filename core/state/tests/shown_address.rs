@@ -202,3 +202,23 @@ fn a_new_tab_shows_its_address_before_its_first_page() {
     assert_eq!(s.tab(t).unwrap().page_url(), None);
     assert_eq!(shown(&s, t), Some(BANK));
 }
+
+#[test]
+fn both_ways_back_from_a_dangerous_site_warning_show_the_page_behind_it() {
+    for leave in [Command::Stop, Command::GoBack] {
+        let (mut s, t) = on_page();
+        send(&mut s, loading(t, BANK));
+        send(
+            &mut s,
+            EngineEvent::LoadFailed {
+                tab: t,
+                error: LoadError::DangerousSite,
+            },
+        );
+        assert_eq!(s.tab(t).unwrap().url.as_deref(), Some(BANK));
+        assert_eq!(s.apply(leave(t)).unwrap(), [pb_state::Effect::Stop(t)]);
+        let tab = s.tab(t).unwrap();
+        assert_eq!(tab.url.as_deref(), Some(PAGE));
+        assert_eq!(tab.load_error, None);
+    }
+}

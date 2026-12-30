@@ -87,6 +87,7 @@ impl Core {
         // Open tabs on the site go back to 100%.
         self.sync_all_zoom();
         self.https.forget_sites(picks);
+        self.guard.forget_sites(picks);
         let url_on_site = |url: &str| site_host(url).is_some_and(|h| on_site(&h, &site));
         self.state.forget_closed_tabs(url_on_site);
         self.history.retain(|u| !url_on_site(&u.url));

@@ -28,6 +28,7 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -44,6 +45,7 @@ import uniffi.pb_ffi.BrowserCore
 import uniffi.pb_ffi.BrowserException
 import uniffi.pb_ffi.BrowserSnapshot
 import uniffi.pb_ffi.EngineEventInfo
+import uniffi.pb_ffi.ErrorActionKind
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
 import uniffi.pb_ffi.SuggestionInfo
@@ -94,10 +96,11 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private var rulesFailed by mutableStateOf(false)
     private var blockerSilent by mutableStateOf(false)
+    private var warningsFailed by mutableStateOf(false)
     private var rulesWanted = 0
 
-    /** Ad blocking could not start; the shield says so. */
-    val shieldsFailed get() = rulesFailed || blockerSilent
+    /** Ad blocking or site warnings could not start; the shield says so. */
+    val shieldsFailed get() = rulesFailed || blockerSilent || warningsFailed
     var startFailed by mutableStateOf(false)
         private set
 
@@ -182,10 +185,20 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         }
     }
 
-    /** Install the blocker, then let pages load; the lists compile meanwhile. */
+    /**
+     * Install the blocker and read the dangerous sites, then let pages load;
+     * the filter lists compile meanwhile.
+     */
     private suspend fun startShields(core: BrowserCore) {
         scope.launch { prepareRules(core) }
+        val guard = core.siteGuard()
+        engine.guard = guard
+        shields.guard = guard
+        val warnings = scope.async(Dispatchers.IO) {
+            runCatching { guard.load(FilterLists.dangerousSites(app.assets)) }.isSuccess
+        }
         blockerSilent = !shields.install(runtime).await()
+        warningsFailed = !warnings.await()
         // Nothing else may do this: a page must not load before the blocker
         // listens, unless it never does.
         engine.releaseLoads()
@@ -242,6 +255,17 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     }
 
     fun continueOverHttp(tab: ULong) = guarded { it.continueOverHttp(tab) }
+
+    fun openDangerousSite(tab: ULong) = guarded { it.openDangerousSite(tab) }
+
+    /** Away from the warning, the way its main button goes. */
+    fun leaveWarning(tab: ULong) {
+        val action = core?.errorPage(tab)?.primary ?: return
+        dispatch(
+            if (action == ErrorActionKind.RETURN_TO_PAGE) BrowserCommand.Stop(tab)
+            else BrowserCommand.CloseTab(tab)
+        )
+    }
 
     fun setShields(tab: ULong, enabled: Boolean) {
         guarded { it.setSiteShields(tab, enabled); it.dispatch(BrowserCommand.Reload(tab)) }

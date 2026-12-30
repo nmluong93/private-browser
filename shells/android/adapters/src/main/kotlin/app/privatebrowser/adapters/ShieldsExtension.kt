@@ -13,6 +13,7 @@ import uniffi.pb_ffi.PageCosmetics
 import uniffi.pb_ffi.RequestMatcherInterface
 import uniffi.pb_ffi.RuleFormatKind
 import uniffi.pb_ffi.ShieldsAdapter
+import uniffi.pb_ffi.SiteGuardInterface
 
 /** What the extension needs from the app, on the main thread. */
 interface ShieldsHost {
@@ -56,6 +57,10 @@ class ShieldsExtension : ShieldsAdapter {
     private val unreported = HashMap<Int, UInt>()
 
     var host: ShieldsHost? = null
+
+    /** Knows the dangerous sites. Set before the first page loads. */
+    @Volatile
+    var guard: SiteGuardInterface? = null
 
     override fun acceptedFormats() = listOf(RuleFormatKind.PER_REQUEST_MATCHER)
 
@@ -112,7 +117,9 @@ class ShieldsExtension : ShieldsAdapter {
      * then load unfiltered and the app says that blocking is off.
      */
     fun start(matcher: RequestMatcherInterface?) {
-        answers = matcher?.let(::RequestAnswers)
+        answers = matcher?.let {
+            RequestAnswers(it) { url, private -> guard?.refuses(url, private) == true }
+        }
         released = true
         waiting.release(answers)
     }
@@ -207,6 +214,11 @@ class ShieldsExtension : ShieldsAdapter {
     /** Links and redirects only: not the core's own loads, reload or back. */
     private fun cleanable(tab: GeckoTab, url: String) =
         !tab.movingInHistory && url != tab.requestedUrl && url != tab.url
+
+    /** The engine refused a frame before the extension could see its request. */
+    internal fun frameRefused(tab: GeckoTab) {
+        host?.onBlocked(tab.id, 1u)
+    }
 
     private fun blocked(extensionTab: Int) {
         val tab = tabs.firstOrNull { it.extensionTab == extensionTab }

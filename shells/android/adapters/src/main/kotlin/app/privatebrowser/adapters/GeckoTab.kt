@@ -43,6 +43,9 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
 
     /** The current load failed: ignore what the engine reports after it. */
     var failed = false
+
+    /** It failed because the app refused a dangerous site: no page went. */
+    var refused = false
     var searching = false
     var muted = false
     var media: MediaSession? = null

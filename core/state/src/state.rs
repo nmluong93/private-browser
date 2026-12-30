@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pb_ports::{FindRequest, TabId};
+use pb_ports::{FindRequest, LoadError, TabId};
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
 use closed::ClosedTab;
@@ -217,6 +217,11 @@ impl BrowserState {
     fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
         let tab = &self.tabs[i];
+        if back && tab.load_error == Some(LoadError::DangerousSite) && tab.page_url().is_some() {
+            // The refused site is not in the tab's history: the page before
+            // it is the one behind the warning.
+            return self.stop(id);
+        }
         let effect = if back {
             if !tab.can_go_back {
                 return Err(Error::CannotGoBack(id.0));
@@ -255,6 +260,11 @@ impl BrowserState {
         }
         let tab = self.tab_mut(i);
         tab.loading = false;
+        if tab.load_error == Some(LoadError::DangerousSite) && tab.page_url().is_some() {
+            // The warning goes; the page behind it never left.
+            tab.load_error = None;
+            tab.show_page_address();
+        }
         if tab.load_not_shown() {
             tab.show_page_address();
         }

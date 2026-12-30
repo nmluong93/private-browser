@@ -48,7 +48,7 @@ pub use forget::{display_host, registrable_domain};
 pub use hijack::{OverlayInfo, TapInfo};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
-pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
+pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind, SiteGuard};
 pub use permissions::{
     PermissionAnswerKind, PermissionChoiceKind, PermissionKind, PermissionPromptInfo,
     SiteAllowInfo, SitePermissionInfo,

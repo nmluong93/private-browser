@@ -9,5 +9,12 @@
   cannot use (ADR 0030; tests: `lists/test_prepare.py`). Called by
   `scripts/fetch-filter-lists.sh`.
 
+- `lists/dangerous.py`: turns the list of phishing and malware sites named in
+  `lists/dangerous-sites.pin` into the app's format (ADR 0032; tests:
+  `lists/test_dangerous.py`). Called by `scripts/fetch-dangerous-sites.sh`.
+- `updates/check.py`: looks for security updates to what ships in the app
+  (ADR 0033; tests: `updates/test_check.py`). Run weekly by
+  `.github/workflows/weekly-update.yml`.
+
 Planned: the filter-list builder (download, verify, sign bundles) and
 on-device startup and memory measurements for the shells.
