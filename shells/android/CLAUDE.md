@@ -40,6 +40,9 @@ its Kotlin bindings and downloads the pinned filter lists.
   :app:lintDebug :app:assembleDebug :app:assembleRelease
   :app:assembleDebugAndroidTest`. For AGP, also keep the `aapt2` entries for
   macOS and Windows.
+- `buildCore` is cached: declare everything that can change its result as an
+  input in `core-bindings/build.gradle.kts`. The core must not read its
+  tests, benches or `.md` files when it is built for the app.
 - `UrlChanged` is only for the page on screen; a load that a page starts is
   `LoadingUrl` or `NavigateFromPage`. The address bar depends on it.
 - GeckoView and the core are called on the main thread only; compiling
