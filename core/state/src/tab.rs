@@ -8,7 +8,9 @@ pub const MAX_TITLE_CHARS: usize = 256;
 pub struct Tab {
     /// Stable id.
     pub id: TabId,
-    /// Current page URL, if known and displayable.
+    /// The address to show, if known and displayable: the page's own, one
+    /// the user just chose, or the one whose load failed. Never one that a
+    /// page still on screen chose (see [`Tab::page_url`]).
     pub url: Option<String>,
     /// Page title, cleaned and bounded by [`sanitize_title`].
     pub title: Option<String>,
@@ -41,6 +43,8 @@ pub struct Tab {
     pub muted: bool,
     /// The tab asks for desktop pages ("Request desktop site", ADR 0028).
     pub desktop_mode: bool,
+    /// The page on screen and the load behind it.
+    pub(crate) address: crate::address::Address,
 }
 
 /// Most tabs playing sound that discarding spares (ADR 0027), so pages
@@ -94,6 +98,7 @@ impl Tab {
             playing_audio: false,
             muted: false,
             desktop_mode: false,
+            address: crate::address::Address::default(),
         }
     }
 
@@ -108,6 +113,7 @@ impl Tab {
         self.find = None;
         // No view, no sound; the choice to mute stays.
         self.playing_audio = false;
+        self.forget_page();
     }
 
     /// Reset per-page load state when a new load starts.

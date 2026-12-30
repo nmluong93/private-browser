@@ -48,7 +48,7 @@ pub use pb_privacy::Error as PrivacyError;
 pub use pb_privacy::{
     AddressInput, DEFAULT_ZOOM, FingerprintPlan, HistoryRetention, MAX_PERMISSION_SITES,
     MAX_ZOOM_SITES, Permission, PermissionChoice, PrivacyPolicy, SearchEngine, SitePermissions,
-    SiteZoom, TabRetention, ZOOM_LEVELS,
+    SiteZoom, TabRetention, ZOOM_LEVELS, display_host,
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{

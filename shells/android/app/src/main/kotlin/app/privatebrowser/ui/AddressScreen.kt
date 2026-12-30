@@ -46,7 +46,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
@@ -152,47 +151,44 @@ private fun AddressInput(
         background = MaterialTheme.colorScheme.secondaryContainer,
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        TextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus),
-            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            singleLine = true,
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            leadingIcon = {
-                IconButton(onBack) {
-                    Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.close))
-                }
-            },
-            trailingIcon = {
-                if (value.text.isNotEmpty()) {
-                    IconButton(onClear) {
-                        Icon(Icons.Default.Clear, stringResource(R.string.clear))
+        NoLearning {
+            TextField(
+                value = value,
+                onValueChange = onChange,
+                modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus),
+                placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                shape = CircleShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                leadingIcon = {
+                    IconButton(onBack) {
+                        Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.close))
                     }
-                }
-            },
-            visualTransformation = remember(rest, highlight) { WithRest(rest, highlight) },
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Go,
-                // Ask the keyboard not to learn addresses.
-                platformImeOptions = PlatformImeOptions(NO_LEARNING),
-            ),
-            keyboardActions = KeyboardActions(onGo = { onGo() }),
-        )
+                },
+                trailingIcon = {
+                    if (value.text.isNotEmpty()) {
+                        IconButton(onClear) {
+                            Icon(Icons.Default.Clear, stringResource(R.string.clear))
+                        }
+                    }
+                },
+                visualTransformation = remember(rest, highlight) { WithRest(rest, highlight) },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go,
+                ),
+                keyboardActions = KeyboardActions(onGo = { onGo() }),
+            )
+        }
     }
 }
-
-/** The private IME option Gboard and others read as "no personal learning". */
-private const val NO_LEARNING = "com.google.android.inputmethod.latin.noPersonalizedLearning"
 
 /**
  * Draws the completion after the text. It is not in the text, so the

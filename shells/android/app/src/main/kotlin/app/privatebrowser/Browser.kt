@@ -313,14 +313,14 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     }
 
     override fun onNavigateRequested(tab: ULong, url: String) = later {
-        dispatch(BrowserCommand.Navigate(tab, url))
+        dispatch(BrowserCommand.NavigateFromPage(tab, url))
     }
 
     override fun onNewTabRequested(url: String, private: Boolean) = later {
         dispatch(BrowserCommand.OpenTab(url, private))
     }
 
-    override fun onExternalLink(url: String) = page.openExternally(url)
+    override fun onExternalLink(tab: ULong, url: String) = page.onExternalLink(tab, url)
 
     override fun cleanLink(tab: ULong, url: String, source: String) =
         core?.cleanLink(tab, url, source)

@@ -68,11 +68,23 @@ pub enum EngineEvent {
         /// Why, as a code.
         error: LoadError,
     },
-    /// The tab's URL changed (redirect, history navigation, in-page link).
+    /// The tab shows the page at this URL now (new page, history
+    /// navigation, in-page link). Never sent for a load that shows no page
+    /// yet: the address bar and permissions trust it.
     UrlChanged {
         /// Tab.
         tab: TabId,
         /// New URL, as reported by the engine.
+        url: String,
+    },
+    /// A load that shows no page yet is for this address: sent when the
+    /// page itself starts a load (a link, a script) and right before
+    /// [`EngineEvent::LoadFailed`] with the address that failed. The tab
+    /// goes on showing the address of the page on screen.
+    LoadingUrl {
+        /// Tab.
+        tab: TabId,
+        /// The load's URL, as reported by the engine.
         url: String,
     },
     /// The page title changed.
@@ -152,6 +164,7 @@ impl std::fmt::Debug for EngineEvent {
             Self::LoadFinished(t) => write!(f, "LoadFinished({})", t.0),
             Self::LoadFailed { tab, error } => write!(f, "LoadFailed({}, {error:?})", tab.0),
             Self::UrlChanged { tab, .. } => write!(f, "UrlChanged({})", tab.0),
+            Self::LoadingUrl { tab, .. } => write!(f, "LoadingUrl({})", tab.0),
             Self::TitleChanged { tab, .. } => write!(f, "TitleChanged({})", tab.0),
             Self::HistoryChanged {
                 tab,
@@ -185,6 +198,7 @@ impl EngineEvent {
             Self::Progress { tab, .. }
             | Self::LoadFailed { tab, .. }
             | Self::UrlChanged { tab, .. }
+            | Self::LoadingUrl { tab, .. }
             | Self::TitleChanged { tab, .. }
             | Self::HistoryChanged { tab, .. }
             | Self::RequestsBlocked { tab, .. }
@@ -222,12 +236,16 @@ impl EngineEvent {
 ///   the core upgrades to HTTPS itself and only passes `http` once the user
 ///   chose it for that site (ADR 0013).
 /// - A main-page load that fails is reported as [`EngineEvent::LoadFailed`]
-///   with a [`LoadError`] code, never with the engine's message. Report any
-///   redirect's `UrlChanged` before `LoadFailed`. After it, send
+///   with a [`LoadError`] code, never with the engine's message. Report the
+///   address that failed (after redirects) with `LoadingUrl` right before
+///   `LoadFailed`. After it, send
 ///   `UrlChanged` only when the engine really shows a different page (it
 ///   clears the error page), not when it reverts its URL to the previous
 ///   page after a failed provisional load, and never for its own error
 ///   pages.
+/// - A load that the page starts itself, over an address the core did not
+///   ask for, is reported with [`EngineEvent::LoadingUrl`] before
+///   `LoadStarted`, so the old page never stands under the new address.
 /// - `find` searches the tab's current page, case-insensitive, and
 ///   reports [`EngineEvent::FindResult`] after each `Start`, `Next` and
 ///   `Previous`. `Next`, `Previous` and `Stop` with no search active
@@ -340,6 +358,10 @@ mod tests {
                 tab,
                 url: String::new(),
             },
+            EngineEvent::LoadingUrl {
+                tab,
+                url: String::new(),
+            },
             EngineEvent::TitleChanged {
                 tab,
                 title: String::new(),
@@ -352,5 +374,14 @@ mod tests {
             EngineEvent::RequestsBlocked { tab, count: 1 },
         ];
         assert!(events.iter().all(|e| e.tab() == tab));
+    }
+
+    #[test]
+    fn the_address_of_a_load_is_never_printed() {
+        let e = EngineEvent::LoadingUrl {
+            tab: TabId(4),
+            url: "https://secret.example/".into(),
+        };
+        assert_eq!(format!("{e:?}"), "LoadingUrl(4)");
     }
 }

@@ -15,8 +15,8 @@ mod retention;
 mod zoom;
 
 pub use address_bar::{
-    AddressInput, MAX_INPUT_BYTES, MAX_PAGE_URL_BYTES, SearchEngine, interpret_input, site_host,
-    validate_page_url,
+    AddressInput, MAX_INPUT_BYTES, MAX_PAGE_URL_BYTES, SearchEngine, display_host, interpret_input,
+    site_host, validate_page_url,
 };
 pub use error::Error;
 pub use fingerprint::{FINGERPRINT_KEY_BYTES, FingerprintKeys, FingerprintPlan};

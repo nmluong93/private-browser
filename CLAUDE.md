@@ -64,7 +64,9 @@ A new edge between our crates needs an ADR and an update to
 ## Security and privacy rules (non-negotiable)
 
 This is a privacy product: a privacy regression is a release blocker, like a
-crash. Full checklist with examples: `docs/security-privacy.md` (read it
+crash. **Security and privacy outrank every other rule in this file**
+(performance, UX, token budget): when they conflict, security and privacy
+win, and the `code-reviewer` agent checks them first on every change. Full checklist with examples: `docs/security-privacy.md` (read it
 before touching networking, storage, filter lists, FFI or anything in
 `pb-privacy`).
 

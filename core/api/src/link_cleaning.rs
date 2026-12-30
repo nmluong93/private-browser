@@ -38,7 +38,7 @@ impl Core {
     /// For main-frame GET navigations the core did not start: a link the
     /// user tapped, or a redirect. Not for form submissions (the body
     /// would be lost), back or forward, or reload. On `Some`, the shell
-    /// cancels the navigation and dispatches [`Command::Navigate`] for the
+    /// cancels the navigation and dispatches [`Command::NavigateFromPage`] for the
     /// clean address in the same tab.
     ///
     /// A site that answers the clean address by redirecting back to an
@@ -52,7 +52,7 @@ impl Core {
     /// (microseconds), no I/O. Addresses over [`MAX_URL_BYTES`] are left
     /// alone.
     ///
-    /// [`Command::Navigate`]: pb_state::Command::Navigate
+    /// [`Command::NavigateFromPage`]: pb_state::Command::NavigateFromPage
     pub fn clean_link(&mut self, tab: TabId, url: &str, source_url: &str) -> Option<String> {
         if !self.policy.strip_tracking_params || url.len() > MAX_URL_BYTES || !is_web(url) {
             return None;

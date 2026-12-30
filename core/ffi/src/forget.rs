@@ -38,6 +38,13 @@ impl BrowserData {
     }
 }
 
+/// What to show for `url` in the address bar and in lists: its host, with
+/// an unusual port. Never another part of the URL. `None` for non-web URLs.
+#[uniffi::export]
+pub fn display_host(url: String) -> Option<String> {
+    pb_api::display_host(&url)
+}
+
 /// The registrable domain containing `site`, for
 /// `EngineAdapter::clear_site_data` on engines that clear by registrable
 /// domain (GeckoView's `clearDataFromBaseDomain`).

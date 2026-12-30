@@ -57,11 +57,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import app.privatebrowser.Browser
 import app.privatebrowser.R
-import java.net.URI
 import java.text.NumberFormat
 import org.mozilla.geckoview.GeckoView
 import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.TabInfo
+import uniffi.pb_ffi.displayHost as coreDisplayHost
 
 private enum class Sheet { NONE, MENU, SHIELDS }
 
@@ -292,8 +292,8 @@ private fun AddressField(
     }
 }
 
-internal fun displayHost(url: String): String =
-    runCatching { URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
+/** The site as the core names it; nothing for an address without one. */
+internal fun displayHost(url: String): String = coreDisplayHost(url).orEmpty()
 
 @Composable
 private fun TabsButton(count: Int, onClick: () -> Unit) {

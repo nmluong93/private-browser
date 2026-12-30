@@ -158,6 +158,9 @@
     <string name="link_new_tab">Open in new tab</string>
     <string name="link_private_tab">Open in private tab</string>
     <string name="link_copy">Copy link</string>
+    <string name="other_app_title">Leave private browsing?</string>
+    <string name="other_app_text">Another app will open this link and may remember it.</string>
+    <string name="other_app_yes">Open the app</string>
     <string name="download_title">Download this file?</string>
     <string name="download_yes">Download</string>
     <string name="download_started">Downloading</string>

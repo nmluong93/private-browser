@@ -252,29 +252,31 @@ fun FindBar(browser: Browser, tab: ULong, find: FindInfo?, close: () -> Unit) {
         Modifier.fillMaxWidth().padding(Space.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedTextField(
-            query,
-            {
-                query = it
-                browser.dispatch(BrowserCommand.FindInPage(tab, it))
-            },
-            Modifier.weight(1f).focusRequester(focus),
-            label = { Text(stringResource(R.string.find_in_page)) },
-            suffix = {
-                if (find != null) {
-                    Text(
-                        stringResource(
-                            R.string.find_count, find.current.toInt(), find.total.toInt(),
+        NoLearning {
+            OutlinedTextField(
+                query,
+                {
+                    query = it
+                    browser.dispatch(BrowserCommand.FindInPage(tab, it))
+                },
+                Modifier.weight(1f).focusRequester(focus),
+                label = { Text(stringResource(R.string.find_in_page)) },
+                suffix = {
+                    if (find != null) {
+                        Text(
+                            stringResource(
+                                R.string.find_count, find.current.toInt(), find.total.toInt(),
+                            )
                         )
-                    )
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { browser.dispatch(BrowserCommand.FindNext(tab)) },
-            ),
-        )
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { browser.dispatch(BrowserCommand.FindNext(tab)) },
+                ),
+            )
+        }
         IconButton({ browser.dispatch(BrowserCommand.FindPrevious(tab)) }) {
             Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.find_previous))
         }

@@ -48,5 +48,12 @@ internal fun sortMainLoad(
     }
 }
 
+/**
+ * Whether the page on screen started this load, rather than the core, or a
+ * server that redirects a load already known.
+ */
+internal fun startedByPage(url: String, requestedUrl: String?, redirect: Boolean): Boolean =
+    !redirect && url != requestedUrl
+
 internal fun hostOf(url: String): String? =
     runCatching { URI(url).host?.lowercase() }.getOrNull()

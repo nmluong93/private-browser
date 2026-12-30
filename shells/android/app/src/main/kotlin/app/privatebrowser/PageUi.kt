@@ -21,6 +21,9 @@ import org.mozilla.geckoview.WebResponse
 sealed interface Ask {
     class Link(val url: String, val private: Boolean) : Ask
 
+    /** A private page's link that another app would open. */
+    class OtherApp(val url: String) : Ask
+
     class Download(val name: String, val response: WebResponse) : Ask
 
     class Permission(
@@ -124,7 +127,15 @@ class PageUi : PageHost {
         done?.invoke(granted)
     }
 
+    /** Other apps keep what they are given, so a private tab asks first. */
+    fun onExternalLink(tab: ULong, url: String) {
+        if (!isPrivate(tab)) return openExternally(url)
+        cancelAsk()
+        ask = Ask.OtherApp(url)
+    }
+
     fun openExternally(url: String) {
+        if (Uri.parse(url).scheme?.lowercase() !in EXTERNAL_SCHEMES) return
         try {
             activity?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: ActivityNotFoundException) {
@@ -166,4 +177,8 @@ class PageUi : PageHost {
 
     private fun fileName(response: WebResponse): String =
         DownloadName.from(response.headers["Content-Disposition"], response.uri)
+
+    private companion object {
+        val EXTERNAL_SCHEMES = setOf("tel", "mailto", "sms")
+    }
 }
