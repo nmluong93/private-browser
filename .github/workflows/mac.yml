@@ -16,8 +16,12 @@ concurrency:
 
 jobs:
   mac:
-    name: Mac app
-    runs-on: macos-26
+    name: Mac app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -31,7 +35,7 @@ jobs:
         run: scripts/build-mac-app.sh /tmp/mac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: private-browser-mac
+          name: private-browser-mac-${{ matrix.os }}
           path: /tmp/mac/*.zip
           retention-days: 14
       - name: Tests on the real WebKit
@@ -45,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: success() || failure()
         with:
-          name: mac-screenshots
+          name: mac-screenshots-${{ matrix.os }}
           path: /tmp/shots
           if-no-files-found: ignore
           retention-days: 7
