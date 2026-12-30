@@ -21,6 +21,11 @@ version bump and a migration note here.
   `ByteRange`, `Container`, `MediaKind` and `MediaError`. FFI:
   `BrowserCore::note_media` and `videos`, the objects `FoundVideo` and
   `VideoManifest`, and `max_manifest_bytes`. Additive.
+- A download button on each video. New `Core::videos_of` (`Player`) and
+  `Manifest::lasts`; `MediaReport` gains `frame` and `Plan` gains
+  `duration_ms`. FFI: `BrowserCore::videos_of`, `VideoManifest::lasts`, and
+  `note_media` takes `frame`. **Breaking** only for code that builds
+  `MediaReport` or `Plan`, neither released yet.
 - Light and dark theme. New `Theme`, `Core::theme` and
   `Core::set_theme`. Settings files gain an optional `"theme"` field;
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`

@@ -12,6 +12,9 @@ use crate::{Core, Error, registrable_domain};
 /// Most videos remembered per tab; the oldest goes first.
 pub const MAX_VIDEOS_PER_TAB: usize = 30;
 
+/// Most frames remembered per video.
+const MAX_FRAMES: usize = 8;
+
 /// What the engine saw a page load.
 #[derive(Clone, Copy)]
 pub struct MediaReport<'a> {
@@ -25,6 +28,18 @@ pub struct MediaReport<'a> {
     pub content_type: &'a str,
     /// A `<video>` element asked for it.
     pub player: bool,
+    /// The engine's number for the page (0) or frame that asked.
+    pub frame: i64,
+}
+
+/// A `<video>` element on a page, as its frame describes it: untrusted.
+#[derive(Clone, Copy)]
+pub struct Player<'a> {
+    /// The engine's number for the page (0) or frame it is in.
+    pub frame: i64,
+    /// What it plays, after redirects. A `blob:` address when a script
+    /// feeds it, as most players of streams do.
+    pub url: &'a str,
 }
 
 /// A video the user can save.
@@ -101,6 +116,8 @@ struct Seen {
     referrer: Option<String>,
     /// The page itself asked, or a frame of its site.
     own: bool,
+    /// Every frame that loaded it.
+    frames: Vec<i64>,
 }
 
 /// Found videos per tab. Tabs without any have no entry.
@@ -124,6 +141,12 @@ impl Videos {
     pub(crate) fn clear(&mut self) {
         self.0 = HashMap::new();
     }
+}
+
+/// The address of a file on the web. A part after `#`, such as the second to
+/// start at, is not sent to the server and makes no other video.
+fn file_url(url: &str) -> Option<String> {
+    validate_page_url(url.split('#').next()?)
 }
 
 /// `scheme://host[:port]/` of a web address.
@@ -152,8 +175,7 @@ impl Core {
         let Some(kind) = classify(report.url, report.content_type, report.player) else {
             return false;
         };
-        let (Some(url), Some(page_host)) = (validate_page_url(report.url), site_host(report.page))
-        else {
+        let (Some(url), Some(page_host)) = (file_url(report.url), site_host(report.page)) else {
             return false;
         };
         if self.shown_host(tab).as_deref() != Some(&page_host) {
@@ -162,7 +184,10 @@ impl Core {
         let own = site_host(report.document)
             .is_some_and(|d| registrable_domain(&d) == registrable_domain(&page_host));
         let list = self.videos.0.entry(tab).or_default();
-        if list.iter().any(|v| v.url == url) {
+        if let Some(known) = list.iter_mut().find(|v| v.url == url) {
+            if known.frames.len() < MAX_FRAMES && !known.frames.contains(&report.frame) {
+                known.frames.push(report.frame);
+            }
             return false;
         }
         if list.len() == MAX_VIDEOS_PER_TAB {
@@ -173,6 +198,7 @@ impl Core {
             kind,
             page_host,
             own,
+            frames: vec![report.frame],
             referrer: origin(report.document).or_else(|| origin(report.page)),
         });
         true
@@ -183,6 +209,27 @@ impl Core {
     /// the manifests are read, drop those that
     /// [`Manifest::lists`](pb_media::Manifest::lists).
     pub fn videos(&self, tab: TabId) -> Vec<FoundVideo> {
+        self.listed(tab, |_| true)
+    }
+
+    /// The videos `player` on the page of `tab` may be showing, newest
+    /// first: the one it names, or, when a script feeds it, the streams its
+    /// frame loaded. None: there is nothing to save, so offer nothing.
+    /// A stream found this way may still be another player's: ask
+    /// [`Manifest::lasts`](pb_media::Manifest::lasts) before saving it.
+    pub fn videos_of(&self, tab: TabId, player: Player<'_>) -> Vec<FoundVideo> {
+        if player.url.starts_with("blob:") {
+            return self.listed(tab, |v| {
+                v.frames.contains(&player.frame) && v.kind != MediaKind::File
+            });
+        }
+        let Some(url) = file_url(player.url) else {
+            return Vec::new();
+        };
+        self.listed(tab, |v| v.url == url)
+    }
+
+    fn listed(&self, tab: TabId, wanted: impl Fn(&Seen) -> bool) -> Vec<FoundVideo> {
         let (Some(list), Some(host), Some(t)) = (
             self.videos.0.get(&tab),
             self.shown_host(tab),
@@ -206,7 +253,7 @@ impl Core {
         list.iter()
             .rev()
             // A page can move on without a load.
-            .filter(|v| v.page_host == host)
+            .filter(|v| v.page_host == host && wanted(v))
             .map(|v| FoundVideo {
                 url: v.url.clone(),
                 kind: v.kind,

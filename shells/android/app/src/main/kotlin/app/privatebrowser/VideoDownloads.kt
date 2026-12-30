@@ -54,8 +54,18 @@ class VideoOffer(
     val qualities: List<QualityInfo> = manifest?.qualities().orEmpty()
 }
 
+/**
+ * What to show for a player: the streams that [fit] its video, or all when
+ * none does; and whether there is no doubt which one it is.
+ */
+internal fun <T> chooseOffers(all: List<T>, fit: List<Boolean?>): Pair<List<T>, Boolean> {
+    val possible = all.filterIndexed { i, _ -> fit[i] != false }
+    val sure = possible.size == 1 && fit.count { it == true } == 1
+    return possible.ifEmpty { all } to sure
+}
+
 /** A download on its way. */
-class VideoDownload(val name: String) {
+class VideoDownload(val name: String, internal val url: String) {
     /** 0 to 1, or null while the size is unknown. */
     var progress by mutableStateOf<Float?>(null)
         internal set
@@ -127,6 +137,35 @@ class VideoDownloads(
         }
     }
 
+    /**
+     * Those of [videos] that a player with a video of [playerMs] may be
+     * showing, and whether it surely is the only one. Else the user chooses.
+     */
+    suspend fun offersOf(videos: List<FoundVideo>, playerMs: ULong?): Pair<List<VideoOffer>, Boolean> =
+        coroutineScope {
+            val all = offers(videos)
+            val fits = all.map { async { lasts(it, playerMs) } }.awaitAll()
+            chooseOffers(all, fits)
+        }
+
+    /** Null when that cannot be told. */
+    private suspend fun lasts(offer: VideoOffer, playerMs: ULong?): Boolean? {
+        // The player itself named this file.
+        if (offer.video.kind() == MediaKindInfo.FILE) return true
+        val manifest = offer.manifest ?: return null
+        if (playerMs == null) return null
+        return withContext(Dispatchers.IO) {
+            val fetcher = VideoFetcher(source, offer.video)
+            try {
+                manifest.lasts(playerMs, manifest.playlists(0u).map { fetcher.text(it) })
+            } catch (e: Exception) {
+                // Not loaded, or an address that the core refuses.
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+    }
+
     private suspend fun offer(video: FoundVideo): VideoOffer {
         if (video.kind() == MediaKindInfo.FILE) return VideoOffer(video, null, null)
         return try {
@@ -145,9 +184,23 @@ class VideoDownloads(
     fun name(video: FoundVideo): String =
         video.name().ifEmpty { app.getString(R.string.video_unnamed) }
 
+    /** Save [found] at once if there is nothing to choose or to tell first. */
+    fun startSimple(found: List<FoundVideo>): Boolean {
+        val file = found.singleOrNull()
+            ?.takeIf { it.kind() == MediaKindInfo.FILE && !it.`private`() } ?: return false
+        startNow(VideoOffer(file, null, null))
+        return true
+    }
+
+    /** Save [offer] and say so. A second tap does not save it twice. */
+    fun startNow(offer: VideoOffer, quality: Int = 0) {
+        if (running.none { it.url == offer.video.url() }) start(offer, quality)
+        notice(R.string.download_started)
+    }
+
     /** Save [offer] in the quality at that position of its list. */
     fun start(offer: VideoOffer, quality: Int) {
-        val download = VideoDownload(name(offer.video))
+        val download = VideoDownload(name(offer.video), offer.video.url())
         running += download
         download.job = scope.launch {
             val message = try {

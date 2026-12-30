@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use url::Url;
 
-use crate::pieces::{Pieces, resolve};
+use crate::pieces::{Pieces, millis, resolve};
 use crate::{ByteRange, Container, Error, Piece, PieceKey, Plan, Quality};
 
 /// Most variants and renditions read from one manifest.
@@ -27,6 +27,7 @@ pub(crate) struct Playlist {
     pieces: Vec<Piece>,
     container: Container,
     one_timeline: bool,
+    seconds: f64,
 }
 
 pub(crate) fn is_master(text: &str) -> bool {
@@ -206,6 +207,7 @@ pub(crate) fn parse_playlist(base: &Url, text: &str) -> Result<Playlist, Error> 
     let mut container = Container::Ts;
     let mut one_timeline = true;
     let mut segments = 0_u32;
+    let mut seconds = 0.0;
     for line in text.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             sequence = rest.trim().parse().map_err(|_| Error::Malformed)?;
@@ -240,6 +242,10 @@ pub(crate) fn parse_playlist(base: &Url, text: &str) -> Result<Playlist, Error> 
                     None => None,
                 },
             })?;
+        } else if let Some(rest) = line.strip_prefix("#EXTINF:") {
+            // Only tells videos apart: a broken one stops no download.
+            let length = rest.split(',').next().unwrap_or_default().trim();
+            seconds += length.parse::<f64>().unwrap_or_default();
         } else if line == "#EXT-X-DISCONTINUITY" {
             // Before the first piece it changes nothing.
             one_timeline &= segments == 0;
@@ -280,6 +286,7 @@ pub(crate) fn parse_playlist(base: &Url, text: &str) -> Result<Playlist, Error> 
         pieces: pieces.finish()?,
         container,
         one_timeline,
+        seconds,
     })
 }
 
@@ -290,9 +297,11 @@ pub(crate) fn plan(lists: Vec<Playlist>) -> Result<Plan, Error> {
     if !one_timeline && (lists.len() > 1 || container != Container::Ts) {
         return Err(Error::Unsupported);
     }
+    let duration_ms = lists.first().and_then(|l| millis(l.seconds));
     Ok(Plan {
         tracks: lists.into_iter().map(|l| l.pieces).collect(),
         container,
         one_timeline,
+        duration_ms,
     })
 }
