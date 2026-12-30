@@ -47,6 +47,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         watch(\.canGoBack) { $0.historyMoved() }
         watch(\.canGoForward) { $0.historyMoved() }
         watch(\.isLoading) { me in
+            print("DIAG isLoading", me.tab.view.isLoading, me.tab.awaitingStart)
             guard !me.tab.view.isLoading, me.tab.awaitingStart else { return }
             // Told before the callbacks of a load that did start.
             DispatchQueue.main.async { [weak me] in me?.neverStarted() }
@@ -267,6 +268,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
     // ---- during a load
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
+        print("DIAG start", navigation === tab.coreLoad)
         tab.currentLoad = navigation
         tab.provisional = true
         tab.failed = false
@@ -307,6 +309,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: any Error
     ) {
+        print("DIAG provisional", (error as NSError).domain, (error as NSError).code, navigation === tab.currentLoad, navigation === tab.coreLoad, tab.awaitingStart)
         guard navigation === tab.currentLoad else { return }
         tab.provisional = false
         let error = error as NSError

@@ -239,7 +239,11 @@ final class BrowsingTests: XCTestCase {
 
     func test_going_back_from_an_error_shows_the_page_again() async throws {
         try await openSite()
+        print("DIAG submit")
         browser.submit("https://127.0.0.1:1/")
+        print("DIAG state", browser.active!, browser.notice?.text ?? "-")
+        try await Task.sleep(for: .seconds(3))
+        print("DIAG later", browser.active!, browser.engine.view(browser.snapshot.active!)!.isLoading)
         try await until("the error shows") { self.browser.active?.loadError != nil }
         XCTAssertEqual(browser.active?.canGoBack, true)
         browser.dispatch(.goBack(tab: browser.snapshot.active!))
