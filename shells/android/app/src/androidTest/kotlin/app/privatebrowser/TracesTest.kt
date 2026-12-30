@@ -22,6 +22,7 @@ import uniffi.pb_ffi.LoadErrorKind
 /**
  * Searches every file the app can write for what a page left behind: its
  * address, text, cookie and stored data. Each page carries a mark of its own.
+ * Gecko is of no use after this test, so it must stay the last one that runs.
  */
 @RunWith(AndroidJUnit4::class)
 class TracesTest {
@@ -62,12 +63,14 @@ class TracesTest {
         // The normal page must turn up: this shows that the search works
         // and that the engine has written its files by now.
         val kept = waitForFiles { "cookies" in it && "cache2" in it && "storage" in it }
-        assertTrue("the search finds a normal page, found: $kept", kept.isNotEmpty())
+        for (kind in listOf("cookies", "cache2", "storage")) {
+            assertTrue("the search must find $kind, found: $kept", kept.any { kind in it })
+        }
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
 
         val restarts = AtomicInteger()
         instrumentation.runOnMainSync {
-            browser.restart = { restarts.incrementAndGet() }
+            browser.endProcess = { restarts.incrementAndGet() }
             browser.burn()
         }
         rule.waitUntil(WAIT_MS) { restarts.get() > 0 }

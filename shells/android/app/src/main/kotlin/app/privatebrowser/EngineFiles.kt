@@ -10,12 +10,20 @@ import java.io.File
  *
  * [mark] says that the files must go before Gecko starts next. It is set
  * before a Burn, so one that was cut short is finished, and stays while
- * the user clears everything on exit.
+ * the user clears everything on exit. [trash] is on the same disk: moving
+ * there is quick, and every start empties it in the background.
  */
-class EngineFiles(private val folders: List<File>, private val mark: File) {
+class EngineFiles(
+    private val folders: List<File>,
+    private val mark: File,
+    private val trash: File,
+) {
     enum class Reason { BURN, EXIT }
 
-    fun eraseBeforeNextStart(reason: Reason) = mark.writeText(reason.name)
+    fun eraseBeforeNextStart(reason: Reason) {
+        // A Burn still waiting is the stronger promise.
+        if (reason() != Reason.BURN) mark.writeText(reason.name)
+    }
 
     /** Clearing on exit was turned off. A Burn still waiting stays. */
     fun keep() {
@@ -23,21 +31,32 @@ class EngineFiles(private val folders: List<File>, private val mark: File) {
     }
 
     /**
-     * Only before Gecko starts. Returns whether the Burn that ended here
-     * worked, or null when there was none.
+     * Only before Gecko starts, and quick; [emptyTrash] does the rest.
+     * Returns whether the Burn that ended here worked, or null when there
+     * was none.
      */
     fun eraseIfMarked(): Boolean? {
         val reason = reason() ?: return null
         // On failure the mark stays, and the next start tries again.
-        val erased = erase() && mark.delete()
+        val erased = discard() && mark.delete()
         return erased.takeIf { reason == Reason.BURN }
     }
 
-    /** Returns whether nothing is left. */
-    fun erase(): Boolean = folders
-        .flatMap { it.listFiles().orEmpty().toList() }
-        .map { it.deleteRecursively() }
-        .all { it }
+    /** Erase now. Returns whether nothing is left. */
+    fun erase(): Boolean = discard() and emptyTrash()
+
+    fun emptyTrash(): Boolean = trash.deleteRecursively()
+
+    private fun discard(): Boolean {
+        trash.mkdirs()
+        return folders.filter { it.exists() }.map { folder ->
+            val files = folder.listFiles() ?: return@map false
+            files.map { file ->
+                file.renameTo(File(trash, "${System.nanoTime()}-${file.name}")) ||
+                    file.deleteRecursively()
+            }.all { it }
+        }.all { it }
+    }
 
     // An unreadable mark counts as the stronger reason.
     private fun reason(): Reason? {

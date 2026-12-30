@@ -4,10 +4,12 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import app.privatebrowser.adapters.AndroidPlatform
 import app.privatebrowser.adapters.EngineEvents
 import app.privatebrowser.adapters.GeckoEngine
@@ -52,7 +54,8 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         Storage(File(app.noBackupFilesDir, "browser"), KeystoreSecureStore(app), platform)
     private val engineFiles = EngineFiles(
         listOf(File(app.filesDir, "mozilla"), app.cacheDir),
-        File(app.noBackupFilesDir, "erase-engine-files"),
+        mark = File(app.noBackupFilesDir, "erase-engine-files"),
+        trash = File(app.noBackupFilesDir, "trash"),
     )
     private val shields = ShieldsExtension()
     internal lateinit var runtime: GeckoRuntime
@@ -82,11 +85,20 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         private set
     private var pendingLink: String? = null
 
-    /** Starts the app again in a new process. Tests, which share it, replace this. */
-    internal var restart: () -> Unit = {
-        app.startActivity(
-            Intent.makeRestartActivityTask(ComponentName(app, MainActivity::class.java))
-        )
+    /** Everything is being erased and the process ends: start nothing new. */
+    private var leaving = false
+
+    /**
+     * Ends the process; [relaunch] opens the app again. Tests, which share
+     * the process, replace this.
+     */
+    internal var endProcess: (relaunch: Boolean) -> Unit = { relaunch ->
+        if (relaunch) {
+            val again = Intent.makeRestartActivityTask(ComponentName(app, MainActivity::class.java))
+            // A link that arrived meanwhile opens in the new process.
+            pendingLink?.let { again.setAction(Intent.ACTION_VIEW).setData(Uri.parse(it)) }
+            app.startActivity(again)
+        }
         exitProcess(0)
     }
     private var started = false
@@ -98,6 +110,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         engineFiles.eraseIfMarked()?.let { erased ->
             notice = Notice(if (erased) R.string.burn_done else R.string.burn_incomplete)
         }
+        scope.launch(Dispatchers.IO) { engineFiles.emptyTrash() }
         runtime = createRuntime(app)
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
         engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
@@ -216,19 +229,24 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
      */
     fun burn() {
         val core = core ?: return
+        if (leaving) return
+        leaving = true
         scope.launch {
             val planned = runCatching {
                 engineFiles.eraseBeforeNextStart(EngineFiles.Reason.BURN)
             }.isSuccess
+            page.cancelDownloads()
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
-            val ok = finishBurn(core, burned) && marked && planned
-            if (ok) {
-                eraseEngineFiles()
-                restart()
+            finishBurn(core, burned)
+            if (marked && planned) {
+                // Whatever is not erased yet, the next start finishes and
+                // reports, or says that it could not.
+                eraseAndLeave()
             } else {
                 notice = Notice(R.string.burn_incomplete)
+                stay()
             }
             refresh()
         }
@@ -239,8 +257,18 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         return storage.finishBurn(core.exportSettings(), cleared && engineCleared)
     }
 
-    // Gone at once; the next start erases what Gecko still writes.
-    private suspend fun eraseEngineFiles() = withContext(Dispatchers.IO) { engineFiles.erase() }
+    /** Gone at once; the next start erases what Gecko still writes. */
+    private suspend fun eraseAndLeave() {
+        withContext(Dispatchers.IO) { engineFiles.erase() }
+        val visible = page.activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED)
+        endProcess(visible == true)
+    }
+
+    private fun stay() {
+        leaving = false
+        pendingLink?.let(::openLink)
+        pendingLink = null
+    }
 
     /** Also covers an app that Android stops without a word. */
     private fun eraseOnExit(policy: PolicyInfo) {
@@ -267,7 +295,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     /** A link from another app. */
     fun openLink(url: String) {
-        if (core == null) pendingLink = url
+        if (core == null || leaving) pendingLink = url
         else dispatch(BrowserCommand.OpenTab(url, false))
     }
 
@@ -288,13 +316,15 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     /** The user closed the app, rather than leaving it in the background. */
     fun onExit() {
         val core = core ?: return
+        if (leaving) return
         val plan = core.onExit()
         refresh()
-        if (plan.clearHistory) scope.launch {
+        if (!plan.clearHistory) return
+        leaving = true
+        scope.launch {
+            page.cancelDownloads()
             finishBurn(core, plan.websiteDataCleared)
-            eraseEngineFiles()
-            // Gecko cannot go on without its files. Opened again meanwhile?
-            if (page.activity == null) exitProcess(0) else restart()
+            eraseAndLeave()
         }
     }
 
@@ -358,6 +388,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private fun guarded(block: (BrowserCore) -> BrowserSnapshot) {
         val core = core ?: return
+        if (leaving) return
         try {
             snapshot = block(core)
         } catch (e: BrowserException) {

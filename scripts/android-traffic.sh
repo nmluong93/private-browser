@@ -36,7 +36,7 @@ case "${1:-}" in
     adb shell settings put global private_dns_mode off
     for tool in "iptables 127.0.0.0/8" "ip6tables ::1/128"; do
       read -r cmd here <<<"$tool"
-      adb shell "$cmd -w -N $chain 2>/dev/null || $cmd -w -F $chain
+      adb shell "set -e; $cmd -w -N $chain 2>/dev/null || $cmd -w -F $chain
         $cmd -w -A $chain -d $here -j RETURN
         $cmd -w -A $chain -j RETURN
         $cmd -w -I OUTPUT -m owner --uid-owner $id -j $chain"

@@ -8,11 +8,13 @@ set -euo pipefail
 
 app=app.privatebrowser
 text="$1"
+mkdir -p /tmp/device
 
 # Tap the middle of the first thing on screen with this text or label.
 tap() {
   local box
   for _ in 1 2 3 4 5; do
+    adb shell rm -f /data/local/tmp/ui.xml
     adb shell uiautomator dump /data/local/tmp/ui.xml > /dev/null 2>&1 || true
     box=$(adb shell cat /data/local/tmp/ui.xml | tr '>' '\n' \
       | grep -E "(text|content-desc)=\"$1\"" | head -n 1 \
@@ -30,11 +32,14 @@ tap() {
 }
 
 files_with_text() {
-  adb shell "grep -rlF '$text' /data/data/$app /data/user_de/0/$app 2>/dev/null" | tr -d '\r' || true
+  # The last line shows that the search ran to its end.
+  adb shell "cd /data && for d in data/$app user_de/0/$app; do
+      grep -rlF '$text' \$d 2>/dev/null; find \$d -name '*$text*'
+    done; echo searched" | tr -d '\r' | sort -u
 }
 
 # The page is on disk before: otherwise finding nothing later proves nothing.
-if [[ -z "$(files_with_text)" ]]; then
+if [[ "$(files_with_text)" == searched ]]; then
   echo "burn: FAIL. The page left nothing to erase; the search is blind." >&2
   exit 1
 fi
@@ -50,7 +55,7 @@ if [[ -z "$after" || "$after" == "$before" ]]; then
 fi
 adb exec-out screencap -p > /tmp/device/burned.png
 left=$(files_with_text)
-if [[ -n "$left" ]]; then
+if [[ "$left" != searched ]]; then
   echo "burn: FAIL. Still on disk: $left" >&2
   exit 1
 fi
