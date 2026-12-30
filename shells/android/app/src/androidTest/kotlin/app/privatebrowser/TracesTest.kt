@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -64,9 +65,12 @@ class TracesTest {
         assertTrue("the search finds a normal page, found: $kept", kept.isNotEmpty())
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
 
-        instrumentation.runOnMainSync { browser.burn() }
-        rule.waitUntil(WAIT_MS) { browser.notice?.text == R.string.burn_done }
-        waitForFiles { it.isEmpty() }
+        val restarts = AtomicInteger()
+        instrumentation.runOnMainSync {
+            browser.restart = { restarts.incrementAndGet() }
+            browser.burn()
+        }
+        rule.waitUntil(WAIT_MS) { restarts.get() > 0 }
         assertEquals("Burn left traces", emptyList<String>(), filesWith(normal))
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
     }

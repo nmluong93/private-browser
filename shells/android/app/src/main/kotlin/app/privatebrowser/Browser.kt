@@ -2,6 +2,8 @@ package app.privatebrowser
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +18,7 @@ import app.privatebrowser.adapters.TabDelegates
 import java.io.File
 import java.util.TimeZone
 import kotlin.coroutines.resume
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +50,10 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     private val platform = AndroidPlatform(app)
     private val storage =
         Storage(File(app.noBackupFilesDir, "browser"), KeystoreSecureStore(app), platform)
+    private val engineFiles = EngineFiles(
+        listOf(File(app.filesDir, "mozilla"), app.cacheDir),
+        File(app.noBackupFilesDir, "erase-engine-files"),
+    )
     private val shields = ShieldsExtension()
     internal lateinit var runtime: GeckoRuntime
         private set
@@ -74,12 +81,23 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     var revision by mutableIntStateOf(0)
         private set
     private var pendingLink: String? = null
+
+    /** Starts the app again in a new process. Tests, which share it, replace this. */
+    internal var restart: () -> Unit = {
+        app.startActivity(
+            Intent.makeRestartActivityTask(ComponentName(app, MainActivity::class.java))
+        )
+        exitProcess(0)
+    }
     private var started = false
     private var redrawPlanned = false
 
     fun start() {
         if (started) return
         started = true
+        engineFiles.eraseIfMarked()?.let { erased ->
+            notice = Notice(if (erased) R.string.burn_done else R.string.burn_incomplete)
+        }
         runtime = createRuntime(app)
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
         engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
@@ -106,6 +124,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         core.setLiveTabLimit(liveTabs())
         val launch = core.onLaunch(saved.session, saved.burnPending)
         applyFingerprinting(core.policy())
+        eraseOnExit(core.policy())
         this.core = core
         snapshot = launch.snapshot
         forgetEnginePermissions(runtime)
@@ -179,6 +198,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val relist = policy.hideCookieBanners != core.policy().hideCookieBanners
         guarded { it.setPolicy(policy); it.snapshot() }
         applyFingerprinting(policy)
+        eraseOnExit(policy)
         saveSettings()
         revision++
         scope.launch {
@@ -190,15 +210,26 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     suspend fun <T> withData(block: (uniffi.pb_ffi.BrowserData) -> T): T? =
         runCatching { storage.withData(block) }.getOrNull()
 
-    /** Close every tab and erase history, website data and permissions. */
+    /**
+     * Close every tab and erase history, website data and permissions. Ends
+     * in a new process, because only that lets go of Gecko's files.
+     */
     fun burn() {
         val core = core ?: return
         scope.launch {
+            val planned = runCatching {
+                engineFiles.eraseBeforeNextStart(EngineFiles.Reason.BURN)
+            }.isSuccess
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
-            val ok = finishBurn(core, burned) && marked
-            notice = Notice(if (ok) R.string.burn_done else R.string.burn_incomplete)
+            val ok = finishBurn(core, burned) && marked && planned
+            if (ok) {
+                eraseEngineFiles()
+                restart()
+            } else {
+                notice = Notice(R.string.burn_incomplete)
+            }
             refresh()
         }
     }
@@ -206,6 +237,17 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     private suspend fun finishBurn(core: BrowserCore, cleared: Boolean): Boolean {
         val engineCleared = engine.lastClear?.await() ?: true
         return storage.finishBurn(core.exportSettings(), cleared && engineCleared)
+    }
+
+    // Gone at once; the next start erases what Gecko still writes.
+    private suspend fun eraseEngineFiles() = withContext(Dispatchers.IO) { engineFiles.erase() }
+
+    /** Also covers an app that Android stops without a word. */
+    private fun eraseOnExit(policy: PolicyInfo) {
+        runCatching {
+            if (policy.clearOnExit) engineFiles.eraseBeforeNextStart(EngineFiles.Reason.EXIT)
+            else engineFiles.keep()
+        }
     }
 
     fun forgetSite(url: String) {
@@ -248,7 +290,12 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val core = core ?: return
         val plan = core.onExit()
         refresh()
-        if (plan.clearHistory) scope.launch { finishBurn(core, plan.websiteDataCleared) }
+        if (plan.clearHistory) scope.launch {
+            finishBurn(core, plan.websiteDataCleared)
+            eraseEngineFiles()
+            // Gecko cannot go on without its files. Opened again meanwhile?
+            if (page.activity == null) exitProcess(0) else restart()
+        }
     }
 
     fun onMemoryPressure() {

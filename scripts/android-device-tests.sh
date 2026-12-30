@@ -41,3 +41,4 @@ $traffic quiet
 adb shell am start -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
 shot 15 page
 $traffic seen
+../../scripts/android-burn-check.sh example.com

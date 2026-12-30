@@ -30,7 +30,7 @@ packets() {
 
 case "${1:-}" in
   watch)
-    id=$(uid)
+    id=$(uid || true)
     [[ -n "$id" ]] || { echo "traffic: $app is not installed" >&2; exit 1; }
     # Encrypted lookups would hide the names.
     adb shell settings put global private_dns_mode off
