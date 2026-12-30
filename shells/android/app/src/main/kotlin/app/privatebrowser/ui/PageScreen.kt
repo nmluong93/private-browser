@@ -1,21 +1,31 @@
 package app.privatebrowser.ui
 
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -27,15 +37,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,8 +65,20 @@ import uniffi.pb_ffi.displayHost as coreDisplayHost
 
 private enum class Sheet { NONE, MENU, SHIELDS }
 
+/**
+ * The page and its toolbar. It also stays under the other screens: [front]
+ * is false then, and [settled] only while nothing moves over it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PageScreen(browser: Browser, tab: TabInfo?, private: Boolean, go: (Screen) -> Unit) {
+fun PageScreen(
+    browser: Browser,
+    tab: TabInfo?,
+    private: Boolean,
+    front: Boolean,
+    settled: Boolean,
+    go: (Screen) -> Unit,
+) {
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     val fullScreen = browser.page.fullScreen && tab != null
 
@@ -62,7 +88,7 @@ fun PageScreen(browser: Browser, tab: TabInfo?, private: Boolean, go: (Screen) -
         if (tab?.find != null) browser.dispatch(BrowserCommand.StopFinding(tab.id))
     }
 
-    BackHandler(tab != null && (fullScreen || finding || tab.canGoBack)) {
+    BackHandler(front && tab != null && (fullScreen || finding || tab.canGoBack)) {
         when {
             tab == null -> Unit
             fullScreen -> browser.engine.session(tab.id)?.exitFullScreen()
@@ -71,28 +97,32 @@ fun PageScreen(browser: Browser, tab: TabInfo?, private: Boolean, go: (Screen) -
         }
     }
 
-    Column(
+    // Only this screen's own keyboard moves the page, and in one step: a
+    // page laid out again for every frame of the keyboard's way stutters.
+    val keyboard = if (settled) WindowInsets.imeAnimationTarget else WindowInsets(0)
+    val space =
         if (fullScreen) Modifier.fillMaxSize()
-        else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-    ) {
+        else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            .windowInsetsPadding(keyboard)
+    // Under another screen, neither a keyboard nor a screen reader gets here.
+    val hidden = Modifier.clearAndSetSemantics {}
+        .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    Column(if (front) space else space.then(hidden)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 browser.core == null -> Unit // the first frame, before the core is up
                 tab == null || tab.url == null -> StartPage(browser, private)
                 else -> {
-                    GeckoPage(browser, tab.id)
+                    GeckoPage(browser, tab.id, front)
                     if (tab.loadError != null) ErrorPage(browser, tab)
                 }
             }
+            // Over the page, not beside it, so the page never changes size.
+            if (!fullScreen && tab != null) key(tab.id) {
+                LoadProgress(tab, Modifier.align(Alignment.BottomCenter))
+            }
         }
         if (fullScreen) return@Column
-        if (tab != null && tab.loading) {
-            val label = stringResource(R.string.loading)
-            LinearProgressIndicator(
-                progress = { tab.progress.toInt() / 100f },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            )
-        }
         if (tab != null && finding) {
             FindBar(browser, tab.id, tab.find, stopFinding)
         } else {
@@ -109,26 +139,49 @@ fun PageScreen(browser: Browser, tab: TabInfo?, private: Boolean, go: (Screen) -
     val close = { sheet = Sheet.NONE }
     when (sheet) {
         Sheet.NONE -> Unit
-        Sheet.MENU -> MenuSheet(browser, tab, private, go, close)
+        Sheet.MENU -> MenuSheet(browser, tab, private, { close(); go(it) }, close)
         Sheet.SHIELDS -> if (tab != null) ShieldsSheet(browser, tab, close) else close()
     }
 }
 
 @Composable
-private fun GeckoPage(browser: Browser, tab: ULong) {
+private fun LoadProgress(tab: TabInfo, modifier: Modifier) {
+    val label = stringResource(R.string.loading)
+    val progress by animateFloatAsState(tab.progress.toInt() / 100f, label = "progress")
+    AnimatedVisibility(tab.loading, modifier, enter = fadeIn(), exit = fadeOut()) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun GeckoPage(browser: Browser, tab: ULong, front: Boolean) {
     val session = browser.engine.session(tab) ?: return
+    val background = MaterialTheme.colorScheme.surface.toArgb()
     AndroidView(
         factory = { context ->
             GeckoView(context).apply {
                 // Keep the keyboard's suggestions and autofill as the system has them.
-                importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES_EXCLUDE_DESCENDANTS
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES_EXCLUDE_DESCENDANTS
             }
         },
         modifier = Modifier.fillMaxSize(),
         onRelease = { it.releaseSession() },
         update = { view ->
+            view.importantForAccessibility =
+                if (front) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.descendantFocusability =
+                if (front) ViewGroup.FOCUS_AFTER_DESCENDANTS
+                else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            view.isFocusable = front
+            if (!front) view.clearFocus()
             if (view.session !== session) {
                 view.releaseSession()
+                // No white flash before a dark page.
+                view.coverUntilFirstPaint(background)
                 view.setSession(session)
             }
         },
@@ -231,7 +284,7 @@ private fun AddressField(
                 Modifier.weight(1f),
                 maxLines = 1,
                 // The end of a host is the part that cannot be faked.
-                overflow = TextOverflow.StartEllipsis,
+                overflow = if (url == null) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
                 color = if (url == null) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onSurface,
             )

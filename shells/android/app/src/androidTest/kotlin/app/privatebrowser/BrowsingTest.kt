@@ -1,17 +1,28 @@
 package app.privatebrowser
 
 import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
@@ -25,9 +36,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mozilla.geckoview.GeckoView
 import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.LoadErrorKind
 import uniffi.pb_ffi.TabInfo
+import uniffi.pb_ffi.ThemeKind
 
 /** The whole app on the real engine, against a site on the device. */
 @RunWith(AndroidJUnit4::class)
@@ -46,8 +59,8 @@ class BrowsingTest {
         site = LocalSite(
             mapOf(
                 "/" to ("text/html" to PAGE),
-                "/links" to ("text/html" to LINKS),
                 "/stay" to ("text/html" to STAY),
+                "/links" to ("text/html" to LINKS),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
@@ -142,6 +155,84 @@ class BrowsingTest {
     }
 
     @Test
+    fun typing_the_start_of_an_open_site_completes_it_and_deleting_refuses() {
+        openInNewTab("https://known-site.test/")
+        openInNewTab(null)
+        rule.onNodeWithText(app.getString(R.string.address_hint)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("know")
+        waitForText("known-site.test/")
+        field.performKeyInput { pressKey(Key.Backspace) }
+        waitForText("know")
+        // What the field shows is what opens: now a search, not the site.
+        rule.waitUntil(LOAD_MS) {
+            rule.onAllNodes(hasText("know") and hasClickAction() and !hasSetTextAction())
+                .fetchSemanticsNodes().size == 1
+        }
+    }
+
+    @Test
+    fun regression_a_link_from_another_app_closes_a_private_address_screen() {
+        openInNewTab(null, private = true)
+        rule.onNodeWithText(app.getString(R.string.address_hint_private)).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("secret")
+        onMain { browser.openLink("https://known-site.test/") }
+        rule.waitUntil(LOAD_MS) { !screenIsHidden() }
+        rule.waitUntil(LOAD_MS) {
+            rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("known-site.test").assertIsDisplayed()
+        assertTrue(rule.onAllNodes(hasText("secret")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun the_page_keeps_its_place_and_size_under_the_address_screen() {
+        open(private = false)
+        waitForTab { it.title?.startsWith("done") == true }
+        val before = checkNotNull(pageView())
+        val height = before.height
+        rule.onNodeWithText(site.address.removePrefix("http://")).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        rule.waitForIdle()
+        assertTrue("the page view is the same one", pageView() === before)
+        onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(LOAD_MS) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        assertTrue("the page view is the same one", pageView() === before)
+        rule.waitUntil(LOAD_MS) { before.height == height }
+    }
+
+    @Test
+    fun choosing_a_theme_applies_at_once_and_is_saved() {
+        val pick = { from: Int, to: Int ->
+            rule.onNodeWithText(app.getString(from)).performClick()
+            rule.onNodeWithText(app.getString(to)).performClick()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithContentDescription(app.getString(R.string.menu)).performClick()
+        rule.onNodeWithText(app.getString(R.string.settings)).performScrollTo().performClick()
+        pick(R.string.theme_system, R.string.theme_dark)
+        assertEquals(ThemeKind.DARK, checkNotNull(browser.core).theme())
+        assertFalse("light icons on dark", darkClock())
+        pick(R.string.theme_dark, R.string.theme_light)
+        assertTrue("dark icons on light", darkClock())
+        pick(R.string.theme_light, R.string.theme_system)
+        assertEquals(ThemeKind.SYSTEM, browser.theme)
+    }
+
+    @Test
+    fun regression_private_tabs_have_a_readable_clock_in_the_light_theme() {
+        onMain {
+            browser.chooseTheme(ThemeKind.LIGHT)
+            browser.dispatch(BrowserCommand.OpenTab(null, true))
+        }
+        try {
+            rule.waitUntil(LOAD_MS) { !darkClock() }
+        } finally {
+            onMain { browser.chooseTheme(ThemeKind.SYSTEM) }
+        }
+    }
+
+    @Test
     fun regression_looking_at_normal_tabs_never_unprotects_a_private_page() {
         onMain { browser.dispatch(BrowserCommand.OpenTab(null, true)) }
         rule.waitUntil(LOAD_MS) { screenIsHidden() }
@@ -152,6 +243,35 @@ class BrowsingTest {
         onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitUntil(LOAD_MS) { screenIsHidden() }
         rule.onNodeWithText(app.getString(R.string.private_label)).assertIsDisplayed()
+    }
+
+    private fun darkClock(): Boolean {
+        var dark = false
+        onMain {
+            val window = rule.activity.window
+            dark = WindowCompat.getInsetsController(window, window.decorView)
+                .isAppearanceLightStatusBars
+        }
+        return dark
+    }
+
+    private fun openInNewTab(url: String?, private: Boolean = false) =
+        onMain { browser.dispatch(BrowserCommand.OpenTab(url, private)) }
+
+    private fun waitForText(text: String) = rule.waitUntil(LOAD_MS) {
+        val node = rule.onNode(hasSetTextAction()).fetchSemanticsNode()
+        node.config.getOrNull(SemanticsProperties.EditableText)?.text == text
+    }
+
+    private fun pageView(): View? {
+        fun find(view: View): View? = when (view) {
+            is GeckoView -> view
+            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+            else -> null
+        }
+        var found: View? = null
+        onMain { found = find(rule.activity.window.decorView) }
+        return found
     }
 
     @Test
