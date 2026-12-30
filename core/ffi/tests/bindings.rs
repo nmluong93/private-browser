@@ -152,6 +152,32 @@ fn webkit_rules_compile_off_the_ui_thread_and_install() {
 }
 
 #[test]
+fn webkit_hiding_rules_and_site_exceptions_reach_the_adapter() {
+    let (_, target, core) = webkit();
+    let install = |filters: String| {
+        core.install_rules(core.compile_rules(vec![filters]).unwrap())
+            .unwrap();
+        target.rule_count()
+    };
+    let network_only = install(FILTERS.into());
+    let with_hiding = install(format!("{FILTERS}##.banner\n"));
+    assert!(with_hiding > network_only, "hiding rules are installed too");
+    let news = "https://news.example/";
+    assert!(target.would_block("https://ads.example/x.js", news, "script"));
+
+    let tab = core
+        .dispatch(BrowserCommand::OpenTab {
+            url: Some(news.into()),
+            private: false,
+        })
+        .unwrap()
+        .active
+        .unwrap();
+    core.set_site_shields(tab, false).unwrap();
+    assert!(!target.would_block("https://ads.example/x.js", news, "script"));
+}
+
+#[test]
 fn gecko_rules_compile_install_and_follow_site_shields() {
     let engine = Arc::new(FakeEngine::with_capabilities(caps(false)));
     let target = Arc::new(SimulatedGeckoTarget::default());

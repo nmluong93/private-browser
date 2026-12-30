@@ -257,6 +257,16 @@ mod tests {
     }
 
     #[test]
+    fn an_exception_only_unblocks_within_its_own_list() {
+        const BLOCK: &str =
+            r#"[{"trigger":{"url-filter":"ads\\.example"},"action":{"type":"block"}}]"#;
+        const ALLOW: &str = r#"[{"trigger":{"url-filter":"ads\\.example"},"action":{"type":"ignore-previous-rules"}}]"#;
+        let t = target(&format!("{BLOCK}\n{ALLOW}"));
+        assert_eq!(t.rule_count(), 2);
+        assert!(t.would_block("https://ads.example/x", PAGE, "script"));
+    }
+
+    #[test]
     fn resource_type_and_load_type_limit_a_rule() {
         let t = target(
             r#"[{"trigger":{"url-filter":"cdn\\.example","resource-type":["image"],"load-type":["third-party"]},"action":{"type":"block"}}]"#,
