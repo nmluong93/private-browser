@@ -181,6 +181,11 @@ class ShieldsExtension : ShieldsAdapter {
     private fun cleanable(tab: GeckoTab, url: String) =
         !tab.movingInHistory && url != tab.requestedUrl && url != tab.url
 
+    /** The engine refused a frame before the extension could see its request. */
+    internal fun frameRefused(tab: GeckoTab) {
+        host?.onBlocked(tab.id, 1u)
+    }
+
     private fun blocked(extensionTab: Int) {
         val tab = tabs.firstOrNull { it.extensionTab == extensionTab }
         if (tab != null) {

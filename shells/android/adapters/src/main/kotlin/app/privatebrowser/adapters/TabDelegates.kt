@@ -96,7 +96,12 @@ class TabDelegates(
             session: GeckoSession,
             request: GeckoSession.NavigationDelegate.LoadRequest,
         ): GeckoResult<AllowOrDeny>? =
-            if (engine.refuses(tab, request.uri)) GeckoResult.deny() else GeckoResult.allow()
+            if (engine.refuses(tab, request.uri)) {
+                shields.frameRefused(tab)
+                GeckoResult.deny()
+            } else {
+                GeckoResult.allow()
+            }
 
         // The core numbers tabs, so the new page opens as a tab of its own,
         // without a link back to the page that opened it.
