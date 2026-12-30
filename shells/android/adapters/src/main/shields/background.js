@@ -37,5 +37,15 @@ ready(25);
 // the right browser tab.
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message === "tab" && sender.tab) return Promise.resolve(sender.tab.id);
+  // As the user's stylesheet, not the page's: a page cannot see it, remove
+  // it, or show an ad again with a stronger style of its own.
+  if (sender.tab && message && typeof message.css === "string") {
+    return browser.tabs.insertCSS(sender.tab.id, {
+      code: message.css,
+      cssOrigin: "user",
+      frameId: sender.frameId,
+      runAt: "document_start",
+    });
+  }
   return undefined;
 });

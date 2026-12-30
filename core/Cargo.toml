@@ -29,6 +29,8 @@ adblock = { version = "=0.13.11", default-features = false, features = [
     "embedded-domain-resolver",
     "full-regex-handling",
     "content-blocking",
+    # Reads `:style()`, `:has-text()` and the like (ADR 0030).
+    "css-validation",
 ] }
 serde_json = "=1.0.157"
 # Decode scriptlet resources to check their form (ADR 0012); already used by adblock.

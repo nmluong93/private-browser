@@ -518,6 +518,8 @@ pub enum ResourceKind {
     WebSocket,
     /// Beacon or ping.
     Ping,
+    /// A new tab or window a page opens; ask before opening it.
+    Popup,
     /// Anything else.
     Other,
 }
@@ -535,6 +537,7 @@ impl From<ResourceKind> for api::ResourceType {
             ResourceKind::Xhr => Self::Xhr,
             ResourceKind::WebSocket => Self::WebSocket,
             ResourceKind::Ping => Self::Ping,
+            ResourceKind::Popup => Self::Popup,
             ResourceKind::Other => Self::Other,
         }
     }

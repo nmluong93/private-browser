@@ -282,7 +282,7 @@ pub fn webkit_type(ty: ResourceType) -> &'static str {
         T::Image => "image",
         T::Font => "font",
         T::Media => "media",
-        T::Xhr | T::WebSocket | T::Ping | T::Other => "raw",
+        T::Xhr | T::WebSocket | T::Ping | T::Popup | T::Other => "raw",
     }
 }
 
@@ -299,6 +299,7 @@ pub fn gecko_type(ty: ResourceType) -> &'static str {
         T::Xhr => "xmlhttprequest",
         T::WebSocket => "websocket",
         T::Ping => "ping",
+        T::Popup => "popup",
         T::Other => "other",
     }
 }

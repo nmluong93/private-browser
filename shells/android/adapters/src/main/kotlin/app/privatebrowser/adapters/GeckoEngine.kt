@@ -25,6 +25,9 @@ interface EngineEvents {
     /** A page opens [url] in a new tab. */
     fun onNewTabRequested(url: String, private: Boolean)
 
+    /** A page tried to open an ad at [url] in a new tab. */
+    fun onPopupBlocked(tab: ULong, url: String, private: Boolean)
+
     /** A tapped phone, mail or SMS link. */
     fun onExternalLink(url: String)
 }

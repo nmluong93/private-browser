@@ -57,7 +57,7 @@ android {
 val fetchFilterLists by tasks.registering(Exec::class) {
     description = "Downloads the pinned filter lists that ship in the app."
     val script = rootProject.file("../../scripts/fetch-filter-lists.sh")
-    inputs.file(script)
+    inputs.files(script, rootProject.file("../../tools/lists/prepare.py"))
     outputs.dir(filterLists)
     commandLine(script.path, filterLists.get().dir("filters").asFile.path)
 }

@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Stronger ad blocking (ADR 0030). New `ResourceType::Popup`: ask before a
+  page opens a new tab. New `PageCosmetics::procedural`, hiding rules that
+  need the content script; `:style()` rules are now part of `hide_css`.
+  FFI: `ResourceKind::Popup` and `PageCosmetics::procedural_rules`.
+  **Breaking:** exhaustive matches on `ResourceType` need the new variant,
+  and code that builds `PageCosmetics` field by field needs `procedural`.
 - `registrable_domain(site)`, for engines that clear website data by
   registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`

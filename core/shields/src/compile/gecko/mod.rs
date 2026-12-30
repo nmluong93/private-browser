@@ -17,7 +17,8 @@ use serde_json::{Map, Value, json};
 use super::redirect_rules::redirects_as_blocks;
 use crate::list::check_count;
 use crate::{Error, FilterList, SiteExceptions};
-use options::{badfilter_target, normalized, parse_options, split_options};
+pub(crate) use options::split_options;
+use options::{badfilter_target, normalized, parse_options};
 
 mod options;
 #[cfg(test)]
@@ -254,7 +255,7 @@ fn convert(line: &str) -> Option<Converted> {
 /// rule, by its own test: a line starting with `|` or `@@|` is always a
 /// network rule; otherwise a `#` followed within four bytes by another
 /// `#` makes it cosmetic, and `$$` (AdGuard HTML rules) unsupported.
-fn is_cosmetic(line: &str) -> bool {
+pub(crate) fn is_cosmetic(line: &str) -> bool {
     if line.starts_with('|') || line.starts_with("@@|") {
         return false;
     }

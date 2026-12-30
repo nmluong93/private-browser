@@ -1,6 +1,7 @@
 "use strict";
-// Hides ad containers. The stylesheets come from the app; this script only
-// reports the class and id names it sees.
+// Hides ad containers. The stylesheets and rules come from the app; this
+// script reports the class and id names it sees, and runs the rules that CSS
+// cannot express (procedural.js).
 (() => {
   const APP = "shields";
   const MAX_NAMES = 4096;
@@ -9,6 +10,11 @@
 
   const addCss = (css) => {
     if (!css) return;
+    browser.runtime.sendMessage({ css }).catch(() => addToPage(css));
+  };
+
+  // Weaker, but better than no hiding.
+  const addToPage = (css) => {
     const style = document.createElement("style");
     style.textContent = css;
     (document.head || document.documentElement).appendChild(style);
@@ -56,10 +62,16 @@
     if (timer === null) timer = setTimeout(flush, DELAY_MS);
   };
 
-  const watch = () => {
-    collectTree(document.documentElement);
-    schedule();
+  // What changed on the page is looked at in one go, after a pause.
+  const watch = (generic, rules) => {
+    if (generic) {
+      collectTree(document.documentElement);
+      schedule();
+    }
+    rules?.run();
     new MutationObserver((records) => {
+      rules?.schedule();
+      if (!generic) return;
       for (const record of records) {
         if (record.type === "attributes") collect(record.target);
         else for (const node of record.addedNodes) collectTree(node);
@@ -77,11 +89,13 @@
     const page = parse(text);
     if (!page) return;
     addCss(page.css);
-    if (!page.generic) return;
+    const rules = page.steps?.length > 0 ? new ProceduralRules(page.steps) : null;
+    if (!page.generic && !rules) return;
+    const start = () => watch(page.generic, rules);
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", watch, { once: true });
+      document.addEventListener("DOMContentLoaded", start, { once: true });
     } else {
-      watch();
+      start();
     }
   }, () => {});
 })();
