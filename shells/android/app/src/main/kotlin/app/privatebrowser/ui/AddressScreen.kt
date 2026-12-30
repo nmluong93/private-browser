@@ -39,8 +39,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -65,6 +63,13 @@ private class Answer(val input: String, val rows: List<AddressRowInfo>)
 /** Typing an address or a search. Rows and what Enter does come from the core. */
 @Composable
 fun AddressScreen(browser: Browser, tab: TabInfo?, private: Boolean, close: () -> Unit) {
+    // Another app's link can change the tab under this screen. What was
+    // typed here may be private, so it goes in the same frame.
+    val opened = remember { tab?.id }
+    if (tab?.id != opened) {
+        LaunchedEffect(Unit) { close() }
+        return
+    }
     val start = remember { tab?.url.orEmpty() }
     // All selected, with the cursor at the front so the host is in view.
     var field by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length, 0))) }
@@ -73,7 +78,7 @@ fun AddressScreen(browser: Browser, tab: TabInfo?, private: Boolean, close: () -
     LaunchedEffect(draft.text, draft.completing) {
         val input = draft.text
         if (input.isBlank() || input == start) {
-            answer = Answer("", browser.recentPages(private, except = start))
+            answer = Answer("", browser.recentPages(private))
             return@LaunchedEffect
         }
         // Until the answer is there, the rows for the last text stay.
@@ -150,8 +155,7 @@ private fun AddressInput(
         TextField(
             value = value,
             onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus)
-                .semantics { contentDescription = hint },
+            modifier = Modifier.fillMaxWidth().padding(Space.small).focusRequester(focus),
             placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             shape = CircleShape,

@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import app.privatebrowser.Browser
@@ -69,10 +70,14 @@ fun BrowserApp(browser: Browser, hideScreen: (Boolean) -> Unit) {
                 return@Surface
             }
             val focus = LocalFocusManager.current
-            val back = {
-                focus.clearFocus() // closes the keyboard together with the screen
-                screen = Screen.PAGE
+            val keyboard = LocalSoftwareKeyboardController.current
+            val show = { next: Screen ->
+                // The keyboard goes together with the screen, or page, it was for.
+                focus.clearFocus()
+                if (next != Screen.ADDRESS) keyboard?.hide()
+                screen = next
             }
+            val back = { show(Screen.PAGE) }
             Box(Modifier.fillMaxSize()) {
                 val moves = updateTransition(screen, label = "screen")
                 // The page stays under the other screens, so coming back is
@@ -83,7 +88,8 @@ fun BrowserApp(browser: Browser, hideScreen: (Boolean) -> Unit) {
                         browser, active, active?.private ?: listPrivate,
                         front = screen == Screen.PAGE,
                         settled = screen == Screen.PAGE && moves.currentState == Screen.PAGE,
-                    ) { screen = it }
+                        go = show,
+                    )
                 }
                 moves.AnimatedContent(Modifier.fillMaxSize(), { screenChange() }) { shown ->
                     if (shown == Screen.PAGE) return@AnimatedContent
@@ -91,9 +97,10 @@ fun BrowserApp(browser: Browser, hideScreen: (Boolean) -> Unit) {
                         when (shown) {
                             Screen.PAGE -> Unit
                             Screen.ADDRESS -> AddressScreen(browser, active, privateMode, back)
-                            Screen.TABS -> TabsScreen(browser, privateMode, { listPrivate = it }) {
-                                screen = it
-                            }
+                            // Always today's mode, also while it fades out: a
+                            // private list must go when the window's protection does.
+                            Screen.TABS ->
+                                TabsScreen(browser, privateMode, { listPrivate = it }, show)
                             Screen.HISTORY -> HistoryScreen(browser, privateMode, back)
                             Screen.BOOKMARKS -> BookmarksScreen(browser, privateMode, back)
                             Screen.SETTINGS -> SettingsScreen(browser, back)

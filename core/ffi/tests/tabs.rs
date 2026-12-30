@@ -260,3 +260,16 @@ fn a_shell_can_ask_for_rows_without_a_completion() {
         pb_ffi::AddressRowInfo::Search { .. }
     ));
 }
+
+#[test]
+fn a_shell_can_show_recent_pages_before_typing() {
+    let (_, core) = new_core();
+    let history = vec![pb_ffi::SuggestionInfo {
+        url: "https://a.example/".into(),
+        title: None,
+        bookmarked: false,
+    }];
+    let rows = core.address_bar_recent(false, None, history.clone(), 6);
+    assert_eq!(rows.len(), 1);
+    assert!(core.address_bar_recent(true, None, history, 6).is_empty());
+}

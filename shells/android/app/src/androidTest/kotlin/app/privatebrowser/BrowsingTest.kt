@@ -136,6 +136,20 @@ class BrowsingTest {
     }
 
     @Test
+    fun regression_a_link_from_another_app_closes_a_private_address_screen() {
+        openInNewTab(null, private = true)
+        rule.onNodeWithText(app.getString(R.string.address_hint_private)).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("secret")
+        onMain { browser.openLink("https://known-site.test/") }
+        rule.waitUntil(LOAD_MS) { !screenIsHidden() }
+        rule.waitUntil(LOAD_MS) {
+            rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("known-site.test").assertIsDisplayed()
+        assertTrue(rule.onAllNodes(hasText("secret")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun the_page_keeps_its_place_and_size_under_the_address_screen() {
         open(private = false)
         waitForTab { it.title?.startsWith("done") == true }
@@ -205,8 +219,8 @@ class BrowsingTest {
         return dark
     }
 
-    private fun openInNewTab(url: String?) =
-        onMain { browser.dispatch(BrowserCommand.OpenTab(url, false)) }
+    private fun openInNewTab(url: String?, private: Boolean = false) =
+        onMain { browser.dispatch(BrowserCommand.OpenTab(url, private)) }
 
     private fun waitForText(text: String) = rule.waitUntil(LOAD_MS) {
         val node = rule.onNode(hasSetTextAction()).fetchSemanticsNode()

@@ -121,6 +121,24 @@ impl BrowserCore {
             .address_bar_rows_as_typed(&input, private, current_tab.map(TabId), &saved, limit)
             .into()
     }
+
+    /// The rows before anything is typed: the pages last visited, from
+    /// `BrowserData::history`. None in private windows.
+    pub fn address_bar_recent(
+        &self,
+        private: bool,
+        current_tab: Option<u64>,
+        history: Vec<SuggestionInfo>,
+        limit: u32,
+    ) -> Vec<AddressRowInfo> {
+        let history = suggestions(history);
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        self.lock()
+            .address_bar_recent(private, current_tab.map(TabId), &history, limit)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
 }
 
 fn suggestions(saved: Vec<SuggestionInfo>) -> Vec<Suggestion> {

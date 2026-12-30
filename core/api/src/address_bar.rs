@@ -135,6 +135,34 @@ impl Core {
         self.rows_for(input, private, current, saved, limit, false)
     }
 
+    /// The drop-down before anything is typed: the last visited pages, as
+    /// `history` has them, without the page `current` shows. None in
+    /// private windows, where nobody should see what was open before.
+    pub fn address_bar_recent(
+        &self,
+        private: bool,
+        current: Option<TabId>,
+        history: &[Suggestion],
+        limit: usize,
+    ) -> Vec<AddressRow> {
+        if private {
+            return Vec::new();
+        }
+        let here = current
+            .and_then(|id| self.state.tab(id))
+            .and_then(|t| t.url.as_deref());
+        history
+            .iter()
+            .filter(|s| Some(s.url.as_str()) != here)
+            .take(limit.min(MAX_SAVED_ROWS))
+            .map(|s| AddressRow::Page {
+                url: s.url.clone(),
+                title: s.title.clone(),
+                bookmarked: s.bookmarked,
+            })
+            .collect()
+    }
+
     fn rows_for(
         &self,
         input: &str,

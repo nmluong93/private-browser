@@ -1,12 +1,14 @@
 package app.privatebrowser.ui
 
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -101,7 +104,10 @@ fun PageScreen(
         if (fullScreen) Modifier.fillMaxSize()
         else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .windowInsetsPadding(keyboard)
-    Column(if (front) space else space.clearAndSetSemantics {}) {
+    // Under another screen, neither a keyboard nor a screen reader gets here.
+    val hidden = Modifier.clearAndSetSemantics {}
+        .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    Column(if (front) space else space.then(hidden)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 browser.core == null -> Unit // the first frame, before the core is up
@@ -167,6 +173,11 @@ private fun GeckoPage(browser: Browser, tab: ULong, front: Boolean) {
             view.importantForAccessibility =
                 if (front) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.descendantFocusability =
+                if (front) ViewGroup.FOCUS_AFTER_DESCENDANTS
+                else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            view.isFocusable = front
+            if (!front) view.clearFocus()
             if (view.session !== session) {
                 view.releaseSession()
                 // No white flash before a dark page.

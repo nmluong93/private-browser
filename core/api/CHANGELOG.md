@@ -11,7 +11,8 @@ version bump and a migration note here.
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`
   and `set_theme`. **Breaking:** `Settings` gains the field `theme`.
 - `Core::address_bar_rows_as_typed`: the drop-down without a completion.
-  FFI: the same method. Additive.
+  `Core::address_bar_recent`: the rows before anything is typed.
+  FFI: the same methods. Additive.
 - `registrable_domain(site)`, for engines that clear website data by
   registrable domain only (GeckoView). FFI: the same function. Additive.
 - Close duplicate tabs. New `BrowserState::duplicate_tabs(private)`

@@ -38,6 +38,7 @@ import uniffi.pb_ffi.BrowserSnapshot
 import uniffi.pb_ffi.EngineEventInfo
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
+import uniffi.pb_ffi.SuggestionInfo
 import uniffi.pb_ffi.ThemeKind
 import uniffi.pb_ffi.defaultPolicy
 
@@ -183,12 +184,13 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         else core.addressBarRowsAsTyped(input, private, tab, saved, SUGGESTIONS)
     }
 
-    /** Last visited pages, for an address bar nobody typed in; none in private tabs. */
-    suspend fun recentPages(private: Boolean, except: String): List<AddressRowInfo> {
-        if (private) return emptyList()
-        return withData { it.history(RECENT + 1u, 0u) }.orEmpty()
-            .filter { it.url != except }.take(RECENT.toInt())
-            .map { AddressRowInfo.Page(it.url, it.title, bookmarked = false) }
+    /** The address bar's rows before anything is typed. */
+    suspend fun recentPages(private: Boolean): List<AddressRowInfo> {
+        // One more than shown: the core leaves out the current page.
+        val pages = withData { it.history(RECENT + 1u, 0u) }.orEmpty()
+            .map { SuggestionInfo(it.url, it.title, bookmarked = false) }
+        currentCoroutineContext().ensureActive() // the user typed meanwhile
+        return core?.addressBarRecent(private, snapshot.active, pages, RECENT).orEmpty()
     }
 
     fun continueOverHttp(tab: ULong) = guarded { it.continueOverHttp(tab) }
