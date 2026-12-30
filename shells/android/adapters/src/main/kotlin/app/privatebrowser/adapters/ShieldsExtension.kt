@@ -38,7 +38,7 @@ class ShieldsExtension : ShieldsAdapter {
 
     // Main thread only.
     private var answers: RequestAnswers? = null
-    private val waiting = ArrayDeque<(RequestAnswers?) -> Unit>()
+    private val waiting = HeldQuestions<RequestAnswers?>(MAX_WAITING)
     private var released = false
     private val unreported = HashMap<Int, UInt>()
 
@@ -101,7 +101,7 @@ class ShieldsExtension : ShieldsAdapter {
     fun start(matcher: RequestMatcherInterface?) {
         answers = matcher?.let(::RequestAnswers)
         released = true
-        while (waiting.isNotEmpty()) waiting.removeFirst()(answers)
+        waiting.release(answers)
     }
 
     internal fun attach(tab: GeckoTab) {
@@ -136,12 +136,7 @@ class ShieldsExtension : ShieldsAdapter {
                 }
             }
         }
-        when {
-            released -> run(answers)
-            // More than any page needs; the oldest go ahead unfiltered.
-            waiting.size >= MAX_WAITING -> run(null)
-            else -> waiting.addLast(run)
-        }
+        if (released) run(answers) else waiting.hold(run) { result.complete(REFUSED) }
         return result
     }
 
@@ -254,7 +249,10 @@ class ShieldsExtension : ShieldsAdapter {
         const val LOCATION = "resource://android/assets/shields/"
         const val TRUSTED = WebExtension.MessageSender.ENV_TYPE_EXTENSION
         const val READY_MS = 15_000L
+
+        /** More than any page needs. */
         const val MAX_WAITING = 2_000
+        const val REFUSED = """{"block":true}"""
         const val MAX_UNREPORTED = 64
     }
 }
