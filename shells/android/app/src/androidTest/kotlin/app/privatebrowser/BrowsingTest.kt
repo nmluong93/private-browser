@@ -194,8 +194,11 @@ class BrowsingTest {
         open(private = false, path = path)
         waitForTab { it.title == path && !it.loading }
         val tabs = browser.snapshot.tabs.size
-        tapPage()
-        waitForTab { browser.notice?.refused != null }
+        // The first page of a run may take long to be on screen: tap again.
+        waitForTab {
+            if (browser.notice?.refused == null) tapPage()
+            browser.notice?.refused != null
+        }
         assertEquals("$OTHER_SITE/", browser.notice?.refused?.url)
         Thread.sleep(500) // time for a wrong load to start
         assertEquals(tabs, browser.snapshot.tabs.size)

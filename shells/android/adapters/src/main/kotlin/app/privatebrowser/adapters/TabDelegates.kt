@@ -131,7 +131,6 @@ class TabDelegates(
             hasUserGesture: Boolean,
         ) {
             tab.pageUrl = url
-            tab.closingTap = null
             // A step within the page starts no load.
             if (url == tab.requestedUrl) tab.awaitingStart = false
             if (url == null || url == "about:blank" || tab.failed) return
@@ -189,7 +188,6 @@ class TabDelegates(
         override fun onPageStart(session: GeckoSession, url: String) {
             tab.loading = url != "about:blank"
             if (!tab.loading) return
-            tab.tap = null // it was on the page before
             tab.awaitingStart = false
             tab.failed = false
             tab.refused = false

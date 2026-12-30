@@ -312,6 +312,11 @@ class ShieldsExtension : ShieldsAdapter {
                     null
                 }
                 "page" -> {
+                    // A new page: the tap was on the one before. Gecko's own
+                    // reports will not do: a load starts before the app is
+                    // asked about it, and a page can change its address.
+                    tab.tap = null
+                    tab.closingTap = null
                     // The engine names the page; the message does not.
                     val url = sender.url
                     answer { ready ->
