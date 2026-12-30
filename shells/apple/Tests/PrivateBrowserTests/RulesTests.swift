@@ -2,6 +2,7 @@ import CoreBindings
 import XCTest
 
 @testable import Adapters
+@testable import PrivateBrowser
 
 final class RulesTests: XCTestCase {
     private func sort(

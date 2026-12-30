@@ -38,7 +38,7 @@ struct ToolbarRow: View {
                     .foregroundStyle(.red).font(.callout)
             }
             AddressField(
-                browser: browser, address: address, url: url ?? "",
+                browser: browser, address: address, tab: tab?.id, url: url ?? "",
                 host: url.flatMap { displayHost(url: $0) } ?? "",
                 placeholder: browser.isPrivate
                     ? String(localized: "Search privately")

@@ -1,4 +1,6 @@
+import AppKit
 import CoreBindings
+import SwiftUI
 import WebKit
 import XCTest
 
@@ -190,6 +192,41 @@ final class BrowsingTests: XCTestCase {
         // Answered after the tab went.
         engine.remember(answer, for: space, tab: tab, isPrivate: false)
         XCTAssertNil(engine.signIn(for: space, isPrivate: false))
+    }
+
+    func test_regression_a_focused_address_bar_follows_the_page() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 60), styleMask: [.titled],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(
+            rootView: ToolbarRow(address: AddressModel()).environment(browser)
+        )
+        window.orderFront(nil)
+        defer { window.close() }
+        func field(in view: NSView?) -> AddressField.Field? {
+            view as? AddressField.Field
+                ?? view?.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        try await until("the field is there") { field(in: window.contentView) != nil }
+        let bar = try XCTUnwrap(field(in: window.contentView))
+        window.makeFirstResponder(bar)
+        XCTAssertNotNil(bar.currentEditor())
+
+        try await openSite()
+        try await until("it names the site") { bar.stringValue.contains("127.0.0.1") }
+        // Typed text stays, but not over another tab's page.
+        window.makeFirstResponder(bar)
+        bar.currentEditor()?.string = "half typed"
+        _ = try await js("history.pushState({}, '', '/app/1'); 1")
+        try await until("the page moves") {
+            self.browser.active?.url == self.site.address + "/app/1"
+        }
+        XCTAssertEqual(bar.stringValue, "half typed")
+        browser.dispatch(.openTab(url: nil, private: false))
+        try await until("it lets go") { bar.stringValue == "" }
     }
 
     func test_a_page_can_change_its_own_address() async throws {

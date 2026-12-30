@@ -61,6 +61,7 @@ final class AddressModel {
 struct AddressField: NSViewRepresentable {
     let browser: Browser
     let address: AddressModel
+    let tab: UInt64?
     /// The page's full address, shown for editing.
     let url: String
     /// Its host, shown otherwise.
@@ -86,6 +87,7 @@ struct AddressField: NSViewRepresentable {
             coordinator?.begin(field)
         }
         context.coordinator.focus = focus
+        context.coordinator.tab = tab
         return field
     }
 
@@ -96,7 +98,22 @@ struct AddressField: NSViewRepresentable {
         if !address.editing, field.currentEditor() == nil, field.stringValue != host {
             field.stringValue = host
         }
-        if coordinator.focus != focus {
+        let asked = coordinator.focus != focus
+        let otherTab = coordinator.tab != tab
+        coordinator.tab = tab
+        if field.currentEditor() != nil, otherTab || !coordinator.isTyping(field) {
+            // The field has the keyboard, but what it holds is not what the
+            // user typed for this page. After the redraw that brought us here.
+            DispatchQueue.main.async { [weak field, weak coordinator] in
+                guard let field, let coordinator, field.currentEditor() != nil else { return }
+                if asked || !otherTab {
+                    coordinator.restart(field)
+                } else {
+                    coordinator.leave(field)
+                }
+            }
+        }
+        if asked {
             coordinator.focus = focus
             // After the redraw that brought us here.
             DispatchQueue.main.async { [weak field] in
@@ -122,10 +139,26 @@ struct AddressField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: AddressField
         var focus = 0
+        var tab: UInt64?
+        /// The address the field started from.
+        private var began = ""
 
         init(_ parent: AddressField) { self.parent = parent }
 
+        /// Whether the user changed the text, or the page is still the one
+        /// it is about.
+        func isTyping(_ field: Field) -> Bool {
+            field.stringValue != began || began == parent.url
+        }
+
+        func restart(_ field: Field) {
+            parent.address.end()
+            begin(field)
+            field.currentEditor()?.selectAll(nil)
+        }
+
         func begin(_ field: Field) {
+            began = parent.url
             parent.address.editing = true
             parent.address.text = parent.url
             field.stringValue = parent.url
@@ -170,7 +203,7 @@ struct AddressField: NSViewRepresentable {
             (note.object as? Field)?.stringValue = parent.host
         }
 
-        private func leave(_ control: NSControl) {
+        func leave(_ control: NSControl) {
             control.window?.makeFirstResponder(nil)
         }
     }
