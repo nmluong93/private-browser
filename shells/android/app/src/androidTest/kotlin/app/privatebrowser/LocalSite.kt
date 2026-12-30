@@ -6,7 +6,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /** A small web site on the device itself, so tests need no network. */
-class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoCloseable {
+class LocalSite(
+    private val pages: Map<String, Pair<String, String>>,
+    private val files: (String) -> Pair<String, ByteArray>? = { null },
+) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
     val requested = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<String>()
@@ -35,8 +38,10 @@ class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoClos
             ?: return
         requested += path
         headers += lines
-        val (type, body) = pages[path.substringBefore('?')] ?: ("text/plain" to "")
-        val bytes = body.toByteArray()
+        val name = path.substringBefore('?')
+        val (type, bytes) = files(name)
+            ?: pages[name]?.let { (type, body) -> type to body.toByteArray() }
+            ?: ("text/plain" to ByteArray(0))
         client.getOutputStream().apply {
             write(
                 ("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +

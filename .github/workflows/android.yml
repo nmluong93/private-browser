@@ -84,7 +84,13 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
         working-directory: shells/android
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Ppb.abis=x86_64
+        env:
+          PB_KEYSTORE: /tmp/throwaway.p12
+          PB_KEYSTORE_PASSWORD: throwaway
+          PB_KEY_ALIAS: throwaway
+        run: |
+          keytool -genkeypair -keystore "$PB_KEYSTORE" -storetype PKCS12 -keyalg EC -alias "$PB_KEY_ALIAS" -storepass:env PB_KEYSTORE_PASSWORD -validity 30 -dname "CN=Private Browser CI test"
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease -Ppb.abis=x86_64
       - name: Allow hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
