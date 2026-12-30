@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
@@ -167,10 +169,15 @@ fun MenuSheet(
     }
 }
 
+/** Rows take the color of the sheet or screen they are on. */
+@Composable
+internal fun seeThrough() = ListItemDefaults.colors(containerColor = Color.Transparent)
+
 @Composable
 internal fun Item(text: Int, icon: Painter? = null, onClick: () -> Unit) = ListItem(
     headlineContent = { Text(stringResource(text)) },
     leadingContent = icon?.let { { Icon(it, null) } },
+    colors = seeThrough(),
     modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
 )
 
@@ -183,6 +190,7 @@ internal fun Toggle(
     set: (Boolean) -> Unit,
 ) = ListItem(
     leadingContent = icon?.let { { Icon(it, null) } },
+    colors = seeThrough(),
     headlineContent = { Text(stringResource(text)) },
     supportingContent = detail?.let { { Text(stringResource(it)) } },
     trailingContent = { Switch(on, onCheckedChange = null) },

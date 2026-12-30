@@ -143,6 +143,7 @@ private fun <T> Choice(title: Int, now: T, options: Map<T, Int>, pick: (T) -> Un
                     ListItem(
                         headlineContent = { Text(stringResource(label)) },
                         leadingContent = { RadioButton(value == now, onClick = null) },
+                        colors = seeThrough(),
                         modifier = Modifier.selectable(value == now, role = Role.RadioButton) {
                             open = false
                             pick(value)
