@@ -168,6 +168,27 @@ class ShieldsExtension : ShieldsAdapter {
     }
 
     /**
+     * Run [then] once the tap behind what [tab]'s page does now is known.
+     * The page's own message about it goes another way than Gecko's report
+     * of the load, so either may come first.
+     */
+    internal fun afterTap(tab: GeckoTab, then: () -> Unit) {
+        if (answers == null || tab.tap?.mayLeave(SystemClock.uptimeMillis()) == true) return then()
+        var done = false
+        val once = {
+            if (!done) {
+                done = true
+                then()
+            }
+        }
+        tab.tapWaiters.add(once)
+        main.postDelayed({
+            tab.tapWaiters.remove(once)
+            once()
+        }, TAP_MS)
+    }
+
+    /**
      * Whether [tab]'s page may not go to [url] because of what was tapped.
      * After a close button, also where its own site sends it ([redirect]).
      */
@@ -322,6 +343,9 @@ class ShieldsExtension : ShieldsAdapter {
                     closes = message.optBoolean("closes"),
                     at = SystemClock.uptimeMillis(),
                 )
+                val waiting = tab.tapWaiters.toList()
+                tab.tapWaiters.clear()
+                waiting.forEach { it() }
                 return null
             }
             if (!sender.isTopLevel) return null
@@ -364,6 +388,9 @@ class ShieldsExtension : ShieldsAdapter {
         const val LOCATION = "resource://android/assets/shields/"
         const val TRUSTED = WebExtension.MessageSender.ENV_TYPE_EXTENSION
         const val READY_MS = 15_000L
+
+        /** Not noticed by the user, and far longer than a message takes. */
+        const val TAP_MS = 200L
 
         /** More than any page needs. */
         const val MAX_WAITING = 2_000

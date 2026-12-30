@@ -64,6 +64,20 @@ class TabDelegates(
             if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
                 return GeckoResult.allow() // decided in onNewSession
             }
+            if (!request.hasUserGesture || request.isRedirect || request.uri == tab.requestedUrl) {
+                return decide(request)
+            }
+            val result = GeckoResult<AllowOrDeny>()
+            shields.afterTap(tab) {
+                val open = engine.tabs().any { it === tab }
+                result.completeFrom(if (open) decide(request) else GeckoResult.deny())
+            }
+            return result
+        }
+
+        private fun decide(
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny> {
             if (
                 !tab.movingInHistory && request.uri != tab.requestedUrl &&
                 shields.refusesLeaving(tab, request.uri, request.isRedirect)
@@ -121,9 +135,11 @@ class TabDelegates(
         // without a link back to the page that opened it.
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
             if (uri.startsWith("https://") || uri.startsWith("http://")) {
-                shields.checkPopup(tab, uri) { blocked ->
-                    if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
-                    else engine.events?.onNewTabRequested(uri, tab.private)
+                shields.afterTap(tab) {
+                    shields.checkPopup(tab, uri) { blocked ->
+                        if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
+                        else engine.events?.onNewTabRequested(uri, tab.private)
+                    }
                 }
             }
             return null
