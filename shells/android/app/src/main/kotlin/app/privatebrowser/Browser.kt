@@ -94,6 +94,9 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
         engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
         engine.events = this
+        page.prompts.onStay = { session ->
+            engine.tabOf(session)?.let { later { dispatch(BrowserCommand.Stop(it)) } }
+        }
         shields.host = this
         scope.launch {
             try {
