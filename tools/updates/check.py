@@ -249,6 +249,8 @@ class Report:
         out += [
             "", "## Tests", "",
             "The Android and CI workflows run on this branch. Merge only when both are green.",
+            "", "GitHub starts no code review for this pull request by itself. Ask Claude to "
+            "review it before merging, the changed checksums and lockfile above all.",
         ]
         return "\n".join(out) + "\n"
 

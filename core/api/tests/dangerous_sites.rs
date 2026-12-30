@@ -122,10 +122,14 @@ fn leaving_the_warning_shows_the_page_the_user_came_from() {
             secondary: Some(ErrorAction::OpenDangerousSite),
         })
     );
-    b.core.dispatch(Command::Stop(tab)).unwrap();
-    assert_eq!(b.core.error_page(tab), None);
-    assert_eq!(url_of(&b, tab).as_deref(), Some(MAIL));
-    assert_eq!(last_call(&b), Some(EngineCall::Stop(tab)));
+    // The toolbar's Back does the same as the warning's button.
+    for leave in [Command::Stop(tab), Command::GoBack(tab)] {
+        refuse(&mut b, tab, PHISHING);
+        b.core.dispatch(leave).unwrap();
+        assert_eq!(b.core.error_page(tab), None);
+        assert_eq!(url_of(&b, tab).as_deref(), Some(MAIL));
+        assert_eq!(last_call(&b), Some(EngineCall::Stop(tab)));
+    }
 }
 
 #[test]

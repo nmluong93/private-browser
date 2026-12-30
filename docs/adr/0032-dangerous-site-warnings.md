@@ -25,8 +25,9 @@ nobody which sites are visited.
   registrable domain, so an entry for `github.io` does not cover everybody's
   pages there. A short list of very large sites is never flagged as a whole.
 - **`SiteGuard` answers, the adapter asks.** The adapter asks before every
-  main page, redirects included, and before every frame. It refuses the load
-  and reports `LoadError::DangerousSite`. The guard has its own lock and never
+  main page, redirects included. It refuses the load and reports
+  `LoadError::DangerousSite`. Frames are refused too, without a warning; on
+  Android the request blocker does it, since it also sees their redirects. The guard has its own lock and never
   waits for the core, because engines ask from inside callbacks.
 - **The first page waits for the list**, as it does for the blocker. If the
   list cannot be read, pages load and the shield says that something is off.

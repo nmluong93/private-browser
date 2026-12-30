@@ -217,6 +217,11 @@ impl BrowserState {
     fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
         let i = self.index_of(id)?;
         let tab = &self.tabs[i];
+        if back && tab.load_error == Some(LoadError::DangerousSite) && tab.page_url().is_some() {
+            // The refused site is not in the tab's history: the page before
+            // it is the one behind the warning.
+            return self.stop(id);
+        }
         let effect = if back {
             if !tab.can_go_back {
                 return Err(Error::CannotGoBack(id.0));

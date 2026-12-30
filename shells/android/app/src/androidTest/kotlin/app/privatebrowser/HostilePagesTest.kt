@@ -89,10 +89,14 @@ class HostilePagesTest {
 
     @Test
     fun a_dangerous_site_does_not_load_inside_another_page() {
-        open("/frame")
-        // The page sees its frame stay on the blank page it started with.
-        assertEquals("frame blank", waitForTab { it.title?.startsWith("frame ") == true }.title)
-        assertEquals(null, tab()?.loadError)
+        for (target in listOf(DANGEROUS, "/bounce")) {
+            open("/frame?$target")
+            waitForTab { it.title == "framed" }
+            assertEquals(null, tab()?.loadError)
+            // Counted as blocked: a name that does not exist would fail too.
+            waitForTab { it.blockedCount > 0u }
+        }
+        assertTrue("/bounce" in site.requested)
     }
 
     @Test
@@ -189,16 +193,11 @@ class HostilePagesTest {
 
         val FRAME = """
             <!doctype html><meta charset="utf-8"><title>loading</title>
-            <iframe id="f" src="$DANGEROUS"></iframe>
-            <script>
-              setTimeout(() => {
-                let where = "elsewhere"; // another site's page cannot be read
-                try {
-                  if (document.getElementById("f").contentWindow.location.href === "about:blank")
-                    where = "blank";
-                } catch {}
-                document.title = "frame " + where;
-              }, 3000);
+            <body><script>
+              const frame = document.createElement("iframe");
+              frame.src = location.search.slice(1);
+              document.body.append(frame);
+              setTimeout(() => { document.title = "framed"; }, 2000);
             </script>
         """.trimIndent()
 

@@ -135,6 +135,13 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         tab.url = tab.pageUrl
     }
 
+    /** The page behind a warning about a dangerous site, as it is by now. */
+    internal fun leaveWarning(tab: GeckoTab) {
+        if (!tab.refused) return
+        leaveError(tab)
+        tab.pageUrl?.let { report(EngineEventInfo.UrlChanged(tab.id, it)) }
+    }
+
     override fun reload(id: ULong) {
         val tab = tab(id)
         whenProtected {
@@ -156,7 +163,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     override fun stop(id: ULong) {
         val tab = tab(id)
         tab.awaitingStart = false
-        if (tab.refused) leaveError(tab)
+        leaveWarning(tab)
         tab.session.stop()
     }
 

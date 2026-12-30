@@ -40,7 +40,9 @@ pub enum LoadError {
     HttpsUnavailable,
     /// The site is on the app's list of phishing and malware sites, so the
     /// adapter refused to load it. Adapters ask `pb_api::SiteGuard` before
-    /// every main-page load, redirects included (ADR 0032).
+    /// every main-page load, redirects included (ADR 0032). The page
+    /// before it stays on screen; `stop` then ends the warning, and the
+    /// adapter reports that page's URL again.
     DangerousSite,
     /// Any other failure.
     Other,
@@ -312,6 +314,16 @@ pub trait EnginePort: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_dangerous_site_is_reported_without_its_address() {
+        let e = EngineEvent::LoadFailed {
+            tab: TabId(3),
+            error: LoadError::DangerousSite,
+        };
+        assert_eq!(e.tab(), TabId(3));
+        assert!(format!("{e:?}").contains("DangerousSite"));
+    }
 
     #[test]
     fn event_debug_output_hides_urls_and_titles() {

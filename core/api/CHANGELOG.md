@@ -9,7 +9,8 @@ version bump and a migration note here.
 - Warnings about dangerous sites (ADR 0032). New `SiteGuard` with
   `load` and `refuses`, `Core::site_guard`, `Core::open_dangerous_site`,
   `Error::NoSiteWarning`, `DangerousSites` and `MAX_OPENED_SITES`. FFI: the
-  same. `Command::Stop` also closes this warning when a page is behind it.
+  same. `Command::Stop` and `Command::GoBack` close this warning when a page
+  is behind it.
   **Breaking:** exhaustive matches need `LoadError::DangerousSite`,
   `ErrorAction::ReturnToPage` and `ErrorAction::OpenDangerousSite`.
   Migration: load the list before the first page, ask `refuses` before every

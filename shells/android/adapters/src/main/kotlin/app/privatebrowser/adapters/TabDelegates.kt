@@ -72,6 +72,8 @@ class TabDelegates(
                     // The page's own idea: the tab must not show the new
                     // address over the old page.
                     if (startedByPage(request.uri, tab.requestedUrl, request.isRedirect)) {
+                        // It still runs behind a warning, and this ends that.
+                        engine.leaveWarning(tab)
                         engine.report(EngineEventInfo.LoadingUrl(tab.id, request.uri))
                     }
                     return GeckoResult.allow()

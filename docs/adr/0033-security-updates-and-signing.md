@@ -20,11 +20,14 @@ another key: people had to uninstall the app and lose their bookmarks.
     in the version we ship and a fix exists. A problem without a usable fix
     is named in the pull request.
   - The list of dangerous sites (ADR 0032) moves to the newest.
-- **A person merges it.** The emulator tests run on the branch first. An
+- **A person merges it.** GitHub starts no code review for it, and the pull
+  request says so. The emulator tests run on the branch first. An
   update that breaks the browser must not reach people by itself.
 - **The job that runs new code cannot write.** Building with new versions
   runs their code, so that job has read access only and hands over a patch. A
   second job applies it, only to the five files such an update changes.
+  Read access does not stop it from writing to the Actions cache, so what gets
+  signed is built by a job of its own that uses no cache.
 - **One permanent key signs what people install.** The `sign` job in
   `android.yml` runs on main after all tests. It builds nothing, so no
   dependency's code runs where the key is.

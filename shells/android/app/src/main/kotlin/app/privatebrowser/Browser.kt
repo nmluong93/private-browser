@@ -155,6 +155,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         scope.launch { prepareRules(core) }
         val guard = core.siteGuard()
         engine.guard = guard
+        shields.guard = guard
         val warnings = scope.async(Dispatchers.IO) {
             runCatching { guard.load(FilterLists.dangerousSites(app.assets)) }.isSuccess
         }
