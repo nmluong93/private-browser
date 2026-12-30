@@ -43,14 +43,21 @@ jobs:
         run: node --test tests/*.test.js
       - name: Unit tests, lint and build
         run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug
+      # Signed with the runner's throwaway debug key, only so that a phone
+      # accepts it. Releases use the real key, which CI never sees.
       - name: The release app logs no page addresses
+        env:
+          PB_KEYSTORE_PASSWORD: android
+          PB_KEY_ALIAS: androiddebugkey
         run: |
-          ./gradlew :app:assembleRelease
-          ../../scripts/check-android-log.sh app/build/outputs/apk/release/app-release-unsigned.apk
-      - uses: actions/upload-artifact@v4
+          PB_KEYSTORE="$HOME/.android/debug.keystore" ./gradlew :app:assembleRelease
+          ../../scripts/check-android-log.sh app/build/outputs/apk/release/app-release.apk
+          mv app/build/outputs/apk/release/app-release.apk /tmp/private-browser-test.apk
+      # Not zipped, so a phone can install it straight from the browser.
+      - uses: actions/upload-artifact@v7
         with:
-          name: private-browser-debug
-          path: shells/android/app/build/outputs/apk/debug/*.apk
+          path: /tmp/private-browser-test.apk
+          archive: false
           retention-days: 14
 
   # The app on a real engine: port conformance and the critical flows.
