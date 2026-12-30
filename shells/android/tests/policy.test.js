@@ -2,7 +2,7 @@
 // Run with: node --test shells/android/tests
 const test = require("node:test");
 const assert = require("node:assert");
-const { question, verdict } = require("../adapters/src/main/shields/policy.js");
+const { media, question, verdict } = require("../adapters/src/main/shields/policy.js");
 
 test("a_script_is_asked_about_with_the_top_page", () => {
   const ask = question({
@@ -44,4 +44,41 @@ test("answers_map_to_web_request_results", () => {
   for (const allow of [null, undefined, "{}", "null", "block", "", '{"block":"yes"}', { block: true }]) {
     assert.deepStrictEqual(verdict(allow), {});
   }
+});
+
+const response = (more) => ({
+  type: "xmlhttprequest",
+  tabId: 3,
+  statusCode: 200,
+  url: "https://cdn.example/a",
+  documentUrl: "https://player.example/embed",
+  frameAncestors: [{ url: "https://top.example/" }],
+  responseHeaders: [],
+  ...more,
+});
+
+test("videos_and_manifests_are_reported_with_the_page_and_the_frame", () => {
+  assert.deepStrictEqual(
+    media(response({ type: "media", responseHeaders: [{ name: "content-type", value: "video/mp4" }] })),
+    {
+      type: "media",
+      tab: 3,
+      page: "https://top.example/",
+      document: "https://player.example/embed",
+      url: "https://cdn.example/a",
+      contentType: "video/mp4",
+      player: true,
+    }
+  );
+  const named = media(response({ url: "https://cdn.example/a.M3U8?token=1" }));
+  assert.strictEqual(named.player, false);
+  const typed = response({ responseHeaders: [{ name: "Content-Type", value: "application/dash+xml" }] });
+  assert.strictEqual(media(typed).contentType, "application/dash+xml");
+});
+
+test("other_responses_are_not_reported", () => {
+  assert.strictEqual(media(response({})), null);
+  assert.strictEqual(media(response({ url: "https://cdn.example/?next=a.m3u8" })), null);
+  assert.strictEqual(media(response({ type: "media", statusCode: 404 })), null);
+  assert.strictEqual(media(response({ type: "media", tabId: -1 })), null);
 });

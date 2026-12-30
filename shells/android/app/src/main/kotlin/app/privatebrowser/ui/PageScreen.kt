@@ -63,7 +63,7 @@ import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.TabInfo
 import uniffi.pb_ffi.displayHost as coreDisplayHost
 
-private enum class Sheet { NONE, MENU, SHIELDS }
+private enum class Sheet { NONE, MENU, SHIELDS, VIDEOS }
 
 /**
  * The page and its toolbar. It also stays under the other screens: [front]
@@ -139,7 +139,10 @@ fun PageScreen(
     val close = { sheet = Sheet.NONE }
     when (sheet) {
         Sheet.NONE -> Unit
-        Sheet.MENU -> MenuSheet(browser, tab, private, { close(); go(it) }, close)
+        Sheet.MENU -> MenuSheet(
+            browser, tab, private, { close(); go(it) }, { sheet = Sheet.VIDEOS }, close,
+        )
+        Sheet.VIDEOS -> VideoSheet(browser, tab, close)
         Sheet.SHIELDS -> if (tab != null) ShieldsSheet(browser, tab, close) else close()
     }
 }

@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Video downloads (ADR 0031). New `Core::note_media` (`MediaReport`) and
+  `Core::videos` (`FoundVideo`, `VideoAccess`, `VideoRequest`), and from the
+  new crate `pb-media`: `Manifest`, `Quality`, `Plan`, `Piece`, `PieceKey`,
+  `ByteRange`, `Container`, `MediaKind` and `MediaError`. FFI:
+  `BrowserCore::note_media` and `videos`, the objects `FoundVideo` and
+  `VideoManifest`, and `max_manifest_bytes`. Additive.
 - Light and dark theme. New `Theme`, `Core::theme` and
   `Core::set_theme`. Settings files gain an optional `"theme"` field;
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`

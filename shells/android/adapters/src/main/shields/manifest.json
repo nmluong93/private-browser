@@ -18,6 +18,12 @@
       "js": ["policy.js", "procedural.js", "content.js"],
       "run_at": "document_start",
       "all_frames": false
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["video.js"],
+      "run_at": "document_start",
+      "all_frames": true
     }
   ]
 }
