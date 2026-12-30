@@ -294,7 +294,10 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: any Error
     ) {
-        guard navigation === tab.currentLoad else { return }
+        // An address WebKit refuses outright fails without having started.
+        let refused = tab.awaitingStart && navigation === tab.coreLoad
+        guard refused || navigation === tab.currentLoad else { return }
+        if refused { tab.currentLoad = navigation }
         tab.provisional = false
         let error = error as NSError
         if isInterruption(error) { return ended(navigation) }

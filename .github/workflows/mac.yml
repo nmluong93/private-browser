@@ -33,10 +33,12 @@ jobs:
       # The app itself: signed ad hoc, so macOS asks before the first start.
       - name: Build the app
         run: scripts/build-mac-app.sh /tmp/mac
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      # Not zipped again, so Safari unpacks the app itself.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.os == 'macos-26'
         with:
-          name: private-browser-mac-${{ matrix.os }}
           path: /tmp/mac/*.zip
+          archive: false
           retention-days: 14
       - name: Tests on the real WebKit
         working-directory: shells/apple

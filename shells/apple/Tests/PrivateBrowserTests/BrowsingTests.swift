@@ -267,7 +267,9 @@ final class BrowsingTests: XCTestCase {
         browser = try await makeBrowser()
         XCTAssertEqual(browser.snapshot.tabs.count, 1)
         XCTAssertEqual(browser.snapshot.tabs.first?.private, false)
-        XCTAssertEqual(browser.snapshot.tabs.first?.url, site.address + "/")
+        // Opening without HTTPS was a choice for that visit only.
+        let secure = site.address.replacingOccurrences(of: "http:", with: "https:")
+        XCTAssertEqual(browser.snapshot.tabs.first?.url, secure + "/")
     }
 
     func test_only_the_page_on_screen_may_ask_for_the_camera() async throws {
