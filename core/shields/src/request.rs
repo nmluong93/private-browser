@@ -27,6 +27,8 @@ pub enum ResourceType {
     WebSocket,
     /// A ping or beacon.
     Ping,
+    /// A new tab or window a page opens.
+    Popup,
     /// Anything else.
     Other,
 }
@@ -45,6 +47,7 @@ impl ResourceType {
             Self::Xhr => "xmlhttprequest",
             Self::WebSocket => "websocket",
             Self::Ping => "ping",
+            Self::Popup => "popup",
             Self::Other => "other",
         }
     }
@@ -162,6 +165,7 @@ mod tests {
             ResourceType::Xhr,
             ResourceType::WebSocket,
             ResourceType::Ping,
+            ResourceType::Popup,
             ResourceType::Other,
         ];
         let names: std::collections::HashSet<_> = all.iter().map(|t| t.as_adblock_str()).collect();

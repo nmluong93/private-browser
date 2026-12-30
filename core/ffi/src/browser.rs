@@ -425,6 +425,14 @@ impl PageCosmetics {
         self.inner.hide_css.clone()
     }
 
+    /// Rules CSS cannot express, as a JSON list for the content script
+    /// (`[]` when there are none). Each has a `selector`, a list of steps
+    /// such as `{"type":"has-text","arg":"Sponsored"}`, and maybe an
+    /// `action`; without one, matching elements are hidden.
+    pub fn procedural_rules(&self) -> String {
+        format!("[{}]", self.inner.procedural.join(","))
+    }
+
     /// Generic rules are off for this page: skip collecting names.
     pub fn generic_hide_off(&self) -> bool {
         self.inner.generic_hide_off
