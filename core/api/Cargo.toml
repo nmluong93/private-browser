@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 pb-data.workspace = true
+pb-media.workspace = true
 pb-ports.workspace = true
 pb-privacy.workspace = true
 pb-shields.workspace = true

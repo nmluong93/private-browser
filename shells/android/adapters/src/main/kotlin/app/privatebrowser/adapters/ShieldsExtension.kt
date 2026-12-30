@@ -20,9 +20,21 @@ interface ShieldsHost {
 
     fun onBlocked(tab: ULong, count: UInt)
 
+    /** A page loaded what may be a video: `BrowserCore::note_media`. */
+    fun onMedia(tab: ULong, media: MediaSeen)
+
     /** The extension started after [ShieldsExtension.install] gave up. */
     fun onLateStart()
 }
+
+/** What a page loaded, in the page's own words: untrusted. */
+class MediaSeen(
+    val page: String,
+    val document: String,
+    val url: String,
+    val contentType: String,
+    val player: Boolean,
+)
 
 /**
  * `ShieldsTarget` through a WebExtension built into the app. The extension
@@ -218,6 +230,21 @@ class ShieldsExtension : ShieldsAdapter {
                     answer {
                         JSONObject().apply { clean?.let { put("redirect", it) } }.toString()
                     }
+                }
+                "media" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let { tab ->
+                        host?.onMedia(
+                            tab.id,
+                            MediaSeen(
+                                page = message.optString("page"),
+                                document = message.optString("document"),
+                                url = message.optString("url"),
+                                contentType = message.optString("contentType"),
+                                player = message.optBoolean("player"),
+                            ),
+                        )
+                    }
+                    null
                 }
                 else -> null
             }

@@ -13,6 +13,23 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
+// Videos the user could download. Only listens: no response waits for it.
+const tell = (found) => browser.runtime.sendNativeMessage(APP, found).catch(() => {});
+// Where players were sent elsewhere: the video there is already reported.
+const moved = new Set();
+browser.webRequest.onHeadersReceived.addListener(
+  (details) => {
+    if (details.type === "media" && details.statusCode >= 300 && details.statusCode < 400) {
+      if (moved.size >= 200) moved.clear();
+      moved.add(details.url);
+    }
+    const found = media(details);
+    if (found) tell(found);
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"] },
+  ["responseHeaders"]
+);
+
 // Pages load only after this, so none goes past the listener above. The
 // app may not be listening yet: try until it answers. Not before private
 // tabs are allowed: Gecko restarts the extension to allow them, and a page
@@ -37,6 +54,19 @@ ready(25);
 // the right browser tab.
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message === "tab" && sender.tab) return Promise.resolve(sender.tab.id);
+  if (sender.tab && message && typeof message.video === "string") {
+    if (moved.has(message.video)) return undefined;
+    tell({
+      type: "media",
+      tab: sender.tab.id,
+      page: sender.tab.url,
+      document: sender.url,
+      url: message.video,
+      contentType: "",
+      player: true,
+    });
+    return undefined;
+  }
   // As the user's stylesheet, not the page's: a page cannot see it, remove
   // it, or show an ad again with a stronger style of its own.
   if (sender.tab && message && typeof message.css === "string") {
