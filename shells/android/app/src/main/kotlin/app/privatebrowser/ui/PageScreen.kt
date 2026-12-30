@@ -284,7 +284,7 @@ private fun AddressField(
                 Modifier.weight(1f),
                 maxLines = 1,
                 // The end of a host is the part that cannot be faked.
-                overflow = TextOverflow.StartEllipsis,
+                overflow = if (url == null) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
                 color = if (url == null) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onSurface,
             )

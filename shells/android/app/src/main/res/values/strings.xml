@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Private Browser</string>
     <!-- Toolbar -->
-    <string name="address_hint">Search or type an address</string>
+    <!-- Keep it short: the space is narrow on small phones -->
+    <string name="address_hint">Search or address</string>
     <string name="address_hint_private">Search privately</string>
     <string name="address_edit">Edit the address</string>
     <string name="private_label">Private</string>
