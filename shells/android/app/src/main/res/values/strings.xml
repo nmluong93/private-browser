@@ -177,7 +177,7 @@
     <string name="videos_title">Videos on this page</string>
     <string name="videos_looking">Looking for videos</string>
     <string name="videos_none">No video found that can be saved. Start playing it, then look again. Some sites, such as YouTube, send video in a form that only their own player can read.</string>
-    <string name="videos_private">Saved videos stay on this phone after you close your private tabs.</string>
+    <string name="videos_private">Saved videos stay on this phone after you close your private tabs, and other apps can see them.</string>
     <!-- One of several videos: its number, then its name -->
     <string name="video_numbered">%1$d. %2$s</string>
     <!-- The site a video comes from, then its best quality, such as 1080p -->
@@ -194,8 +194,8 @@
     <string name="video_unreachable">Could not be reached. Try again.</string>
     <string name="video_failed">The video could not be saved. Try again.</string>
     <string name="video_no_space">Not enough space on this phone for the video.</string>
-    <!-- Shown outside private tabs in place of the video's name -->
-    <string name="video_from_private">Video from a private tab</string>
+    <!-- Name of a video from a private tab, in the app and as a file; tells nothing about the page -->
+    <string name="video_unnamed">Video</string>
     <string name="video_finishing">Almost done</string>
     <string name="video_cancel_named">Stop downloading %s</string>
     <!-- System notification while videos download; names no page -->

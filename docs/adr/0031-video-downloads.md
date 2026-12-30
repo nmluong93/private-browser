@@ -39,7 +39,8 @@ a download.
   `MediaExtractor` and `MediaMuxer`, without re-encoding. When it cannot, a
   stream with one track is saved as it came.
 - **Saving in a private tab is the user's choice**, and the sheet says that
-  the file stays. The pieces of a stream wait in the app's cache folder and
+  the file stays and that other apps can see it. Its name is a plain
+  "Video", never the page's title. The pieces of a stream wait in the app's cache folder and
   go when the download ends, is stopped, or the app starts again; a Burn
   stops downloads and removes what is unfinished.
 - **A foreground service** keeps a download going in the background. New

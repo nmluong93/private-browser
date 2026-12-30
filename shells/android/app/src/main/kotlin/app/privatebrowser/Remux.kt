@@ -23,6 +23,9 @@ internal object Remux {
     private class Input(val extractor: MediaExtractor) {
         /** Track in the extractor to track in the new file. */
         val tracks = HashMap<Int, Int>()
+
+        /** Those tracks of the new file that hold AAC sound. */
+        val sound = HashSet<Int>()
     }
 
     /**
@@ -73,7 +76,11 @@ internal object Remux {
             if (format.containsKey(MediaFormat.KEY_ROTATION)) {
                 muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
             }
-            input.tracks[track] = muxer.addTrack(format)
+            val to = muxer.addTrack(format)
+            input.tracks[track] = to
+            if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                input.sound += to
+            }
             extractor.selectTrack(track)
             return
         }
@@ -116,9 +123,28 @@ internal object Remux {
                 if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0,
             )
             if (count > 0 && info.presentationTimeUs >= 0) {
-                muxer.writeSampleData(track, buffer, info)
+                if (track in input.sound && Adts.isIn(buffer, count)) {
+                    writeFrames(muxer, track, buffer, info)
+                } else {
+                    muxer.writeSampleData(track, buffer, info)
+                }
             }
             extractor.advance()
+        }
+    }
+
+    /** Write the packet of AAC frames in [buffer] as a sample per frame. */
+    private fun writeFrames(
+        muxer: MediaMuxer, track: Int, buffer: ByteBuffer, packet: MediaCodec.BufferInfo,
+    ) {
+        val frames = Adts.frames(buffer, packet.size) ?: throw IOException("sound is damaged")
+        val info = MediaCodec.BufferInfo()
+        var after = 0.0
+        for (frame in frames) {
+            val time = packet.presentationTimeUs + after.toLong()
+            info.set(frame.offset, frame.size, time, packet.flags)
+            muxer.writeSampleData(track, buffer, info)
+            after += frame.durationUs
         }
     }
 }

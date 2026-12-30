@@ -15,13 +15,13 @@ browser.webRequest.onBeforeRequest.addListener(
 
 // Videos the user could download. Only listens: no response waits for it.
 const tell = (found) => browser.runtime.sendNativeMessage(APP, found).catch(() => {});
-// Where players were sent elsewhere: the video there is already reported.
-const moved = new Set();
 browser.webRequest.onHeadersReceived.addListener(
   (details) => {
-    if (details.type === "media" && details.statusCode >= 300 && details.statusCode < 400) {
-      if (moved.size >= 200) moved.clear();
-      moved.add(details.url);
+    if (details.type === "media" && details.tabId >= 0 && details.statusCode >= 300 && details.statusCode < 400) {
+      // Its page remembers this (video.js), so that it ends with the page.
+      browser.tabs
+        .sendMessage(details.tabId, { moved: details.url }, { frameId: details.frameId })
+        .catch(() => {});
     }
     const found = media(details);
     if (found) tell(found);
@@ -55,7 +55,6 @@ ready(25);
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message === "tab" && sender.tab) return Promise.resolve(sender.tab.id);
   if (sender.tab && message && typeof message.video === "string") {
-    if (moved.has(message.video)) return undefined;
     tell({
       type: "media",
       tab: sender.tab.id,

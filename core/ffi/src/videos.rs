@@ -145,7 +145,8 @@ impl FoundVideo {
         }
     }
 
-    /// A safe file name, without extension.
+    /// A safe file name, without extension. Empty for a private tab: use a
+    /// word that tells nothing about the page.
     pub fn name(&self) -> String {
         self.inner.name.clone()
     }

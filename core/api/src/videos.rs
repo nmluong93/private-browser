@@ -34,7 +34,9 @@ pub struct FoundVideo {
     pub url: String,
     /// How it is delivered.
     pub kind: MediaKind,
-    /// A safe file name without extension.
+    /// A safe file name without extension. Empty for a private tab: the file
+    /// outlives it where other apps look, so its name must not tell the
+    /// page. The shell then uses a word of its own, such as "Video".
     pub name: String,
     /// The rules for loading it.
     pub access: VideoAccess,
@@ -192,12 +194,15 @@ impl Core {
             .page_url()
             .flatten()
             .is_some_and(|u| u.starts_with("https:"));
-        let name = t
-            .title
-            .as_deref()
-            .and_then(file_stem)
-            .or_else(|| file_stem(&host))
-            .unwrap_or_default();
+        let name = if t.private {
+            String::new()
+        } else {
+            t.title
+                .as_deref()
+                .and_then(file_stem)
+                .or_else(|| file_stem(&host))
+                .unwrap_or_default()
+        };
         list.iter()
             .rev()
             // A page can move on without a load.

@@ -96,6 +96,13 @@ class VideoFetcherTest {
     }
 
     @Test
+    fun a_redirect_to_no_web_address_is_not_repeated() {
+        val f = fetcher { _, _ -> reply(302, InputStream.nullInputStream(), "Location" to "app://x") }
+        assertThrows(RefusedException::class.java) { file(f) }
+        assertEquals(1, asked.size)
+    }
+
+    @Test
     fun a_broken_connection_goes_on_where_it_stopped() {
         val saved = file(
             fetcher { _, range ->

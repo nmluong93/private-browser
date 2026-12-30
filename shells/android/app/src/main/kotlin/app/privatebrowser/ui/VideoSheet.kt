@@ -73,10 +73,7 @@ fun VideoSheet(browser: Browser, tab: TabInfo?, close: () -> Unit) {
             if (browser.videos.running.isNotEmpty()) {
                 Title(R.string.downloads)
                 browser.videos.running.forEach {
-                    // A private page's title stays among private tabs.
-                    val name = if (it.private && tab?.private != true)
-                        stringResource(R.string.video_from_private) else it.name
-                    Running(it, name) { browser.videos.cancel(it) }
+                    Running(it, it.name) { browser.videos.cancel(it) }
                 }
             }
             if (tab?.url == null) return@Column
@@ -86,7 +83,7 @@ fun VideoSheet(browser: Browser, tab: TabInfo?, close: () -> Unit) {
                 list == null -> Looking()
                 list.isEmpty() -> Note(R.string.videos_none)
                 else -> list.forEachIndexed { i, offer ->
-                    Offer(offer, if (list.size > 1) i + 1 else null) {
+                    Offer(offer, browser.videos.name(offer.video), if (list.size > 1) i + 1 else null) {
                         if (offer.qualities.size > 1) choosing = offer else start(offer, 0)
                     }
                 }
@@ -119,8 +116,7 @@ private fun Looking() {
 }
 
 @Composable
-private fun Offer(offer: VideoOffer, number: Int?, onClick: () -> Unit) {
-    val name = offer.video.name()
+private fun Offer(offer: VideoOffer, name: String, number: Int?, onClick: () -> Unit) {
     val best = offer.qualities.firstOrNull()?.takeIf { it.height != null }
     val detail = when {
         offer.problem != null -> stringResource(offer.problem)

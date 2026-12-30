@@ -4,6 +4,7 @@ import app.privatebrowser.adapters.MediaReply
 import app.privatebrowser.adapters.MediaSource
 import java.io.IOException
 import java.io.InputStream
+import java.net.MalformedURLException
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -50,7 +51,11 @@ internal class VideoFetcher(
             val target = reply.header("Location")
             if (reply.status !in 300..399 || target == null) return request.url to reply
             reply.body.close()
-            next = URL(URL(request.url), target).toString()
+            next = try {
+                URL(URL(request.url), target).toString()
+            } catch (_: MalformedURLException) {
+                throw RefusedException()
+            }
         }
         throw RefusedException()
     }

@@ -83,6 +83,20 @@ fn videos_are_listed_once_newest_first_under_the_page_title() {
 }
 
 #[test]
+fn regression_a_private_tabs_video_is_not_named_after_its_page() {
+    let mut core = new_core();
+    let tab = open(&mut core, PAGE, true);
+    assert!(note(&mut core, tab, "https://cdn.example/a.mp4"));
+    // Neither before the title is known, which would show the host, nor after.
+    assert_eq!(core.videos(tab)[0].name, "");
+    core.handle_engine_event(EngineEvent::TitleChanged {
+        tab,
+        title: "Secret".into(),
+    });
+    assert_eq!(core.videos(tab)[0].name, "");
+}
+
+#[test]
 fn a_new_page_a_closed_tab_and_burn_forget_the_videos() {
     let mut core = new_core();
     let tab = open(&mut core, PAGE, true);

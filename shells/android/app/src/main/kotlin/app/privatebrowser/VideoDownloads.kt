@@ -55,7 +55,7 @@ class VideoOffer(
 }
 
 /** A download on its way. */
-class VideoDownload(val name: String, val private: Boolean) {
+class VideoDownload(val name: String) {
     /** 0 to 1, or null while the size is unknown. */
     var progress by mutableStateOf<Float?>(null)
         internal set
@@ -141,9 +141,13 @@ class VideoDownloads(
         }
     }
 
+    /** What the file is called: nothing about the page of a private tab. */
+    fun name(video: FoundVideo): String =
+        video.name().ifEmpty { app.getString(R.string.video_unnamed) }
+
     /** Save [offer] in the quality at that position of its list. */
     fun start(offer: VideoOffer, quality: Int) {
-        val download = VideoDownload(offer.video.name(), offer.video.`private`())
+        val download = VideoDownload(name(offer.video))
         running += download
         download.job = scope.launch {
             val message = try {

@@ -1,6 +1,7 @@
 package app.privatebrowser
 
 import android.app.Application
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -106,7 +107,9 @@ class VideoDownloadTest {
         assertTrue(file.video.private())
         instrumentation.runOnMainSync { browser.videos.start(file, 0) }
         rule.waitUntil(WAIT_MS) { browser.videos.running.isEmpty() }
-        assertEquals(1, saved().size)
+        assertTrue("named after a private page", saved(unfinished = true).isEmpty())
+        val (name, uri) = saved(name = app.getString(R.string.video_unnamed)).single()
+        checkPlays(name, uri)
     }
 
     @Test
@@ -151,8 +154,57 @@ class VideoDownloadTest {
             assertEquals(name, listOf("audio", "video"), kinds.sorted())
             val seconds = formats.maxOf { it.getLong(MediaFormat.KEY_DURATION) } / 1e6
             assertEquals("$name lasts", 3.0, seconds, 0.3)
+            formats.forEachIndexed { track, format -> checkDecodes(name, extractor, track, format) }
         } finally {
             extractor.release()
+        }
+    }
+
+    /** Android's own decoder must get all pictures and all sound out of it. */
+    private fun checkDecodes(
+        name: String, extractor: MediaExtractor, track: Int, format: MediaFormat,
+    ) {
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val codec = MediaCodec.createDecoderByType(mime)
+        var pictures = 0
+        var soundBytes = 0L
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            extractor.selectTrack(track)
+            val info = MediaCodec.BufferInfo()
+            var fed = false
+            val end = System.nanoTime() + WAIT_MS * 1_000_000
+            while (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM == 0) {
+                assertTrue("$name $mime decodes in time", System.nanoTime() < end)
+                val input = if (fed) -1 else codec.dequeueInputBuffer(10_000)
+                if (input >= 0) {
+                    val size = extractor.readSampleData(codec.getInputBuffer(input)!!, 0)
+                    fed = size < 0
+                    codec.queueInputBuffer(
+                        input, 0, maxOf(size, 0), maxOf(extractor.sampleTime, 0),
+                        if (fed) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0,
+                    )
+                    extractor.advance()
+                }
+                val output = codec.dequeueOutputBuffer(info, 10_000)
+                if (output < 0) continue
+                if (info.size > 0) pictures++
+                soundBytes += info.size
+                codec.releaseOutputBuffer(output, false)
+            }
+            if (mime.startsWith("video/")) {
+                assertEquals("$name pictures", PICTURES, pictures)
+            } else {
+                val out = codec.outputFormat
+                val perSecond = 2.0 * out.getInteger(MediaFormat.KEY_SAMPLE_RATE) *
+                    out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                assertEquals("$name sound", 3.0, soundBytes / perSecond, 0.3)
+            }
+        } finally {
+            extractor.unselectTrack(track)
+            extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            codec.release()
         }
     }
 
@@ -169,7 +221,10 @@ class VideoDownloadTest {
         }
     }
 
-    private fun saved(unfinished: Boolean = false): List<Pair<String, Uri>> {
+    private fun saved(
+        unfinished: Boolean = false,
+        name: String = TITLE,
+    ): List<Pair<String, Uri>> {
         val columns = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
         val found = ArrayList<Pair<String, Uri>>()
         val query = android.os.Bundle().apply {
@@ -178,7 +233,7 @@ class VideoDownloadTest {
                 "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
             )
             putStringArray(
-                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$TITLE%"),
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$name%"),
             )
             if (unfinished) putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
         }
@@ -190,11 +245,12 @@ class VideoDownloadTest {
         return found
     }
 
-    private fun deleteSaved() = saved().forEach { app.contentResolver.delete(it.second, null, null) }
+    private fun deleteSaved() = (saved() + saved(name = app.getString(R.string.video_unnamed))).forEach { app.contentResolver.delete(it.second, null, null) }
 
     private companion object {
         const val WAIT_MS = 60_000L
         const val TITLE = "Holiday clips"
+        const val PICTURES = 45
         val DOWNLOADS: Uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val PAGE = """
             <!doctype html><html lang="en"><meta charset="utf-8"><title>loading</title>
