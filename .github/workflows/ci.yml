@@ -277,6 +277,12 @@ jobs:
             `.claude/agents/code-reviewer.md` and `CLAUDE.md` exactly: same
             priorities, severity labels and verdict line.
 
+            Security and privacy is the highest priority. Do that pass
+            first, on every PR, using `docs/security-privacy.md`, and never
+            shorten it to stay within the turn limit. Any confirmed or
+            suspected security or privacy issue is BLOCKING and means
+            CHANGES REQUESTED.
+
             fmt, clippy, tests and the architecture check already passed on
             this commit in CI: do not run them again.
 
