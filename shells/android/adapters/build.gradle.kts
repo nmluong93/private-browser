@@ -30,6 +30,7 @@ dependencies {
     api(project(":core-bindings"))
     api(libs.geckoview)
     implementation(libs.androidx.annotation)
+    implementation(libs.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

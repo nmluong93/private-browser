@@ -12,6 +12,8 @@ import app.privatebrowser.adapters.AndroidPlatform
 import app.privatebrowser.adapters.EngineEvents
 import app.privatebrowser.adapters.GeckoEngine
 import app.privatebrowser.adapters.KeystoreSecureStore
+import app.privatebrowser.adapters.MediaLoader
+import app.privatebrowser.adapters.MediaSeen
 import app.privatebrowser.adapters.ShieldsExtension
 import app.privatebrowser.adapters.ShieldsHost
 import app.privatebrowser.adapters.TabDelegates
@@ -68,6 +70,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     lateinit var engine: GeckoEngine
         private set
     val page = PageUi()
+    val videos = VideoDownloads(app, { MediaLoader(runtime) }) { notice = Notice(it) }
 
     /** Null until the core has started. */
     var core by mutableStateOf<BrowserCore?>(null)
@@ -97,6 +100,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     fun start() {
         if (started) return
         started = true
+        videos.cleanUp()
         runtime = createRuntime(app)
         val permissions = { tab: ULong -> TabPermissions(tab, this, page) }
         engine = GeckoEngine(runtime, TabDelegates(shields, page, page.prompts, permissions))
@@ -237,6 +241,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     fun burn() {
         val core = core ?: return
         scope.launch {
+            videos.cancelAll()
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
@@ -291,7 +296,10 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         val core = core ?: return
         val plan = core.onExit()
         refresh()
-        if (plan.clearHistory) scope.launch { finishBurn(core, plan.websiteDataCleared) }
+        if (plan.clearHistory) scope.launch {
+            videos.cancelAll()
+            finishBurn(core, plan.websiteDataCleared)
+        }
     }
 
     fun onMemoryPressure() {
@@ -339,6 +347,12 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     override fun cleanLink(tab: ULong, url: String, source: String) =
         core?.cleanLink(tab, url, source)
+
+    override fun onMedia(tab: ULong, media: MediaSeen) {
+        core?.noteMedia(
+            tab, media.page, media.document, media.url, media.contentType, media.player,
+        )
+    }
 
     // A slow phone: pages so far loaded unfiltered, and the shield said so.
     override fun onLateStart() {

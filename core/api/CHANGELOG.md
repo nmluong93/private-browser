@@ -10,6 +10,12 @@ version bump and a migration note here.
   nothing was blocked there. **Breaking:** a `WebKitContentRules` payload now
   holds one rule list per line. Migration: split it at line breaks and load
   every list.
+- Video downloads (ADR 0031). New `Core::note_media` (`MediaReport`) and
+  `Core::videos` (`FoundVideo`, `VideoAccess`, `VideoRequest`), and from the
+  new crate `pb-media`: `Manifest`, `Quality`, `Plan`, `Piece`, `PieceKey`,
+  `ByteRange`, `Container`, `MediaKind` and `MediaError`. FFI:
+  `BrowserCore::note_media` and `videos`, the objects `FoundVideo` and
+  `VideoManifest`, and `max_manifest_bytes`. Additive.
 - Light and dark theme. New `Theme`, `Core::theme` and
   `Core::set_theme`. Settings files gain an optional `"theme"` field;
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`

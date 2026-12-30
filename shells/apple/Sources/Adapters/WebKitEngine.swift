@@ -295,7 +295,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
             privateStore = store
             c.websiteDataStore = store
         }
-        // Would send parts of addresses to Google or Apple (ADR 0031).
+        // Would send parts of addresses to Google or Apple (ADR 0032).
         c.preferences.isFraudulentWebsiteWarningEnabled = false
         c.preferences.isElementFullscreenEnabled = true
         c.preferences.javaScriptCanOpenWindowsAutomatically = false

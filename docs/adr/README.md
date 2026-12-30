@@ -41,4 +41,5 @@ privacy default.
 | [0028](0028-desktop-site.md) | Request desktop site | Accepted |
 | [0029](0029-android-shell.md) | The Android shell | Accepted |
 | [0030](0030-stronger-ad-blocking.md) | Stronger ad blocking: more lists, pop-ups and procedural hiding | Accepted |
-| [0031](0031-mac-shell.md) | The Mac shell | Accepted |
+| [0031](0031-video-downloads.md) | Video downloads | Accepted |
+| [0032](0032-mac-shell.md) | The Mac shell | Accepted |

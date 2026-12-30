@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["api", "state", "shields", "privacy", "ports", "ffi", "data"]
+members = ["api", "state", "shields", "privacy", "ports", "ffi", "data", "media"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ pb-privacy = { path = "privacy" }
 pb-ports = { path = "ports" }
 pb-ffi = { path = "ffi" }
 pb-data = { path = "data" }
+pb-media = { path = "media" }
 thiserror = "=2.0.21"
 url = "=2.5.9"
 # Ad/tracker filter parsing and matching (Brave's adblock-rust, MPL-2.0). See ADR 0003.
@@ -46,6 +47,8 @@ sha2 = { version = "=0.10.9", default-features = false }
 # Public suffix list, already in the tree through adblock (ADR 0020).
 psl = "=2.1.282"
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# Reads DASH manifests (ADR 0031): a small, read-only XML tree without unsafe.
+roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] }
 # Test and benchmark only
 criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
