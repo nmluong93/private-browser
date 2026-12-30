@@ -3,7 +3,8 @@ use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
 
 use crate::list::check_count;
-use crate::{Decision, Error, FilterList, MAX_URL_BYTES, Redirects, RequestInfo};
+use crate::popup::PopupRules;
+use crate::{Decision, Error, FilterList, MAX_URL_BYTES, Redirects, RequestInfo, ResourceType};
 
 /// Answers "block or allow?" for each network request, using `adblock-rust`.
 ///
@@ -12,6 +13,7 @@ use crate::{Decision, Error, FilterList, MAX_URL_BYTES, Redirects, RequestInfo};
 /// Built once per list update, then read-only, so it is `Send + Sync`.
 pub struct Matcher {
     engine: Engine,
+    popups: Option<Box<PopupRules>>,
 }
 
 impl Matcher {
@@ -22,6 +24,7 @@ impl Matcher {
     /// moved into the parser instead of copied.
     pub fn new(lists: Vec<FilterList>) -> Result<Self, Error> {
         check_count(&lists)?;
+        let popups = Some(Box::new(PopupRules::new(&lists)));
         let mut set = FilterSet::new(false);
         let opts = ParseOptions {
             rule_types: RuleTypes::All,
@@ -32,6 +35,7 @@ impl Matcher {
         }
         Ok(Self {
             engine: Engine::new_with_filter_set(set),
+            popups,
         })
     }
 
@@ -51,6 +55,7 @@ impl Matcher {
         }
         Ok(Self {
             engine: Engine::new_with_filter_set(set),
+            popups: None,
         })
     }
 
@@ -83,6 +88,14 @@ impl Matcher {
             return Decision::Allow;
         }
         let source = truncate(request.source_url());
+        if request.resource_type() == ResourceType::Popup {
+            let blocked = self.popups.as_ref().is_some_and(|p| p.blocks(url, source));
+            return if blocked {
+                Decision::Block
+            } else {
+                Decision::Allow
+            };
+        }
         let Ok(req) = Request::new(url, source, request.resource_type().as_adblock_str(), "GET")
         else {
             return Decision::Allow;

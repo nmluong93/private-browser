@@ -13,10 +13,15 @@
 //!    class and id names and asks [`Matcher::generic_cosmetics`] for the
 //!    generic rules (`##.ad-banner`) that match them.
 //!
-//! Scriptlets and procedural filters are not applied yet (ADR 0008).
+//! Rules that need more than CSS (`:has-text(Sponsored)`, `:upward(2)`,
+//! `:remove()`) come back from step 1 as data for the content script to
+//! carry out ([`PageCosmetics::procedural`], ADR 0030).
 
 use std::collections::HashSet;
 use std::fmt;
+
+use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
+use adblock::filters::cosmetic::CosmeticFilterAction;
 
 use crate::{MAX_URL_BYTES, Matcher};
 
@@ -25,6 +30,11 @@ use crate::{MAX_URL_BYTES, Matcher};
 pub const MAX_COSMETIC_NAMES: usize = 4_096;
 /// Longest class or id name considered, in bytes.
 pub const MAX_COSMETIC_NAME_BYTES: usize = 256;
+/// Most procedural rules returned for one page. Sites have a handful; each
+/// one costs the page a search of its elements.
+pub const MAX_PROCEDURAL_RULES: usize = 256;
+/// Longest procedural rule, as JSON.
+const MAX_PROCEDURAL_BYTES: usize = 16 * 1024;
 
 /// The CSS that hides a page's site-specific ad elements, and what to pass
 /// back for its generic rules.
@@ -33,6 +43,10 @@ pub struct PageCosmetics {
     /// A stylesheet to inject at document start, empty when there is
     /// nothing to hide.
     pub hide_css: String,
+    /// Rules CSS cannot express, each a JSON object: `selector` is a list
+    /// of steps (`{"type":"has-text","arg":"Ad"}`), and `action`, when
+    /// present, says what to do instead of hiding.
+    pub procedural: Vec<String>,
     /// Generic rules are off for this page (`$generichide`): skip step 2.
     pub generic_hide_off: bool,
     pub(crate) exceptions: HashSet<String>,
@@ -44,6 +58,7 @@ impl fmt::Debug for PageCosmetics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PageCosmetics")
             .field("hide_css_bytes", &self.hide_css.len())
+            .field("procedural", &self.procedural.len())
             .field("generic_hide_off", &self.generic_hide_off)
             .finish_non_exhaustive()
     }
@@ -62,8 +77,30 @@ impl Matcher {
         let mut selectors: Vec<&str> = res.hide_selectors.iter().map(String::as_str).collect();
         // Stable output: the same page always gets the same stylesheet.
         selectors.sort_unstable();
+        let mut hide_css = stylesheet(&selectors);
+        let mut actions: Vec<&String> = res.procedural_actions.iter().collect();
+        actions.sort_unstable();
+        let mut procedural = Vec::new();
+        for json in actions {
+            let Ok(rule) = serde_json::from_str::<ProceduralOrActionFilter>(json) else {
+                continue;
+            };
+            // The content script applies styles as they are: check them here.
+            if matches!(&rule.action, Some(CosmeticFilterAction::Style(s)) if !is_safe_style(s)) {
+                continue;
+            }
+            if let Some((selector, style)) = rule.as_css() {
+                if is_safe_selector(&selector) {
+                    hide_css.push_str(&format!("{selector}{{{style}}}\n"));
+                }
+            } else if json.len() <= MAX_PROCEDURAL_BYTES && procedural.len() < MAX_PROCEDURAL_RULES
+            {
+                procedural.push(json.clone());
+            }
+        }
         PageCosmetics {
-            hide_css: stylesheet(&selectors),
+            hide_css,
+            procedural,
             generic_hide_off: res.generichide,
             exceptions: res.exceptions,
         }
@@ -102,15 +139,7 @@ impl Matcher {
 /// could escape the others.
 fn stylesheet(selectors: &[&str]) -> String {
     const RULE: &str = "{display:none!important}\n";
-    // One pass over the bytes: `/*` and `*/` both need a `/` and a `*`,
-    // so rejecting `*` next to `/` is enough.
-    let safe = |s: &&&str| {
-        let b = s.as_bytes();
-        !b.is_empty()
-            && b[0] != b'@'
-            && !b.iter().any(|c| matches!(c, b'{' | b'}' | b'\\' | b';'))
-            && !b.windows(2).any(|w| w == b"/*" || w == b"*/")
-    };
+    let safe = |s: &&&str| is_safe_selector(s);
     let total: usize = selectors
         .iter()
         .filter(safe)
@@ -122,6 +151,62 @@ fn stylesheet(selectors: &[&str]) -> String {
         css.push_str(RULE);
     }
     css
+}
+
+/// Whether a selector stays inside its own rule.
+fn is_safe_selector(s: &str) -> bool {
+    !s.starts_with('@') && !s.contains(';') && only_plain_escapes(s) && stays_inside(s)
+}
+
+/// Whether the declarations of a `:style()` rule stay inside its braces
+/// and load nothing.
+fn is_safe_style(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    stays_inside(s)
+        && !s.contains('\\')
+        && !["url", "image", "src(", "@", "expression"]
+            .iter()
+            .any(|bad| lower.contains(bad))
+}
+
+/// Whether every backslash escapes a mark that Tailwind-like class names
+/// use (`.md\:hidden`), so it can hide neither a brace nor the rule's end.
+fn only_plain_escapes(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'\\'
+            && !matches!(
+                bytes.next(),
+                Some(
+                    b':' | b'.'
+                        | b'/'
+                        | b'['
+                        | b']'
+                        | b'%'
+                        | b'('
+                        | b')'
+                        | b'#'
+                        | b','
+                        | b'!'
+                        | b'&'
+                        | b'='
+                        | b'+'
+                        | b'@'
+                )
+            )
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn stays_inside(s: &str) -> bool {
+    let b = s.as_bytes();
+    // `/*` and `*/` both need a `/` next to a `*`.
+    !b.is_empty()
+        && !b.iter().any(|c| matches!(c, b'{' | b'}'))
+        && !b.windows(2).any(|w| w == b"/*" || w == b"*/")
 }
 
 #[cfg(test)]
@@ -215,6 +300,88 @@ mod tests {
         for bad in ["}", ".a/*", "@import url(x)", ".a\\7d", ".a;b", "*/"] {
             assert!(stylesheet(&[bad]).is_empty(), "{bad}");
         }
+    }
+
+    #[test]
+    fn class_names_with_escaped_marks_are_hidden() {
+        let css = stylesheet(&[r".md\:w-1\/2", r".a\", r".a\}", r".a\\"]);
+        assert_eq!(css, ".md\\:w-1\\/2{display:none!important}\n");
+    }
+
+    #[test]
+    fn style_rules_become_css() {
+        let m = matcher("news.example##.wall:style(overflow: auto !important)\n");
+        let page = m.page_cosmetics("https://news.example/");
+        assert_eq!(page.hide_css, ".wall{overflow: auto !important}\n");
+        assert!(page.procedural.is_empty());
+        assert!(
+            m.page_cosmetics("https://other.example/")
+                .hide_css
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn regression_a_style_rule_cannot_leave_its_braces_or_load_anything() {
+        for bad in [
+            "color: red} body{display:none",
+            "background: url(https://t.example/p)",
+            "background: URL (https://t.example/p)",
+            "background: image-set('https://t.example/p' 1x)",
+            "color: red /* x",
+            "co\\6cor: red",
+        ] {
+            assert!(!is_safe_style(bad), "{bad}");
+        }
+        assert!(is_safe_style("margin-top: 0 !important; color: red"));
+    }
+
+    #[test]
+    fn regression_a_procedural_style_rule_cannot_load_anything() {
+        let m = matcher(
+            "news.example##.a:has-text(x):style(background: image(https://t.example/p))\n\
+             news.example##.b:has-text(x):style(margin: 0)\n",
+        );
+        let page = m.page_cosmetics("https://news.example/");
+        assert_eq!(page.procedural.len(), 1, "{:?}", page.procedural);
+        assert!(page.procedural[0].contains("margin"));
+    }
+
+    #[test]
+    fn rules_css_cannot_express_are_returned_as_steps() {
+        let m = matcher(
+            "news.example##.card:has-text(Sponsored)\n\
+             news.example##.label:upward(2)\n\
+             news.example##.overlay:remove()\n\
+             news.example##.plain\n",
+        );
+        let page = m.page_cosmetics("https://news.example/");
+        assert_eq!(page.hide_css, ".plain{display:none!important}\n");
+        assert_eq!(
+            page.procedural,
+            [
+                r#"{"selector":[{"type":"css-selector","arg":".card"},{"type":"has-text","arg":"Sponsored"}]}"#,
+                r#"{"selector":[{"type":"css-selector","arg":".label"},{"type":"upward","arg":"2"}]}"#,
+                r#"{"selector":[{"type":"css-selector","arg":".overlay"}],"action":{"type":"remove"}}"#,
+            ]
+        );
+        assert!(
+            m.page_cosmetics("https://other.example/")
+                .procedural
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn procedural_exceptions_and_limits_are_respected() {
+        let m = matcher("news.example##.card:has-text(Ad)\nnews.example#@#.card:has-text(Ad)\n");
+        let page = m.page_cosmetics("https://news.example/");
+        assert!(page.procedural.is_empty());
+        let many: String = (0..MAX_PROCEDURAL_RULES + 5)
+            .map(|i| format!("news.example##.c{i}:has-text(Ad)\n"))
+            .collect();
+        let page = matcher(&many).page_cosmetics("https://news.example/");
+        assert_eq!(page.procedural.len(), MAX_PROCEDURAL_RULES);
     }
 
     #[test]

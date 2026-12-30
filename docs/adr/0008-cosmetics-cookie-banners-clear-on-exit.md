@@ -26,7 +26,8 @@ everything when they close it (roadmap #28, #29, #30).
   it cannot break out of its rule.
 - **Scriptlets and procedural filters are not applied yet.** They need
   `adblock-rust`'s resource bundle and script injection with a reviewed
-  allowlist. That is a separate ADR (now ADR 0012).
+  allowlist. That is a separate ADR (now ADR 0012; procedural filters:
+  ADR 0030).
 - **Cookie banners are a list category.** Each list in a bundle carries a
   category byte: 0 for ads and trackers, 1 for cookie banners. The core
   compiles cookie-banner lists only while `PrivacyPolicy::hide_cookie_banners`

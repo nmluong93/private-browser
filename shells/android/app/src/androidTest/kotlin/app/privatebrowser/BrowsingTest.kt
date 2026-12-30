@@ -6,6 +6,8 @@ import android.view.ViewGroup
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -58,6 +60,7 @@ class BrowsingTest {
             mapOf(
                 "/" to ("text/html" to PAGE),
                 "/stay" to ("text/html" to STAY),
+                "/links" to ("text/html" to LINKS),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
@@ -102,6 +105,34 @@ class BrowsingTest {
         val tab = waitForTab { it.title?.startsWith("done") == true }
         assertEquals("done none true false", tab.title)
         assertFalse("the shield must be on", browser.shieldsFailed)
+    }
+
+    @Test
+    fun an_ad_popup_is_refused_and_can_be_opened_anyway() {
+        open(private = false)
+        waitForTab { it.title?.startsWith("done") == true }
+        val tabs = browser.snapshot.tabs.size
+        tapPage()
+        rule.waitUntil(LOAD_MS) { browser.notice?.refused != null }
+        assertEquals("$tabs tabs before", tabs, browser.snapshot.tabs.size)
+        assertFalse(site.requested.any { it.startsWith("/ad_pop.php") })
+        val refused = checkNotNull(browser.notice?.refused)
+        assertEquals("${site.address}/ad_pop.php?z=1", refused.url)
+        onMain { browser.dispatch(refused) }
+        rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
+    }
+
+    @Test
+    fun a_new_tab_that_is_no_ad_still_opens() {
+        open(private = false)
+        waitForTab { it.title?.startsWith("done") == true }
+        val tabs = browser.snapshot.tabs.size
+        val session = checkNotNull(browser.engine.session(checkNotNull(browser.snapshot.active)))
+        onMain { session.loadUri("${site.address}/links") }
+        waitForTab { it.title == "links" }
+        tapPage()
+        rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
+        assertEquals(null, browser.notice?.refused)
     }
 
     @Test
@@ -339,6 +370,19 @@ class BrowsingTest {
         rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
     }
 
+    /** A real touch: pages may open a tab only then. */
+    private fun tapPage() {
+        val view = rule.activity.window.decorView
+        val x = view.width / 2f
+        val y = view.height / 2f
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+    }
+
     private fun waitForTab(done: (TabInfo) -> Boolean): TabInfo {
         val tab = { browser.snapshot.tabs.firstOrNull { it.id == browser.snapshot.active } }
         try {
@@ -394,7 +438,11 @@ class BrowsingTest {
         val PAGE = """
             <!doctype html><meta charset="utf-8"><title>loading</title>
             <script src="/good.js"></script><script src="/ad-scroll.js"></script>
-            <p>Hello</p><div class="ad_banner" id="box">ad</div>
+            <style>html, body { height: 100% }</style>
+            <body onclick="window.open('/ad_pop.php?z=1')">
+            <p>Hello</p>
+            <!-- The page insists on showing its ad. -->
+            <div class="ad_banner" id="box" style="display: block !important">ad</div>
             <script>
               let tries = 0;
               const check = () => {
@@ -404,6 +452,11 @@ class BrowsingTest {
               };
               addEventListener("load", check);
             </script>
+        """.trimIndent()
+        val LINKS = """
+            <!doctype html><meta charset="utf-8"><title>links</title>
+            <style>html, body { height: 100% }</style>
+            <body onclick="window.open('/story')">
         """.trimIndent()
     }
 }

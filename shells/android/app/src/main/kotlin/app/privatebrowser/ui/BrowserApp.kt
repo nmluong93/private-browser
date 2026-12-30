@@ -140,15 +140,20 @@ private fun Notices(browser: Browser, modifier: Modifier) {
     val resources = LocalResources.current
     val notice = browser.notice
     LaunchedEffect(notice) {
+        // Setting it to null also takes the last message off the screen.
         if (notice == null) return@LaunchedEffect
         val result = host.showSnackbar(
             message = resources.getString(notice.text),
-            actionLabel = if (notice.undoClose) resources.getString(R.string.undo) else null,
+            actionLabel = when {
+                notice.undoClose -> resources.getString(R.string.undo)
+                notice.refused != null -> resources.getString(R.string.popup_open)
+                else -> null
+            },
             duration = SnackbarDuration.Short,
         )
         if (browser.notice === notice) browser.notice = null
         if (result == SnackbarResult.ActionPerformed) {
-            browser.dispatch(BrowserCommand.ReopenClosedTab)
+            browser.dispatch(notice.refused ?: BrowserCommand.ReopenClosedTab)
         }
     }
     SnackbarHost(host, modifier.padding(bottom = Space.touch * 2))

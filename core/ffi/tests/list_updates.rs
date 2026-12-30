@@ -115,6 +115,28 @@ fn a_shell_gets_hiding_css_for_a_page_and_its_elements() {
 }
 
 #[test]
+fn a_shell_gets_popup_answers_and_rules_for_its_content_script() {
+    let core = core();
+    let rules = core
+        .compile_rules(vec![
+            "||pop.example^$popup\nnews.example##.card:has-text(Ad)\n".into(),
+        ])
+        .unwrap();
+    core.install_rules(rules).unwrap();
+    let matcher = core.request_matcher().unwrap();
+    let news = "https://news.example/";
+    let popup = |url: &str| matcher.decide(url.into(), news.into(), ResourceKind::Popup);
+    assert_eq!(popup("https://pop.example/w"), RequestDecision::Block);
+    assert_eq!(popup("https://shop.example/"), RequestDecision::Allow);
+    assert_eq!(
+        matcher.page_cosmetics(news.into()).procedural_rules(),
+        r#"[{"selector":[{"type":"css-selector","arg":".card"},{"type":"has-text","arg":"Ad"}]}]"#
+    );
+    let other = matcher.page_cosmetics("https://other.example/".into());
+    assert_eq!(other.procedural_rules(), "[]");
+}
+
+#[test]
 fn a_shell_gets_the_scriptlet_script_for_a_page() {
     let key = SigningKey::from_bytes(&[42; 32]);
     let trusted = vec![key.verifying_key().to_bytes().to_vec()];
