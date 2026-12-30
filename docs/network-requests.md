@@ -16,8 +16,10 @@ rule 1). Keep this page in step with the code; reviewers check it.
 On Android, Gecko's own background requests are switched off when the app
 creates the engine (`shells/android/app/.../Runtime.kt`, [0029](adr/0029-android-shell.md)):
 Safe Browsing, Remote Settings, captive-portal and connectivity checks,
-prefetching, extension and DRM-module updates, and push. CI opens the app on
-an emulator and fails if it looks up a Mozilla or Safe Browsing host.
+prefetching, extension and DRM-module updates, and push. CI runs the app on
+an emulator and counts its packets (`scripts/android-traffic.sh`): the run
+fails if anything leaves the device before a test opens a real site, or if a
+host is looked up that no test asked for.
 
 The warnings about dangerous sites use a list inside the app ([0032](adr/0032-dangerous-site-warnings.md)):
 no address is sent anywhere to be checked, and the list changes only with a

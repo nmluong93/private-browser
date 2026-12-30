@@ -111,18 +111,16 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -tcpdump /tmp/network.pcap
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: scripts/android-device-tests.sh
-      - name: The browser contacted nobody by itself
+      - name: The browser looked up nobody by itself
         run: |
           sudo apt-get install -y -q tshark > /dev/null
-          tshark -r /tmp/network.pcap -Y 'dns.flags.response == 0' -T fields -e dns.qry.name \
-            | sort | uniq -c
-          if tshark -r /tmp/network.pcap -Y 'dns.flags.response == 0' -T fields -e dns.qry.name \
-            | grep -iE 'mozilla|firefox|safebrowsing|mozgcp'; then
-            echo "Gecko made a request of its own; see docs/network-requests.md" >&2
-            exit 1
-          fi
+          # Android's own (connection check, clock, key service), and the two
+          # sites the tests open: one that does not exist, and a real page.
+          scripts/android-traffic.sh names /tmp/device/dns.pcap \
+            connectivitycheck.gstatic.com www.google.com time.android.com \
+            remoteprovisioning.googleapis.com known-site.test +example.com
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

@@ -13,6 +13,10 @@ Read the root `CLAUDE.md` first.
   (extension), and `app/src/androidTest` on an emulator in CI (port
   conformance and critical flows). Every feature and bugfix is tested.
 
+- `TracesTest` searches the app's files for what a page left behind. A new
+  way to store something belongs in its test page. A test that opens a real
+  site must list the host in `android.yml`.
+
 - UX: follow the "UX and UI rules" in the root `CLAUDE.md` and
   `docs/ux-ui.md`. Material 3 components and dynamic color where it fits;
   theme colors and dimensions from the design tokens; all text in
