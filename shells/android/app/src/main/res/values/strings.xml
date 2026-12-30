@@ -173,6 +173,36 @@
     <string name="download_started">Downloading</string>
     <string name="download_done">Saved in Downloads</string>
     <string name="download_failed">The download failed. Try again.</string>
+    <!-- Video downloads -->
+    <string name="videos">Download video</string>
+    <!-- Downloads that are running now -->
+    <string name="downloads">Downloads</string>
+    <string name="videos_title">Videos on this page</string>
+    <string name="videos_looking">Looking for videos</string>
+    <string name="videos_none">No video found that can be saved. Start playing it, then look again. Some sites, such as YouTube, send video in a form that only their own player can read.</string>
+    <string name="videos_private">Saved videos stay on this phone after you close your private tabs, and other apps can see them.</string>
+    <!-- One of several videos: its number, then its name -->
+    <string name="video_numbered">%1$d. %2$s</string>
+    <!-- The site a video comes from, then its best quality, such as 1080p -->
+    <string name="video_detail">%1$s, up to %2$s</string>
+    <!-- Picture height in lines, such as 1080p -->
+    <string name="quality_lines">%1$dp</string>
+    <!-- Megabits per second -->
+    <string name="quality_rate">%1$s Mbit/s</string>
+    <string name="quality_only">Original quality</string>
+    <string name="quality_title">Choose a quality</string>
+    <string name="video_protected">Copy-protected by the site, so it cannot be saved</string>
+    <string name="video_live">Live video cannot be saved</string>
+    <string name="video_unsupported">This kind of stream cannot be saved</string>
+    <string name="video_unreachable">Could not be reached. Try again.</string>
+    <string name="video_failed">The video could not be saved. Try again.</string>
+    <string name="video_no_space">Not enough space on this phone for the video.</string>
+    <!-- Name of a video from a private tab, in the app and as a file; tells nothing about the page -->
+    <string name="video_unnamed">Video</string>
+    <string name="video_finishing">Almost done</string>
+    <string name="video_cancel_named">Stop downloading %s</string>
+    <!-- System notification while videos download; names no page -->
+    <string name="video_notice">Downloading video</string>
     <!-- Site permissions; %s is the site -->
     <string name="ask_camera">%s wants to use your camera.</string>
     <string name="ask_microphone">%s wants to use your microphone.</string>

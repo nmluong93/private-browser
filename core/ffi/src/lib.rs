@@ -28,6 +28,7 @@ mod sealed;
 mod stats;
 mod tabs;
 mod types;
+mod videos;
 mod zoom;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
@@ -59,5 +60,9 @@ pub use types::{
     AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
     EnginePrivacyInfo, FindInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
     ShieldsStatusInfo, TabInfo, default_policy,
+};
+pub use videos::{
+    ContainerKind, FoundVideo, MediaKindInfo, PieceInfo, PlanInfo, PlaylistBody, QualityInfo,
+    VideoError, VideoManifest, VideoRequestInfo, max_manifest_bytes,
 };
 pub use zoom::{SiteZoomInfo, zoom_levels};

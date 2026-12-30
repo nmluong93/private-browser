@@ -47,7 +47,7 @@ class HostilePagesTest {
                 "/frame" to ("text/html" to FRAME),
                 "/flood" to ("text/html" to FLOOD),
             ),
-            redirects = mapOf("/bounce" to DANGEROUS),
+            moved = mapOf("/bounce" to DANGEROUS),
         )
         rule.waitUntil(WAIT_MS) { browser.core != null || browser.startFailed }
         assertFalse("the browser must start", browser.startFailed)

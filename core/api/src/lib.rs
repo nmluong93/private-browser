@@ -26,6 +26,7 @@ mod settings;
 mod shields;
 mod site_guard;
 mod stats;
+mod videos;
 mod zoom;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
@@ -40,6 +41,11 @@ pub use pb_data::{
     Bookmark, BookmarkFolder, DataStore, FileSealer, FolderId, HistoryEntry, HistoryRange,
     HistoryUpdate, ImportSummary, MAX_BOOKMARKS, MAX_FOLDER_DEPTH, MAX_FOLDERS, MAX_HISTORY,
     MAX_IMPORT_BYTES, MAX_SEALED_BYTES, SealedKind, Suggestion,
+};
+pub use pb_media::Error as MediaError;
+pub use pb_media::{
+    ByteRange, Container, MAX_MANIFEST_BYTES, MAX_PIECES, Manifest, MediaKind, Piece, PieceKey,
+    Plan, Quality,
 };
 pub use pb_ports::{
     EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, FindRequest, LoadError,
@@ -74,3 +80,4 @@ pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
 pub use site_guard::{MAX_OPENED_SITES, SiteGuard};
 pub use stats::{ProtectionStats, STATS_DAYS};
+pub use videos::{FoundVideo, MAX_VIDEOS_PER_TAB, MediaReport, VideoAccess, VideoRequest};

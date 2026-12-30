@@ -73,6 +73,7 @@ fun MenuSheet(
     tab: TabInfo?,
     private: Boolean,
     go: (Screen) -> Unit,
+    showVideos: () -> Unit,
     close: () -> Unit,
 ) {
     var confirmBurn by remember { mutableStateOf(false) }
@@ -153,10 +154,20 @@ fun MenuSheet(
                         run(BrowserCommand.SetTabMuted(tab.id, !tab.muted))
                     }
                 }
+                // A page that plays without a video to save gets an explanation.
+                val videos = remember(tab.id, url) {
+                    browser.core?.videos(tab.id).orEmpty().isNotEmpty()
+                }
+                if (videos || tab.playingAudio) {
+                    Item(R.string.videos, painterResource(R.drawable.ic_download), showVideos)
+                }
                 Item(R.string.share, rememberVectorPainter(Icons.Default.Share)) {
                     browser.page.share(url)
                     close()
                 }
+            }
+            if (browser.videos.running.isNotEmpty()) {
+                Item(R.string.downloads, painterResource(R.drawable.ic_download), showVideos)
             }
             if (browser.snapshot.canReopenClosedTab && !private) {
                 Item(R.string.reopen_tab, painterResource(R.drawable.ic_reopen)) { run(BrowserCommand.ReopenClosedTab) }
