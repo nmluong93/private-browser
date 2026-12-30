@@ -24,13 +24,23 @@ val buildCore by tasks.registering(Exec::class) {
     description = "Builds the Rust core and its Kotlin bindings."
     inputs.files(
         fileTree(repo.dir("core")) {
-            include("**/src/**", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
-            exclude("target/**")
+            // Everything but what never reaches the app, so that a new kind
+            // of build file counts without a change here.
+            exclude("target/**", "**/tests/**", "**/benches/**", "**/*.md")
         }
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(repo.file("scripts/build-android-core.sh"))
     inputs.property("abis", abis)
+    // Compiling the core is the slowest step, so its result is cached. All
+    // that can change the result must be an input here; CI on main always
+    // compiles it, whatever the cache holds.
+    inputs.property("ndk", libs.versions.ndk)
+    inputs.property("host", providers.systemProperty("os.name"))
+    for (name in listOf("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTUP_TOOLCHAIN"))
+        inputs.property(name, providers.environmentVariable(name).orElse(""))
+    inputs.property("profile", providers.environmentVariablesPrefixedBy("CARGO_PROFILE_"))
     outputs.dir(coreOut)
+    outputs.cacheIf("every input is declared") { true }
     val sdk = androidComponents.sdkComponents
     environment(
         "ANDROID_NDK_HOME",
