@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import app.privatebrowser.Browser
 import app.privatebrowser.R
+import app.privatebrowser.adapters.PlayerSeen
 import java.text.NumberFormat
 import org.mozilla.geckoview.GeckoView
 import uniffi.pb_ffi.BrowserCommand
@@ -81,6 +82,8 @@ fun PageScreen(
     go: (Screen) -> Unit,
 ) {
     var sheet by remember { mutableStateOf(Sheet.NONE) }
+    // The video whose button opened the sheet, or none from the menu.
+    var player by remember { mutableStateOf<PlayerSeen?>(null) }
     val fullScreen = browser.page.fullScreen && tab != null
 
     val finding = tab != null && (tab.find != null || browser.page.findOpen == tab.id)
@@ -118,6 +121,10 @@ fun PageScreen(
                 else -> {
                     GeckoPage(browser, tab.id, front)
                     if (tab.loadError != null) ErrorPage(browser, tab)
+                    else if (!fullScreen) PlayerButtons(browser, tab) {
+                        player = it
+                        sheet = Sheet.VIDEOS
+                    }
                 }
             }
             // Over the page, not beside it, so the page never changes size.
@@ -139,13 +146,16 @@ fun PageScreen(
         }
     }
 
-    val close = { sheet = Sheet.NONE }
+    val close = {
+        sheet = Sheet.NONE
+        player = null
+    }
     when (sheet) {
         Sheet.NONE -> Unit
         Sheet.MENU -> MenuSheet(
             browser, tab, private, { close(); go(it) }, { sheet = Sheet.VIDEOS }, close,
         )
-        Sheet.VIDEOS -> VideoSheet(browser, tab, close)
+        Sheet.VIDEOS -> VideoSheet(browser, tab, player, close)
         Sheet.SHIELDS -> if (tab != null) ShieldsSheet(browser, tab, close) else close()
     }
 }

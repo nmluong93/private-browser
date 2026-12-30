@@ -6,7 +6,7 @@ mod support;
 
 use pb_api::{
     Command, Core, EngineCapabilities, EngineEvent, MAX_VIDEOS_PER_TAB, MediaKind, MediaReport,
-    PrivacyPolicy, TabId,
+    Player, PrivacyPolicy, TabId,
 };
 use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget};
 use std::sync::Arc;
@@ -59,6 +59,7 @@ fn note(core: &mut Core, tab: TabId, url: &str) -> bool {
             url,
             content_type: "video/mp4",
             player: true,
+            frame: 0,
         },
     )
 }
@@ -119,6 +120,60 @@ fn a_new_page_a_closed_tab_and_burn_forget_the_videos() {
 }
 
 #[test]
+fn a_player_is_matched_to_the_file_it_names_or_the_streams_of_its_frame() {
+    let mut core = new_core();
+    let tab = open(&mut core, PAGE, false);
+    let stream = |frame, url| MediaReport {
+        page: PAGE,
+        document: "https://player.example/",
+        url,
+        content_type: "",
+        player: false,
+        frame,
+    };
+    note(&mut core, tab, "https://cdn.example/a.mp4");
+    note(&mut core, tab, "https://cdn.example/b.mp4");
+    core.note_media(tab, stream(5, "https://cdn.example/5.m3u8"));
+    core.note_media(tab, stream(6, "https://cdn.example/6.mpd"));
+    let urls = |core: &Core, frame, url| -> Vec<String> {
+        core.videos_of(tab, Player { frame, url })
+            .into_iter()
+            .map(|v| v.url)
+            .collect()
+    };
+    assert_eq!(
+        urls(&core, 0, "https://cdn.example/a.mp4#t=0.1"),
+        ["https://cdn.example/a.mp4"]
+    );
+    assert_eq!(
+        urls(&core, 6, "blob:https://player.example/1"),
+        ["https://cdn.example/6.mpd"]
+    );
+    // Two frames may play the same stream.
+    assert!(!core.note_media(tab, stream(7, "https://cdn.example/6.mpd")));
+    for frame in [6, 7] {
+        assert_eq!(
+            urls(&core, frame, "blob:https://player.example/1"),
+            ["https://cdn.example/6.mpd"]
+        );
+    }
+    // Fed by a script that loaded no stream we know: nothing to offer, and
+    // never another player's video.
+    assert!(urls(&core, 0, "blob:https://www.news.example/1").is_empty());
+    assert!(urls(&core, 0, "https://cdn.example/other.mp4").is_empty());
+    assert!(urls(&core, 0, "").is_empty() && urls(&core, 0, "javascript:1").is_empty());
+}
+
+#[test]
+fn regression_a_start_time_in_the_address_makes_no_second_video() {
+    let mut core = new_core();
+    let tab = open(&mut core, PAGE, false);
+    assert!(note(&mut core, tab, "https://cdn.example/a.mp4"));
+    assert!(!note(&mut core, tab, "https://cdn.example/a.mp4#t=0.1"));
+    assert_eq!(core.videos(tab)[0].url, "https://cdn.example/a.mp4");
+}
+
+#[test]
 fn the_list_is_bounded() {
     let mut core = new_core();
     let tab = open(&mut core, PAGE, false);
@@ -166,6 +221,7 @@ fn regression_a_frame_of_another_site_cannot_have_the_page_sites_cookies_sent() 
                 url,
                 content_type: "",
                 player: true,
+                frame: 7,
             },
         ));
         let access = core.videos(tab).remove(0).access;

@@ -81,6 +81,16 @@ pub struct Plan {
     /// WebM file. Without it (a stream with ads cut in) only a transport
     /// stream still plays as it is.
     pub one_timeline: bool,
+    /// How long the video plays, as the manifest says.
+    pub duration_ms: Option<u64>,
+}
+
+/// `seconds` from a manifest, if it is a length a video can have.
+pub(crate) fn millis(seconds: f64) -> Option<u64> {
+    std::time::Duration::try_from_secs_f64(seconds)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .filter(|ms| *ms > 0)
 }
 
 /// Collects pieces within the limits.
