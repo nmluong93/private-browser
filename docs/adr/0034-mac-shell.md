@@ -62,6 +62,8 @@ the Android shell (ADR 0029) cannot be repeated.
   main pages, frames and downloads, redirects included.
 - **Other apps open only after a question**, since a page can click its own
   links. A page that got a no may not ask again.
+- **Only the page's own origin may ask for the camera and microphone.** The
+  question names the page, so a frame from another origin is refused.
 - **Site passwords live in memory here, not in WebKit**, which would keep them
   through a Burn.
 

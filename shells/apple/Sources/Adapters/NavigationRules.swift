@@ -73,6 +73,17 @@ func sameOrigin(_ a: URL, _ b: URL) -> Bool {
         && a.port == b.port
 }
 
+/// Whether an origin as WebKit describes it, where port 0 is the scheme's
+/// own, is the one of `page`.
+func isOrigin(scheme: String, host: String, port: Int, of page: URL) -> Bool {
+    let usual = ["https": 443, "http": 80]
+    guard let pageScheme = page.scheme?.lowercased(), let pageHost = page.host()?.lowercased(),
+        let pagePort = page.port ?? usual[pageScheme]
+    else { return false }
+    return scheme.lowercased() == pageScheme && host.lowercased() == pageHost
+        && (port == 0 ? usual[pageScheme] : port) == pagePort
+}
+
 /// `http://site/x` as `https://site/x`.
 func secureAddress(_ url: URL) -> String {
     "https:" + url.absoluteString.drop { $0 != ":" }.dropFirst()

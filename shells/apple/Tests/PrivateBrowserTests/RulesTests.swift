@@ -45,6 +45,22 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
+    func test_regression_only_the_pages_own_origin_may_ask_for_devices() {
+        let page = URL(string: "https://a.example/call")!
+        func own(_ scheme: String, _ host: String, _ port: Int, _ page: URL) -> Bool {
+            isOrigin(scheme: scheme, host: host, port: port, of: page)
+        }
+        XCTAssertTrue(own("https", "a.example", 0, page))
+        XCTAssertTrue(own("https", "a.example", 443, page))
+        XCTAssertFalse(own("https", "frame.example", 0, page))
+        XCTAssertFalse(own("https", "sub.a.example", 0, page))
+        XCTAssertFalse(own("http", "a.example", 0, page))
+        XCTAssertFalse(own("https", "a.example", 8443, page))
+        XCTAssertFalse(own("", "", 0, page))
+        XCTAssertTrue(own("https", "a.example", 8443, URL(string: "https://a.example:8443/")!))
+        XCTAssertFalse(own("https", "a.example", 0, URL(string: "https://a.example:8443/")!))
+    }
+
     func test_secure_pages_load() {
         XCTAssertEqual(sort("https://a.example/"), .proceed)
         XCTAssertEqual(sort("HTTPS://a.example/"), .proceed)

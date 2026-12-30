@@ -444,7 +444,13 @@ extension TabDelegate: WKUIDelegate {
         case .cameraAndMicrophone: kinds = [.camera, .microphone]
         @unknown default: return decisionHandler(.deny)
         }
-        guard let host = engine.host else { return decisionHandler(.deny) }
+        // The question names the page, and a remembered yes is the page's: a
+        // frame from another origin may use neither.
+        guard let host = engine.host, let page = tab.pageUrl,
+            [origin, frame.securityOrigin].allSatisfy({
+                isOrigin(scheme: $0.`protocol`, host: $0.host, port: $0.port, of: page)
+            })
+        else { return decisionHandler(.deny) }
         let id = tab.id
         Task { decisionHandler(await host.mayCapture(tab: id, kinds: kinds) ? .grant : .deny) }
     }

@@ -163,8 +163,8 @@ extension PageDialogs: PageHost {
         )
     }
 
-    /// The core decides whether to allow, refuse or ask (ADR 0015). The page
-    /// on screen asks, also for a frame inside it.
+    /// The core decides whether to allow, refuse or ask (ADR 0015). Only for
+    /// the page itself; frames of other origins were refused before.
     func mayCapture(tab: UInt64, kinds: [PermissionKind]) async -> Bool {
         for kind in kinds where await !allows(kind, tab: tab) { return false }
         return !kinds.isEmpty
@@ -181,7 +181,8 @@ extension PageDialogs: PageHost {
             guard browser.snapshot.active == tab, let answer = await askSite(site, kind) else {
                 return false
             }
-            // The page may have changed while the question was open.
+            // The page may have changed while the question was open: the core
+            // refuses, and stores nothing, if it is no longer on `site`.
             let now = browser.engine.pageUrl(tab) ?? ""
             let granted = try? core.answerPermission(
                 tab: tab, permission: kind, pageUrl: now, site: site, answer: answer
