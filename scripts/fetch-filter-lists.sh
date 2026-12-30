@@ -8,9 +8,10 @@
 # reading the list changes. Signed updates between releases are ADR 0007.
 set -euo pipefail
 
-# macOS brings shasum instead.
-SHA256=sha256sum
-command -v sha256sum >/dev/null || SHA256="shasum -a 256"
+# macOS brings shasum, and a sha256sum that cannot check a hash by itself.
+sha256() {
+  if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1
+}
 
 RAW=https://raw.githubusercontent.com
 UASSETS="$RAW/uBlockOrigin/uAssets/788c81d81bea058528640a15bc86f7ac345f9a41"
@@ -53,13 +54,13 @@ mkdir -p "$sources"
 changed=0
 for entry in "${LISTS[@]}"; do
   read -r name hash url <<<"$entry"
-  if [[ -f "$sources/$name" ]] && $SHA256 -c --status <<<"$hash  $sources/$name"; then
+  if [[ -f "$sources/$name" ]] && [[ "$(sha256 "$sources/$name")" == "$hash" ]]; then
     continue
   fi
   # Checked outside the source folder: only a verified list ever lands there.
   curl -sSfL --retry 4 -o "$work/$name" "$url"
-  if ! $SHA256 -c --status <<<"$hash  $work/$name"; then
-    echo "$name does not match its pinned hash: $($SHA256 "$work/$name" | cut -d' ' -f1)" >&2
+  if [[ "$(sha256 "$work/$name")" != "$hash" ]]; then
+    echo "$name does not match its pinned hash: $(sha256 "$work/$name")" >&2
     changed=1
     continue
   fi
