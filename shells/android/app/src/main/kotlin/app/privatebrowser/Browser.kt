@@ -18,6 +18,8 @@ import app.privatebrowser.adapters.GeckoEngine
 import app.privatebrowser.adapters.KeystoreSecureStore
 import app.privatebrowser.adapters.MediaLoader
 import app.privatebrowser.adapters.MediaSeen
+import app.privatebrowser.adapters.PlayerSeen
+import app.privatebrowser.adapters.PlayersSeen
 import app.privatebrowser.adapters.ShieldsExtension
 import app.privatebrowser.adapters.ShieldsHost
 import app.privatebrowser.adapters.TabDelegates
@@ -31,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -46,6 +49,7 @@ import uniffi.pb_ffi.BrowserException
 import uniffi.pb_ffi.BrowserSnapshot
 import uniffi.pb_ffi.EngineEventInfo
 import uniffi.pb_ffi.ErrorActionKind
+import uniffi.pb_ffi.FoundVideo
 import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
 import uniffi.pb_ffi.SuggestionInfo
@@ -84,6 +88,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         private set
     val page = PageUi()
     val videos = VideoDownloads(app, { MediaLoader(runtime) }) { notice = Notice(it) }
+    val players = Players()
 
     /** Null until the core has started. */
     var core by mutableStateOf<BrowserCore?>(null)
@@ -424,6 +429,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     override fun onEngineEvent(event: EngineEventInfo) {
         val core = core ?: return
+        if (event is EngineEventInfo.LoadStarted) players.forget(event.tab)
         // Never waits, even when the engine calls from inside a command.
         if (!core.handleEngineEvent(event) || redrawPlanned) return
         redrawPlanned = true
@@ -458,8 +464,23 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     override fun onMedia(tab: ULong, media: MediaSeen) {
         core?.noteMedia(
             tab, media.page, media.document, media.url, media.contentType, media.player,
+            media.frame,
         )
     }
+
+    override fun onPlayers(tab: ULong, players: PlayersSeen) {
+        this.players.on(tab, players)
+        if (players.top) scope.launch {
+            delay(FRAMES_MS)
+            this@Browser.players.settle(tab, players.round)
+        }
+    }
+
+    override fun onPlayersMoving(tab: ULong) = players.moving(tab)
+
+    /** What the download button over [player] saves; nothing: no button. */
+    fun videosOf(tab: ULong, player: PlayerSeen): List<FoundVideo> =
+        core?.videosOf(tab, player.frame, player.url).orEmpty()
 
     // A slow phone: pages so far loaded unfiltered, and the shield said so.
     override fun onLateStart() {
@@ -476,11 +497,13 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private fun refresh() {
         core?.let { snapshot = it.snapshot() }
-        forgetRefused()
+        forgetClosed()
     }
 
-    // The address of a private page's pop-up must not outlive its tab.
-    private fun forgetRefused() {
+    // What a private page said must not outlive its tab: here the address
+    // of a pop-up and those of its videos.
+    private fun forgetClosed() {
+        players.keep(snapshot.tabs.mapTo(HashSet()) { it.id })
         val from = notice?.from ?: return
         if (snapshot.tabs.none { it.id == from }) notice = null
     }
@@ -490,7 +513,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         if (leaving) return
         try {
             snapshot = block(core)
-            forgetRefused()
+            forgetClosed()
         } catch (e: BrowserException) {
             notice = Notice(messageFor(e))
             refresh()
@@ -535,6 +558,8 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     }
 
     private companion object {
+        /** Long enough for the frames of a page to say where they are. */
+        const val FRAMES_MS = 500L
         const val DAY_MS = 86_400_000L
         const val SUGGESTIONS = 8u
         const val RECENT = 6u

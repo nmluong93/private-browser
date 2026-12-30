@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -40,7 +41,7 @@ class VideoDownloadTest {
     @Before
     fun start() {
         rule.enableAccessibilityChecks()
-        site = LocalSite(mapOf("/" to ("text/html" to PAGE)), ::asset, mapOf("/play" to "/clip.mp4"))
+        site = LocalSite(PAGES, ::asset, mapOf("/play" to "/clip.mp4"))
         rule.waitUntil(WAIT_MS) { browser.core != null }
         deleteSaved()
     }
@@ -101,6 +102,38 @@ class VideoDownloadTest {
         assertTrue(File(app.cacheDir, "video-parts").listFiles().isNullOrEmpty())
     }
 
+    /** Two files on the page, and in a frame a stream that a script plays. */
+    @Test
+    fun the_button_on_a_video_saves_that_one() {
+        // Two streams: the player's own, and one that lasts longer.
+        openPage(private = false, path = "/several", videos = 4)
+        val buttons = (1..3).map {
+            hasContentDescription(app.getString(R.string.video_this_numbered, it))
+        }
+        rule.waitUntil("each video has its button", WAIT_MS) {
+            buttons.all { rule.onAllNodes(it).fetchSemanticsNodes().size == 1 }
+        }
+        val places = buttons.map { rule.onNode(it).fetchSemanticsNode().boundsInRoot }
+        // As the page has them: 130 apart, in a view as wide as the page.
+        val scale = rule.density.density
+        assertEquals(130 * scale, places[1].top - places[0].top, 3 * scale)
+        assertEquals(140 * scale, places[2].top - places[1].top, 3 * scale)
+        assertEquals(20 * scale, places[2].left - places[0].left, 3 * scale)
+
+        // The second file, which is the shorter one, then the stream.
+        for ((i, seconds) in listOf(1 to 2.0, 2 to 3.0)) {
+            deleteSaved()
+            instrumentation.runOnMainSync { browser.notice = null }
+            rule.onNode(buttons[i]).performClick()
+            rule.waitUntil("download $i ends", WAIT_MS) {
+                browser.videos.running.isEmpty() && browser.notice?.text == R.string.download_done
+            }
+            val (name, uri) = saved().single()
+            assertEquals(name, seconds, lengthOf(uri), 0.3)
+        }
+        assertTrue("the other stream's pieces", site.requested.none { "other" in it && "mpd" !in it })
+    }
+
     @Test
     fun a_private_tabs_video_is_saved_too() {
         openPage(private = true)
@@ -146,6 +179,19 @@ class VideoDownloadTest {
             browser.videos.cancelAll()
         }
         assertTrue(saved(unfinished = true).isEmpty())
+    }
+
+    private fun lengthOf(uri: Uri): Double {
+        val extractor = MediaExtractor()
+        try {
+            app.contentResolver.openFileDescriptor(uri, "r")!!.use {
+                extractor.setDataSource(it.fileDescriptor)
+            }
+            return (0 until extractor.trackCount).map(extractor::getTrackFormat)
+                .maxOf { it.getLong(MediaFormat.KEY_DURATION) } / 1e6
+        } finally {
+            extractor.release()
+        }
     }
 
     /** Returns which pictures are missing. */
@@ -223,16 +269,16 @@ class VideoDownloadTest {
         }
     }
 
-    private fun openPage(private: Boolean) {
+    private fun openPage(private: Boolean, path: String = "/", videos: Int = 4) {
         instrumentation.runOnMainSync {
-            browser.dispatch(BrowserCommand.OpenTab(site.address + "/", private))
+            browser.dispatch(BrowserCommand.OpenTab(site.address + path, private))
         }
         val tab = { browser.snapshot.tabs.first { it.id == browser.snapshot.active } }
         rule.waitUntil(WAIT_MS) { tab().loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
         rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
         rule.waitUntil("the page reads its videos", WAIT_MS) { tab().title == TITLE }
         rule.waitUntil("the app hears of them", WAIT_MS) {
-            browser.core!!.videos(tab().id).size == 4
+            browser.core!!.videos(tab().id).size == videos
         }
     }
 
@@ -276,5 +322,50 @@ class VideoDownloadTest {
                 .then(() => { document.title = "$TITLE"; });
             </script>
         """.trimIndent()
+        val SEVERAL = """
+            <!doctype html><html lang="en"><meta charset="utf-8"><title>loading</title>
+            <meta name="viewport" content="width=device-width">
+            <style>body { margin: 0 } video, iframe { display: block; margin: 0 0 10px; border: 0 }</style>
+            <video src="/clip.mp4" muted preload="auto" style="width: 200px; height: 120px"></video>
+            <video src="/short.mp4" muted preload="auto" style="width: 200px; height: 120px"></video>
+            <iframe src="/player" style="width: 240px; height: 140px"></iframe>
+            <script>
+              addEventListener("message", () => { document.title = "$TITLE"; });
+            </script>
+        """.trimIndent()
+
+        /** Plays the pictures of the DASH stream as streaming sites do. */
+        val PLAYER = """
+            <!doctype html><html lang="en"><meta charset="utf-8"><title>player</title>
+            <style>body { margin: 0 }</style>
+            <video muted style="margin: 10px 20px; width: 200px; height: 120px"></video>
+            <script>
+              const source = new MediaSource();
+              document.querySelector("video").src = URL.createObjectURL(source);
+              source.addEventListener("sourceopen", async () => {
+                await fetch("/dash.mpd");
+                await fetch("/other.mpd");
+                const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4d400a"');
+                for (const part of ["dash0.mp4", "dash0-1.m4s", "dash0-2.m4s", "dash0-3.m4s"]) {
+                  buffer.appendBuffer(await (await fetch("/" + part)).arrayBuffer());
+                  await new Promise((done) => { buffer.onupdateend = done; });
+                }
+                source.endOfStream();
+                parent.postMessage("ready", "*");
+              }, { once: true });
+            </script>
+        """.trimIndent()
+        val OTHER = """
+            <MPD type="static" mediaPresentationDuration="PT60S"><Period><AdaptationSet
+            mimeType="video/mp4"><Representation id="0" codecs="avc1.4d400a"><SegmentTemplate
+            media="other-${'$'}Number${'$'}.m4s" duration="10"/></Representation></AdaptationSet>
+            </Period></MPD>
+        """.trimIndent()
+        val PAGES = mapOf(
+            "/" to ("text/html" to PAGE),
+            "/several" to ("text/html" to SEVERAL),
+            "/player" to ("text/html" to PLAYER),
+            "/other.mpd" to ("application/dash+xml" to OTHER),
+        )
     }
 }

@@ -243,6 +243,38 @@ fn dash_timelines_and_lists_are_followed() {
 }
 
 #[test]
+fn streams_are_told_apart_by_how_long_they_play() {
+    let list = |seconds: &str| {
+        let text = format!(
+            "#EXTM3U\n#EXTINF:10.0,Part, one\n1.ts\n#EXTINF:{seconds}\n2.ts\n#EXT-X-ENDLIST"
+        );
+        (LIST.to_owned(), text.into_bytes())
+    };
+    let single = Manifest::parse(MediaKind::Hls, LIST, &list("2.5,").1).unwrap();
+    assert_eq!(single.lasts(12_480, &[]), Some(true));
+    assert_eq!(single.lasts(20_000, &[]), Some(false));
+
+    let m = hls("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9\n720/list.m3u8\n").unwrap();
+    assert_eq!(m.lasts(12_480, &[list("2.5")]), Some(true));
+    assert_eq!(m.lasts(9_000, &[list("2.5")]), Some(false));
+    // Its playlist did not load.
+    assert_eq!(m.lasts(12_480, &[]), None);
+    let mpd = dash(
+        r#"<MPD type="static" mediaPresentationDuration="PT60S"><Period><AdaptationSet
+        mimeType="video/mp4"><Representation id="0" codecs="avc1.4d400a"><SegmentTemplate
+        media="other-$Number$.m4s" duration="10"/></Representation></AdaptationSet>
+        </Period></MPD>"#,
+    )
+    .unwrap();
+    assert_eq!(mpd.lasts(60_400, &[]), Some(true));
+    assert_eq!(mpd.lasts(3_000, &[]), Some(false));
+    // Nonsense is no length.
+    for odd in ["NaN", "inf", "-1e300", "1e300"] {
+        assert_eq!(m.lasts(5, &[list(odd)]), None, "{odd}");
+    }
+}
+
+#[test]
 fn hostile_manifests_are_bounded() {
     let endless = r#"<MPD mediaPresentationDuration="PT9999999999H"><Period><AdaptationSet mimeType="video/mp4">
         <Representation id="v"><SegmentTemplate media="$Number$" duration="1"/></Representation>
