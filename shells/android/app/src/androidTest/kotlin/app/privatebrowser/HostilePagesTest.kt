@@ -88,14 +88,11 @@ class HostilePagesTest {
     }
 
     @Test
-    fun a_dangerous_site_does_not_load_inside_another_page() {
-        for (target in listOf(DANGEROUS, "/bounce")) {
-            open("/frame?$target")
-            waitForTab { it.title == "framed" }
-            assertEquals(null, tab()?.loadError)
-            // Counted as blocked: a name that does not exist would fail too.
-            waitForTab { it.blockedCount > 0u }
-        }
+    fun a_dangerous_site_does_not_load_inside_another_page() = frameIsRefused(DANGEROUS)
+
+    @Test
+    fun a_frame_that_redirects_to_a_dangerous_site_is_refused_too() {
+        frameIsRefused("/bounce")
         assertTrue("/bounce" in site.requested)
     }
 
@@ -134,6 +131,14 @@ class HostilePagesTest {
         rule.onNodeWithText(app.getString(R.string.address_hint)).assertIsDisplayed()
     }
 
+    private fun frameIsRefused(target: String) {
+        open("/frame?$target")
+        waitForTab { it.title == "framed" }
+        assertEquals(null, tab()?.loadError)
+        // Counted as blocked: a name that does not exist would fail too.
+        waitForTab { it.blockedCount > 0u }
+    }
+
     private fun warnedAndBack(path: String) {
         val warned = waitForTab { it.loadError == LoadErrorKind.DANGEROUS_SITE }
         assertEquals(DANGEROUS, warned.url)
@@ -144,7 +149,7 @@ class HostilePagesTest {
         rule.onNodeWithText(app.getString(R.string.load_dangerous)).assertDoesNotExist()
     }
 
-    /** Open a page of the site; it has no HTTPS, so by a tap. */
+    /** Open a page of the site; it has no HTTPS, so by a tap. Once a test: the app remembers the tap. */
     private fun open(path: String) {
         onMain { browser.dispatch(BrowserCommand.OpenTab(site.address + path, false)) }
         waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
