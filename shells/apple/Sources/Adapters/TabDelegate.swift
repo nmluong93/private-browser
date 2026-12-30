@@ -46,12 +46,6 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         }
         watch(\.canGoBack) { $0.historyMoved() }
         watch(\.canGoForward) { $0.historyMoved() }
-        watch(\.isLoading) { me in
-            print("DIAG isLoading", me.tab.view.isLoading, me.tab.awaitingStart)
-            guard !me.tab.view.isLoading, me.tab.awaitingStart else { return }
-            // Told before the callbacks of a load that did start.
-            DispatchQueue.main.async { [weak me] in me?.neverStarted() }
-        }
         watch(\.fullscreenState) { me in
             guard me.tab.view.fullscreenState == .enteringFullscreen else { return }
             me.engine.host?.onFullScreen(tab: me.tab.id, on: me.tab.view.window?.screen)
@@ -104,14 +98,6 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         tab.pageUrl = url
         tab.url = url.absoluteString
         engine.report(.urlChanged(tab: tab.id, url: url.absoluteString))
-    }
-
-    /// WebKit gave up on the core's load without a word, as it does for
-    /// ports it never connects to.
-    private func neverStarted() {
-        guard tab.awaitingStart, !tab.view.isLoading, tab.coreLoad != nil else { return }
-        tab.currentLoad = nil
-        fail(tab.requestedUrl, .other)
     }
 
     /// The error page stands under `url`, the address that failed.
@@ -268,7 +254,6 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
     // ---- during a load
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
-        print("DIAG start", navigation === tab.coreLoad)
         tab.currentLoad = navigation
         tab.provisional = true
         tab.failed = false
@@ -292,7 +277,16 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         tab.appQuestion = false
         tab.dialogs = 0
         tab.dialogsMuted = false
-        if let url = webView.url { show(url) }
+        guard let url = webView.url else { return engine.reportHistory(tab) }
+        // For an address it refuses, such as one with a blocked port, WebKit
+        // shows an empty page and reports no error.
+        if url.absoluteString == "about:blank", navigation != nil, navigation === tab.coreLoad,
+            let wanted = tab.requestedUrl, wanted != "about:blank"
+        {
+            tab.pageUrl = nil
+            return fail(wanted, .other)
+        }
+        show(url)
         engine.reportHistory(tab)
     }
 
@@ -309,7 +303,6 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: any Error
     ) {
-        print("DIAG provisional", (error as NSError).domain, (error as NSError).code, navigation === tab.currentLoad, navigation === tab.coreLoad, tab.awaitingStart)
         guard navigation === tab.currentLoad else { return }
         tab.provisional = false
         let error = error as NSError
