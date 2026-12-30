@@ -31,6 +31,14 @@ pub enum BrowserCommand {
         /// URL.
         url: String,
     },
+    /// Load a URL the page in the tab asked for: the tab keeps the page's
+    /// own address until the new page shows.
+    NavigateFromPage {
+        /// Tab.
+        tab: u64,
+        /// Address, untrusted.
+        url: String,
+    },
     /// Back.
     GoBack {
         /// Tab.
@@ -159,6 +167,9 @@ impl From<BrowserCommand> for api::Command {
             BrowserCommand::CloseTab { tab } => Self::CloseTab(T(tab)),
             BrowserCommand::ActivateTab { tab } => Self::ActivateTab(T(tab)),
             BrowserCommand::Navigate { tab, url } => Self::Navigate { tab: T(tab), url },
+            BrowserCommand::NavigateFromPage { tab, url } => {
+                Self::NavigateFromPage { tab: T(tab), url }
+            }
             BrowserCommand::GoBack { tab } => Self::GoBack(T(tab)),
             BrowserCommand::GoForward { tab } => Self::GoForward(T(tab)),
             BrowserCommand::Reload { tab } => Self::Reload(T(tab)),

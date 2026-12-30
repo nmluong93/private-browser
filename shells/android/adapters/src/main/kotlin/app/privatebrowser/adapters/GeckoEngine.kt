@@ -19,7 +19,7 @@ import uniffi.pb_ffi.registrableDomain
 interface EngineEvents {
     fun onEngineEvent(event: EngineEventInfo)
 
-    /** A page wants plain HTTP: dispatch `Navigate`, the core decides. */
+    /** A page wants plain HTTP: dispatch `NavigateFromPage`, the core decides. */
     fun onNavigateRequested(tab: ULong, url: String)
 
     /** A page opens [url] in a new tab. */
@@ -28,8 +28,8 @@ interface EngineEvents {
     /** A page tried to open an ad at [url] in a new tab. */
     fun onPopupBlocked(tab: ULong, url: String, private: Boolean)
 
-    /** A tapped phone, mail or SMS link. */
-    fun onExternalLink(url: String)
+    /** A phone, mail or SMS link tapped in [tab]. */
+    fun onExternalLink(tab: ULong, url: String)
 }
 
 /**
@@ -62,6 +62,9 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     /** The session to show for [id], or null for a tab without a page. */
     fun session(id: ULong): GeckoSession? = tabs[id]?.session
 
+    /** The top page really on screen in [id]: the one that asks for things. */
+    fun pageUrl(id: ULong): String? = tabs[id]?.pageUrl
+
     internal fun tabs(): Collection<GeckoTab> = tabs.values
 
     override fun capabilities() = EngineCapabilitiesInfo(
@@ -92,6 +95,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         tab.requestedUrl = url
         tab.url = url
         tab.movingInHistory = false
+        tab.awaitingStart = true
         tab.httpHost = if (url.startsWith("http://")) hostOf(url) else null
         whenProtected {
             // Closed or sent elsewhere while waiting.
@@ -123,6 +127,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
                 // would reload nothing.
                 (tab.failed || tab.mustLoad) && url != null -> {
                     tab.requestedUrl = url
+                    tab.awaitingStart = true
                     tab.session.loadUri(url)
                 }
                 else -> tab.session.reload()
@@ -130,7 +135,11 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         }
     }
 
-    override fun stop(id: ULong) = tab(id).session.stop()
+    override fun stop(id: ULong) {
+        val tab = tab(id)
+        tab.awaitingStart = false
+        tab.session.stop()
+    }
 
     override fun applyPrivacy(settings: EnginePrivacyInfo) {
         httpsOnly = settings.httpsOnly
@@ -217,6 +226,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         tab.canGoBack = false
         tab.canGoForward = false
         tab.media = null
+        tab.pageUrl = null
         tab.mustLoad = true
         if (!tab.session.isOpen) tab.session.open(runtime)
     }

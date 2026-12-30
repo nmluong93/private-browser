@@ -239,8 +239,13 @@ private fun AddressField(
     }
 }
 
-internal fun displayHost(url: String): String =
-    runCatching { URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
+/** The site, with its port when that is not the usual one: another server. */
+internal fun displayHost(url: String): String {
+    val uri = runCatching { URI(url) }.getOrNull()
+    val host = uri?.host?.removePrefix("www.") ?: return url
+    val usual = if (uri.scheme == "http") 80 else 443
+    return if (uri.port == -1 || uri.port == usual) host else "$host:${uri.port}"
+}
 
 @Composable
 private fun TabsButton(count: Int, onClick: () -> Unit) {

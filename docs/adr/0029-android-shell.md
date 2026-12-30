@@ -35,6 +35,16 @@ open whether Gecko blocks from declarative rules or asks per request.
   would also upgrade the plain-HTTP page the user chose (ADR 0013).
   Instead, links to `http` go back through the core, and a redirect to
   `http` is reported as `HttpsUnavailable`.
+- **The address bar shows a page's own address.** An address the user chose
+  shows at once. A load that the page starts shows only when Gecko shows
+  the new page (`onLocationChange`); a page could otherwise stand under a
+  bank's address while a load hangs. Permissions follow the same rule: they
+  belong to the page on screen, not to the next one.
+- **A private tab asks before a phone, mail or SMS link opens another app**,
+  which may remember it.
+- **The build checks what it downloads**: Gradle by checksum, every
+  dependency against `gradle/verification-metadata.xml`, CI actions by
+  commit.
 - **Fingerprinting protection is Gecko's**, switched by the core's policy.
   The core's own plan (ADR 0009) needs scripts in the page's world, which
   is a later step.

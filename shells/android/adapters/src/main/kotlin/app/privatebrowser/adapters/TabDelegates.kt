@@ -63,20 +63,22 @@ class TabDelegates(
                 return GeckoResult.allow() // decided in onNewSession
             }
             when (engine.sort(tab, request)) {
-                MainLoad.PROCEED -> return GeckoResult.allow()
+                MainLoad.PROCEED -> {
+                    // The page's own idea: the tab must not show the new
+                    // address over the old page.
+                    if (startedByPage(request.uri, tab.requestedUrl, request.isRedirect)) {
+                        engine.report(EngineEventInfo.LoadingUrl(tab.id, request.uri))
+                    }
+                    return GeckoResult.allow()
+                }
                 MainLoad.ASK_CORE -> engine.events?.onNavigateRequested(tab.id, request.uri)
                 MainLoad.HTTPS_UNAVAILABLE -> {
-                    tab.failed = true
                     // Under its HTTPS address, as when the core upgrades a
                     // page itself: "open without security" starts from it.
                     val secure = "https:" + request.uri.substringAfter(':')
-                    tab.url = secure
-                    engine.report(EngineEventInfo.UrlChanged(tab.id, secure))
-                    engine.report(
-                        EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.HTTPS_UNAVAILABLE)
-                    )
+                    fail(secure, LoadErrorKind.HTTPS_UNAVAILABLE)
                 }
-                MainLoad.EXTERNAL_APP -> engine.events?.onExternalLink(request.uri)
+                MainLoad.EXTERNAL_APP -> engine.events?.onExternalLink(tab.id, request.uri)
                 MainLoad.REFUSE -> Unit
             }
             return GeckoResult.deny()
@@ -86,7 +88,7 @@ class TabDelegates(
         // without a link back to the page that opened it.
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
             if (uri.startsWith("https://") || uri.startsWith("http://")) {
-                shields.checkPopup(uri, tab.url.orEmpty()) { blocked ->
+                shields.checkPopup(uri, (tab.pageUrl ?: tab.url).orEmpty()) { blocked ->
                     if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
                     else engine.events?.onNewTabRequested(uri, tab.private)
                 }
@@ -100,6 +102,7 @@ class TabDelegates(
             perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
             hasUserGesture: Boolean,
         ) {
+            tab.pageUrl = url
             if (url == null || url == "about:blank" || tab.failed) return
             tab.url = url
             engine.report(EngineEventInfo.UrlChanged(tab.id, url))
@@ -120,12 +123,19 @@ class TabDelegates(
             uri: String?,
             error: WebRequestError,
         ): GeckoResult<String>? {
-            if (!tab.failed) {
-                tab.failed = true
-                val kind = loadErrorKind(error.code, error.category)
-                engine.report(EngineEventInfo.LoadFailed(tab.id, kind))
-            }
+            if (!tab.failed) fail(uri, loadErrorKind(error.code, error.category))
             return null // the app draws the error page itself
+        }
+
+        /** The error page stands under [url], the address that failed. */
+        private fun fail(url: String?, kind: LoadErrorKind) {
+            tab.failed = true
+            tab.awaitingStart = false
+            if (url != null) {
+                tab.url = url
+                engine.report(EngineEventInfo.LoadingUrl(tab.id, url))
+            }
+            engine.report(EngineEventInfo.LoadFailed(tab.id, kind))
         }
 
         private fun reportHistory() = engine.report(
@@ -138,6 +148,7 @@ class TabDelegates(
         override fun onPageStart(session: GeckoSession, url: String) {
             tab.loading = url != "about:blank"
             if (!tab.loading) return
+            tab.awaitingStart = false
             tab.failed = false
             tab.mustLoad = false
             tab.searching = false
@@ -156,6 +167,8 @@ class TabDelegates(
             // it just upgraded to HTTPS had loaded.
             if (!tab.loading) return
             tab.loading = false
+            // The old page's load made way for the one the core asked for.
+            if (tab.awaitingStart) return
             tab.movingInHistory = false
             if (!tab.failed) engine.report(EngineEventInfo.LoadFinished(tab.id))
         }
@@ -189,6 +202,7 @@ class TabDelegates(
 
         private fun died() {
             tab.failed = true
+            tab.awaitingStart = false
             engine.revive(tab)
             engine.report(EngineEventInfo.LoadFailed(tab.id, LoadErrorKind.OTHER))
         }

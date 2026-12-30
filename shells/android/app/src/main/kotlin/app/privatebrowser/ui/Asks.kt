@@ -19,12 +19,31 @@ import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.PermissionAnswerKind
 import uniffi.pb_ffi.PermissionKind
 
-/** The question on screen, if any: a long-pressed link, a file, a permission. */
+/** The question on screen, if any: a link, a file, a permission. */
 @Composable
 fun Asks(browser: Browser) {
     when (val ask = browser.page.ask) {
         null -> Unit
         is Ask.Link -> LinkDialog(browser, ask)
+        is Ask.OtherApp -> AlertDialog(
+            onDismissRequest = browser.page::cancelAsk,
+            title = { Text(stringResource(R.string.other_app_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.other_app_text))
+                    Text(ask.url, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    browser.page.ask = null
+                    browser.page.openExternally(ask.url)
+                }) { Text(stringResource(R.string.other_app_yes)) }
+            },
+            dismissButton = {
+                TextButton(browser.page::cancelAsk) { Text(stringResource(R.string.cancel)) }
+            },
+        )
         is Ask.Download -> AlertDialog(
             onDismissRequest = browser.page::cancelAsk,
             title = { Text(stringResource(R.string.download_title)) },

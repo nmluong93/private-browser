@@ -60,6 +60,7 @@ impl BrowserState {
             Command::CloseTab(id) => self.close_tab(id),
             Command::ActivateTab(id) => self.activate(id),
             Command::Navigate { tab, url } => self.navigate(tab, url),
+            Command::NavigateFromPage { tab, url } => self.navigate_from_page(tab, url),
             Command::GoBack(id) => self.history_move(id, true),
             Command::GoForward(id) => self.history_move(id, false),
             Command::Reload(id) => self.reload(id),
@@ -192,11 +193,25 @@ impl BrowserState {
             });
         }
         let tab = self.tab_mut(i);
-        tab.url = Some(url.clone());
+        tab.show_requested(url.clone());
         tab.title = None;
         tab.start_loading();
         effects.push(Effect::LoadUrl(id, url));
         Ok(effects)
+    }
+
+    /// The page on screen started the load, so its own address stays until
+    /// the engine shows the new page.
+    fn navigate_from_page(&mut self, id: TabId, url: String) -> Result<Vec<Effect>, Error> {
+        let i = self.index_of(id)?;
+        if self.tabs[i].discarded || self.tabs[i].page_url().is_none() {
+            // No page on screen to keep the address of.
+            return self.navigate(id, url);
+        }
+        let tab = self.tab_mut(i);
+        tab.note_page_load(Some(url.clone()));
+        tab.start_loading();
+        Ok(vec![Effect::LoadUrl(id, url)])
     }
 
     fn history_move(&mut self, id: TabId, back: bool) -> Result<Vec<Effect>, Error> {
@@ -215,7 +230,9 @@ impl BrowserState {
         };
         // Leaving an error page: the error was about the page left behind.
         if tab.load_error.is_some() {
-            self.tab_mut(i).load_error = None;
+            let tab = self.tab_mut(i);
+            tab.load_error = None;
+            tab.show_page_address();
         }
         Ok(vec![effect])
     }
@@ -225,7 +242,11 @@ impl BrowserState {
         if self.tabs[i].discarded {
             return Ok(self.reopen_in_engine(i));
         }
-        self.tab_mut(i).start_loading();
+        let tab = self.tab_mut(i);
+        if tab.load_error.is_some() {
+            tab.retry_address();
+        }
+        tab.start_loading();
         Ok(vec![Effect::Reload(id)])
     }
 
@@ -234,7 +255,11 @@ impl BrowserState {
         if self.tabs[i].discarded {
             return Ok(Vec::new());
         }
-        self.tab_mut(i).loading = false;
+        let tab = self.tab_mut(i);
+        tab.loading = false;
+        if tab.load_not_shown() {
+            tab.show_page_address();
+        }
         Ok(vec![Effect::Stop(id)])
     }
 

@@ -355,11 +355,19 @@ pub enum EngineEventInfo {
         /// Why, as a code; never the engine's message.
         error: LoadErrorKind,
     },
-    /// The URL changed.
+    /// The tab shows the page at this URL now.
     UrlChanged {
         /// Tab.
         tab: u64,
         /// New URL, untrusted.
+        url: String,
+    },
+    /// A load that shows no page yet is for this address: send it when the
+    /// page itself starts a load, and right before `LoadFailed`.
+    LoadingUrl {
+        /// Tab.
+        tab: u64,
+        /// The load's URL, untrusted.
         url: String,
     },
     /// The title changed.
@@ -418,6 +426,7 @@ impl From<EngineEventInfo> for api::EngineEvent {
                 error: error.into(),
             },
             EngineEventInfo::UrlChanged { tab, url } => Self::UrlChanged { tab: T(tab), url },
+            EngineEventInfo::LoadingUrl { tab, url } => Self::LoadingUrl { tab: T(tab), url },
             EngineEventInfo::TitleChanged { tab, title } => {
                 Self::TitleChanged { tab: T(tab), title }
             }

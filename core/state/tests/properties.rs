@@ -47,6 +47,7 @@ fn event(tabs: u64) -> impl Strategy<Value = EngineEvent> {
         (tab.clone(), any::<u8>())
             .prop_map(|(tab, percent)| EngineEvent::Progress { tab, percent }),
         (tab.clone(), ".{0,40}").prop_map(|(tab, url)| EngineEvent::UrlChanged { tab, url }),
+        (tab.clone(), ".{0,40}").prop_map(|(tab, url)| EngineEvent::LoadingUrl { tab, url }),
         (tab.clone(), ".{0,400}").prop_map(|(tab, title)| EngineEvent::TitleChanged { tab, title }),
         (tab.clone(), any::<bool>(), any::<bool>()).prop_map(|(tab, b, f)| {
             EngineEvent::HistoryChanged {

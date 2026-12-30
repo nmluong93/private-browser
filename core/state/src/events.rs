@@ -36,7 +36,13 @@ impl BrowserState {
                 {
                     return false;
                 }
-                self.tab_mut(i).start_loading();
+                let tab = self.tab_mut(i);
+                if tab.load_error.is_some() {
+                    // Not a retry, which clears the error itself: the page
+                    // behind the error page loads something.
+                    tab.show_page_address();
+                }
+                tab.start_loading();
             }
             EngineEvent::Progress { percent, .. } => {
                 let percent = percent.min(100);
@@ -55,24 +61,34 @@ impl BrowserState {
                     self.tab_mut(i).loading = false;
                     return true;
                 }
-                if !current.loading && current.progress == 100 {
+                let not_shown = current.load_not_shown();
+                if !current.loading && current.progress == 100 && !not_shown {
                     return false;
                 }
                 let tab = self.tab_mut(i);
+                if not_shown {
+                    // Stopped, or it became a download: the old page stays.
+                    tab.note_page_load(None);
+                }
                 tab.loading = false;
                 tab.progress = 100;
             }
             EngineEvent::LoadFailed { error, .. } => {
-                if !current.loading && current.load_error == Some(error) {
+                let same_url = current.loading_url() == current.url.as_deref();
+                if !current.loading && current.load_error == Some(error) && same_url {
                     return false;
                 }
                 let tab = self.tab_mut(i);
+                tab.show_failed_address();
                 tab.loading = false;
                 tab.load_error = Some(error);
             }
             EngineEvent::UrlChanged { url, .. } => {
                 let url = check_url(&url);
-                if current.url == url {
+                if !current.shows_page(url.as_deref()) {
+                    self.tab_mut(i).page_shown(url.clone());
+                }
+                if self.tabs()[i].url == url {
                     return false;
                 }
                 let tab = self.tab_mut(i);
@@ -82,6 +98,12 @@ impl BrowserState {
                     tab.load_error = None;
                 }
                 tab.url = url;
+            }
+            EngineEvent::LoadingUrl { url, .. } => {
+                let tab = self.tab_mut(i);
+                tab.note_page_load(check_url(&url));
+                // Its address, if any, is gone: so is the error page.
+                tab.load_error = None;
             }
             EngineEvent::TitleChanged { title, .. } => {
                 let title = sanitize_title(&title);

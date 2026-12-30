@@ -46,4 +46,13 @@ class NavigationRulesTest {
         assertEquals(MainLoad.EXTERNAL_APP, sort("tel:123", gesture = true))
         assertEquals(MainLoad.REFUSE, sort("mailto:a@b.example"))
     }
+
+    @Test
+    fun regression_a_load_the_page_starts_is_told_apart_from_the_users() {
+        val typed = "https://bank.example/"
+        assertEquals(false, startedByPage(typed, typed, redirect = false))
+        assertEquals(false, startedByPage("https://www.bank.example/", typed, redirect = true))
+        assertEquals(true, startedByPage("https://other.example/", typed, redirect = false))
+        assertEquals(true, startedByPage("https://other.example/", null, redirect = false))
+    }
 }

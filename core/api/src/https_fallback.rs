@@ -87,7 +87,7 @@ impl HttpsFallback {
     }
 
     /// Whether this failure means the upgraded page has no working HTTPS:
-    /// the tab still shows the URL the core upgraded (no redirect
+    /// the tab still loads the URL the core upgraded (no redirect
     /// answered), and the failure is one that plain HTTP might not have.
     pub(crate) fn https_unavailable(&self, tab: &Tab, error: LoadError) -> bool {
         let retryable = matches!(
@@ -101,7 +101,7 @@ impl HttpsFallback {
             && self
                 .upgraded
                 .get(&tab.id)
-                .is_some_and(|url| tab.url.as_ref() == Some(url))
+                .is_some_and(|url| tab.loading_url() == Some(url))
     }
 }
 
