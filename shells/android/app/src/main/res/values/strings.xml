@@ -121,8 +121,11 @@
     <string name="after_one_month">After 30 days</string>
     <string name="shorten_text">Pages older than this will be deleted from your history now.</string>
     <string name="shorten_yes">Delete older pages</string>
-    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0).</string>
+    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0).</string>
     <!-- Messages -->
+    <string name="popup_blocked">Blocked an ad from opening a new tab</string>
+    <!-- Button beside popup_blocked: open the new tab after all -->
+    <string name="popup_open">Open anyway</string>
     <string name="error_address">That is not an address this browser can open.</string>
     <string name="error_empty">Type an address or something to search for.</string>
     <string name="error_too_long">That address is too long.</string>
