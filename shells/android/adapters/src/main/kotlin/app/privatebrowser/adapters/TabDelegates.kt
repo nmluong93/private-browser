@@ -33,6 +33,7 @@ class TabDelegates(
         session.navigationDelegate = Navigation(tab, engine)
         session.progressDelegate = Progress(tab, engine)
         session.contentDelegate = Content(tab, engine)
+        session.historyDelegate = History(tab)
         session.mediaSessionDelegate = Media(tab, engine)
         session.promptDelegate = prompts
         session.permissionDelegate = permissions(tab.id)
@@ -47,6 +48,7 @@ class TabDelegates(
             navigationDelegate = null
             progressDelegate = null
             contentDelegate = null
+            historyDelegate = null
             mediaSessionDelegate = null
             promptDelegate = null
             permissionDelegate = null
@@ -63,9 +65,8 @@ class TabDelegates(
                 return GeckoResult.allow() // decided in onNewSession
             }
             if (
-                !tab.movingInHistory &&
-                startedByPage(request.uri, tab.requestedUrl, request.isRedirect) &&
-                shields.refusesLeaving(tab, request.uri)
+                !tab.movingInHistory && request.uri != tab.requestedUrl &&
+                shields.refusesLeaving(tab, request.uri, request.isRedirect)
             ) {
                 engine.events?.onPopupBlocked(tab.id, request.uri, tab.private)
                 return GeckoResult.deny()
@@ -111,6 +112,7 @@ class TabDelegates(
             hasUserGesture: Boolean,
         ) {
             tab.pageUrl = url
+            tab.closingTap = null
             // A step within the page starts no load.
             if (url == tab.requestedUrl) tab.awaitingStart = false
             if (url == null || url == "about:blank" || tab.failed) return
@@ -151,6 +153,15 @@ class TabDelegates(
         private fun reportHistory() = engine.report(
             EngineEventInfo.HistoryChanged(tab.id, tab.canGoBack, tab.canGoForward)
         )
+    }
+
+    private class History(val tab: GeckoTab) : GeckoSession.HistoryDelegate {
+        override fun onHistoryStateChange(
+            session: GeckoSession,
+            historyList: GeckoSession.HistoryDelegate.HistoryList,
+        ) {
+            tab.visited = historyList.takeLast(MAX_VISITED).mapTo(HashSet()) { it.uri }
+        }
     }
 
     private class Progress(val tab: GeckoTab, val engine: GeckoEngine) :
@@ -240,5 +251,10 @@ class TabDelegates(
 
         private fun playing(now: Boolean) =
             engine.report(EngineEventInfo.AudioChanged(tab.id, now))
+    }
+
+    private companion object {
+        /** Gecko itself keeps 50 pages per tab. */
+        const val MAX_VISITED = 50
     }
 }

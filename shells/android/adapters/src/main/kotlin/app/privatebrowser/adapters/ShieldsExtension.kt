@@ -153,17 +153,27 @@ class ShieldsExtension : ShieldsAdapter {
         return result
     }
 
-    /** Whether [tab]'s page may not go to [url] because of what was tapped. */
-    internal fun refusesLeaving(tab: GeckoTab, url: String): Boolean {
-        val tap = tab.tap?.takeIf { it.age() < PageTap.LEAVING_MS } ?: return false
-        val page = tab.pageUrl ?: return false
+    /**
+     * Whether [tab]'s page may not go to [url] because of what was tapped.
+     * After a close button, also where its own site sends it ([redirect]).
+     */
+    internal fun refusesLeaving(tab: GeckoTab, url: String, redirect: Boolean): Boolean {
+        val tap = if (redirect) {
+            tab.closingTap
+        } else {
+            tab.tap?.takeIf { it.mayLeave(SystemClock.uptimeMillis()) }
+                .also { tab.closingTap = it?.takeIf(PageTap::closes) }
+        }
+        val page = tab.pageUrl
+        // Closing may also mean going back.
+        if (tap == null || page == null || url in tab.visited) return false
         return runCatching { answers?.refusesLeaving(url, page, tap.info()) }.getOrNull() ?: false
     }
 
     /** Tell [decided] whether [tab]'s page may not open [url] in a new tab. */
     internal fun checkPopup(tab: GeckoTab, url: String, decided: (blocked: Boolean) -> Unit) {
         val opener = (tab.pageUrl ?: tab.url).orEmpty()
-        val tap = tab.tap?.takeIf { it.age() < PageTap.OPENING_MS }
+        val tap = tab.tap?.takeIf { it.mayOpen(SystemClock.uptimeMillis()) }
         val info = tap?.info()
         tap?.opened = true
         val run = { ready: RequestAnswers? ->
@@ -310,8 +320,6 @@ class ShieldsExtension : ShieldsAdapter {
             }
         }
     }
-
-    private fun PageTap.age() = SystemClock.uptimeMillis() - at
 
     private companion object {
         const val APP = "shields"

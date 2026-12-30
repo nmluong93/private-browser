@@ -98,7 +98,7 @@
       );
       guard.overlays = overlays;
       browser.runtime.onMessage.addListener((message) => {
-        if (message && typeof message.blockedFrame === "string") overlays.frameBlocked(message.blockedFrame);
+        if (message && typeof message.blocked === "string") overlays.wasBlocked(message.blocked);
       });
       overlays.start();
     }

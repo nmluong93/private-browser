@@ -20,7 +20,7 @@ class Overlays {
     this.asked = new WeakMap(); // element -> its description when last asked
     this.wanted = new WeakMap(); // element -> whether it came after a tap
     this.hidden = new Map(); // element -> its own inline `display`
-    this.blockedFrames = new Set();
+    this.blocked = new Set();
     this.timer = null;
     this.pause = MIN_PAUSE;
     this.lastAd = -Infinity;
@@ -45,9 +45,9 @@ class Overlays {
     soon();
   }
 
-  frameBlocked(url) {
-    if (this.blockedFrames.size >= 200) this.blockedFrames.clear();
-    this.blockedFrames.add(url);
+  wasBlocked(url) {
+    if (this.blocked.size >= 200) this.blocked.clear();
+    this.blocked.add(url);
     this.schedule(true);
   }
 
@@ -82,7 +82,7 @@ class Overlays {
     const found = new Set();
     for (const [x, y] of PROBES) {
       for (const e of document.elementsFromPoint(innerWidth * x, innerHeight * y).slice(0, 12)) {
-        const chain = this.layers(e);
+        const chain = layers(e);
         if (chain.length === 0) continue;
         const hit = e.getBoundingClientRect();
         for (const layer of chain) {
@@ -93,18 +93,6 @@ class Overlays {
     return found;
   }
 
-  // `e` and its parents that lie over the page, outermost first.
-  layers(e) {
-    const chain = [];
-    for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
-      const style = getComputedStyle(e);
-      if (style.position === "fixed" || (style.position === "absolute" && Number(style.zIndex) >= 100)) {
-        chain.unshift(e);
-      }
-    }
-    return chain;
-  }
-
   // The window a close button belongs to; never the page itself, which some
   // sites lay out as one fixed element.
   windowAround(button) {
@@ -112,7 +100,7 @@ class Overlays {
       const facts = layer !== button && this.describe(layer);
       return facts && !facts.usable && facts.letters < 200;
     };
-    return this.layers(button).find(small) ?? null;
+    return layers(button).find(small) ?? null;
   }
 
   judge(root) {
@@ -148,14 +136,13 @@ class Overlays {
         const address = webAddress(e);
         if (address && facts.links.length < MAX_ADDRESSES) facts.links.push(address);
       } else if (name === "iframe") {
-        if (this.blockedFrames.has(e.src)) facts.missing++;
+        if (this.blocked.has(e.src)) facts.missing++;
         else if (isSeen(e) && !isEmptyFrame(e)) facts.usable = true;
       } else if (name === "img") {
         if (!e.currentSrc && !e.src) continue;
         if (!e.complete && e.loading !== "lazy") return null;
         if (e.complete && e.naturalWidth <= 2) {
-          // One that a blocked ad would have shown, not the site's own.
-          if (hostOf(e.currentSrc || e.src) !== location.hostname) facts.missing++;
+          if (this.isMissing(e)) facts.missing++;
         } else if (isSeen(e) && !closeControl(e)) picture(e);
       } else if (/^(?:input|textarea|select|video|audio|canvas|object|embed)$/.test(name)) {
         if (e.type !== "hidden" && isSeen(e) && !closeControl(e)) facts.usable = true;
@@ -168,6 +155,16 @@ class Overlays {
     const words = (root.innerText || "").split("\n").filter((line) => !closeWord(line)).join("");
     facts.letters = (words.match(/\p{L}/gu) || []).length;
     return facts;
+  }
+
+  // A picture the app blocked, or one in a link to elsewhere that did not
+  // load. Not placeholders, or a site's own broken picture.
+  isMissing(img) {
+    if (Number(img.getAttribute("width") ?? 99) <= 2) return false;
+    if (this.blocked.has(img.currentSrc) || this.blocked.has(img.src)) return true;
+    const link = webAddress(img.closest("a[href]"));
+    return img.naturalWidth === 0 && /^http/i.test(img.src) && link !== null &&
+      new URL(link).hostname !== location.hostname;
   }
 
   dismiss(root) {
@@ -210,7 +207,7 @@ class Overlays {
     }
   }
 
-  // Without a layout only text and fields count.
+  // Without a layout only text and things to use count.
   describeHidden(root) {
     let letters = 0;
     const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -220,7 +217,9 @@ class Overlays {
     }
     return {
       letters,
-      usable: root.querySelector("input:not([type=hidden]),textarea,select,video") !== null,
+      usable: [...root.querySelectorAll(
+        "input:not([type=hidden]),textarea,select,video,button,[role=button],iframe[src]"
+      )].some((e) => !this.blocked.has(e.src) && !closeControl(e)),
       missing: 1,
       pictures: [],
       links: [],
@@ -237,22 +236,6 @@ class Overlays {
     if (before[0]) root.style.setProperty("display", before[0], before[1]);
     else root.style.removeProperty("display");
   }
-}
-
-const hostOf = (url) => {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
-};
-
-// Large enough to be a window or a bar, not a button in a corner.
-function covers(box) {
-  const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
-  const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
-  if (width <= 0 || height <= 0) return false;
-  return (width >= innerWidth * 0.5 && height >= 40) || width * height >= innerWidth * innerHeight * 0.2;
 }
 
 function isShade(e) {

@@ -3,23 +3,6 @@ package app.privatebrowser.adapters
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.MediaSession
-import uniffi.pb_ffi.TapInfo
-
-/** A tap on a page at [at] (uptime), as the content script saw it. */
-internal class PageTap(val link: String?, val closes: Boolean, val at: Long) {
-    /** The page already tried to open a tab because of it. */
-    var opened = false
-
-    fun info() = TapInfo(link, closes, opened)
-
-    companion object {
-        /** A page reacts to a tap well within this time. */
-        const val LEAVING_MS = 1_500L
-
-        /** Longer than Gecko lets a page open tabs after a tap (5 s). */
-        const val OPENING_MS = 6_000L
-    }
-}
 
 /** One live tab: its Gecko session and what the adapter must remember. */
 internal class GeckoTab(val id: ULong, val private: Boolean) {
@@ -66,6 +49,15 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
 
     /** The user's last tap on the page, until another page loads. */
     var tap: PageTap? = null
+
+    /**
+     * The tap that closed something and still made the page load an address
+     * of its own site: that address may lead on to the ad.
+     */
+    var closingTap: PageTap? = null
+
+    /** Addresses the tab can go back and forward to. */
+    var visited: Set<String> = emptySet()
 
     /** The WebExtension's id for this tab, once its page has said so. */
     var extensionTab: Int? = null

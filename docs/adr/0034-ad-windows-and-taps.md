@@ -19,7 +19,8 @@ servers faster than lists do.
   middle and the bottom of the page and describes it: letters, fields,
   buttons, pictures and their links, and what was blocked. The core hides it
   when it holds nothing to read or use and
-  - something in it was blocked or did not load, or
+  - a picture or frame in it was blocked, or a linked picture did not load,
+    and its links do not only lead to the page's own site, or
   - it is an invisible link to another site, or
   - all its pictures lead to another site and no tap came just before it.
 
@@ -30,18 +31,22 @@ servers faster than lists do.
   link it was on, and whether it was on a close button.
   - *New tabs:* a page may open its own site, or the site of the link that
     was tapped. Anything else is refused.
-  - *Close buttons* never open a tab or lead to another site. When one is
-    inside the ad's link, the link is not followed and the window is hidden.
+  - *Close buttons* never open a tab or lead to another site, also not by a
+    redirect of the page's own site. When one is inside the ad's link, the
+    window is hidden as well. Going back in the tab's history is allowed.
+    A link counts as a close button only in a window over the page.
   - *Going elsewhere in the same tab* stays allowed, as sign-in and checkout
     need it, unless the tap closed something or the page already tried a new
     tab with it.
-- **Nothing is final.** The app says what it stopped and offers "Open
-  anyway". Turning shields off for a site turns all of this off, and so does
+- **Nothing is final.** The app says when it refused a page and offers "Open
+  anyway". It hides windows without a word, like other ads. Turning shields off for a site turns all of this off, and so does
   a list's `$generichide` for the windows.
 
 ## Consequences
 
-- A "Share" button that opens another site from a script needs one more tap.
+- A button whose script opens another site in a new tab (share, sign-in,
+  payment) needs one more tap on "Open anyway". Sign-in windows that report
+  back to their page did not work before either (ADR 0029).
 - A site's own promotion that is only a picture linking to another site is
   hidden like an ad.
 - Ad windows inside frames, in closed shadow trees, or with much text stay;

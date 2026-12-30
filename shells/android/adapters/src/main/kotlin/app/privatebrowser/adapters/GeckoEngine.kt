@@ -99,6 +99,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
         tab.requestedUrl = url
         tab.url = url
         tab.movingInHistory = false
+        tab.closingTap = null
         tab.awaitingStart = true
         tab.httpHost = if (url.startsWith("http://")) hostOf(url) else null
         whenProtected {

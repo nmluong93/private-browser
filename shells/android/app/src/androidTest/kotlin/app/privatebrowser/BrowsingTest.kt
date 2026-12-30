@@ -63,12 +63,14 @@ class BrowsingTest {
                 "/links" to ("text/html" to LINKS),
                 "/window" to ("text/html" to AD_WINDOW),
                 "/hijack" to ("text/html" to HIJACK),
-                "/close" to ("text/html" to CLOSE),
+                "/close" to ("text/html" to close("location.href = '$OTHER_SITE/'")),
+                "/close-detour" to ("text/html" to close("location.href = '/go'")),
                 "/away" to ("text/html" to AWAY),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
-            )
+            ),
+            moved = mapOf("/go" to "$OTHER_SITE/"),
         )
         rule.waitUntil(START_MS) { browser.core != null || browser.startFailed }
         assertFalse("the browser must start", browser.startFailed)
@@ -164,6 +166,28 @@ class BrowsingTest {
         tapPage()
         rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
         assertEquals(null, browser.notice?.refused)
+    }
+
+    /** The page's own address, which leads on to the ad. */
+    @Test
+    fun regression_a_close_button_does_not_lead_to_the_ad_by_a_detour() {
+        refusesTap("/close-detour")
+    }
+
+    @Test
+    fun a_close_button_may_go_back_to_another_site() {
+        val pages = mapOf("/" to ("text/html" to close("history.back()")))
+        LocalSite(pages, host = "127.0.0.3").use { other ->
+            open(private = false)
+            val tab = waitForTab { it.title?.startsWith("done") == true && !it.loading }
+            onMain { browser.dispatch(BrowserCommand.Navigate(tab.id, other.address)) }
+            waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
+            rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
+            waitForTab { it.title == "/" && !it.loading }
+            tapPage()
+            waitForTab { it.url.orEmpty().startsWith(site.address) }
+            assertEquals(null, browser.notice?.refused)
+        }
     }
 
     private fun refusesTap(path: String) {
@@ -522,16 +546,17 @@ class BrowsingTest {
             <body onclick="window.open('$OTHER_SITE/')">
         """.trimIndent()
         /** Any place that is tapped is on a close button. */
-        val CLOSE = """
-            <!doctype html><meta charset="utf-8"><title>/close</title>
+        fun close(then: String) = """
+            <!doctype html><meta charset="utf-8">
             <meta name="viewport" content="width=device-width">
             <style>
               body { margin: 0; display: flex; flex-wrap: wrap }
               i { width: 60px; height: 60px }
             </style>
             <script>
+              document.title = location.pathname;
               for (let n = 0; n < 200; n++) document.write('<i class="close-btn">x</i>');
-              addEventListener("click", () => { location.href = "$OTHER_SITE/"; });
+              addEventListener("click", () => { $then; });
             </script>
         """.trimIndent()
         val AWAY = """

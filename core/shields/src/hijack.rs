@@ -109,7 +109,9 @@ impl Overlay {
         if self.pictures.is_empty() {
             let shade = self.links.is_empty() && self.letters == 0 && self.after_ad;
             // An empty frame around an ad, or an invisible link over the page.
-            return self.missing > 0 || shade || (self.letters == 0 && self.away(page));
+            // Links to the page's own site alone make a menu.
+            let empty = self.missing > 0 && (self.links.is_empty() || self.away(page));
+            return empty || shade || (self.letters == 0 && self.away(page));
         }
         // Only pictures that all lead to another site, and nobody asked.
         !self.after_tap
@@ -254,6 +256,16 @@ mod tests {
         };
         assert!(catcher(AD).is_ad(PAGE));
         assert!(!catcher("https://film.example/").is_ad(PAGE));
+    }
+
+    #[test]
+    fn a_menu_with_a_picture_missing_stays() {
+        let menu = Overlay {
+            missing: 1,
+            links: vec!["https://film.example/new".into()],
+            ..Overlay::default()
+        };
+        assert!(!menu.is_ad(PAGE));
     }
 
     #[test]

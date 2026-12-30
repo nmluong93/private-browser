@@ -9,10 +9,10 @@ browser.webRequest.onBeforeRequest.addListener(
     if (!ask) return {};
     return browser.runtime.sendNativeMessage(APP, ask).then((text) => {
       const result = verdict(text);
-      if (result.cancel && details.type === "sub_frame" && details.parentFrameId === 0) {
+      if ((result.cancel || result.redirectUrl) && isPartOfPage(details)) {
         // The page may have a window around it that is empty now.
         browser.tabs
-          .sendMessage(details.tabId, { blockedFrame: details.url }, { frameId: 0 })
+          .sendMessage(details.tabId, { blocked: details.url }, { frameId: 0 })
           .catch(() => {});
       }
       return result;

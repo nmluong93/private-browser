@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  closeControl, closeName, closeWord, linkOn, webAddress,
+  closeControl, closeName, closeWord, closes, linkOn, webAddress,
 } = require("../adapters/src/main/shields/taps.js");
 
 global.document = { body: {}, documentElement: {} };
@@ -48,6 +48,22 @@ test("something_large_is_no_close_button", () => {
   const card = element({ class: "close" }, { size: [360, 300] });
   assert.strictEqual(closeControl(card), null);
   assert.strictEqual(closeControl(element({}, { parent: card })), null);
+});
+
+test("regression_links_to_x_and_plain_links_are_no_close_buttons", () => {
+  global.innerWidth = 400;
+  global.innerHeight = 800;
+  const position = new Map();
+  global.getComputedStyle = (e) => ({ position: position.get(e) ?? "static", zIndex: "auto" });
+  const link = (href, parent) => ({ ...element({}, { text: "X", parent }), localName: "a", href });
+  const bar = element({}, { size: [400, 100] });
+  bar.getBoundingClientRect = () => ({ left: 0, right: 400, top: 700, bottom: 800, width: 400, height: 100 });
+  assert.ok(!closes([link("https://ads.example/", bar)], false), "in the page's own text");
+  position.set(bar, "fixed");
+  assert.ok(closes([link("https://ads.example/", bar)], false));
+  assert.ok(!closes([link("https://x.com/share?u=1", bar)], false));
+  assert.ok(!closes([link("https://www.twitter.com", bar)], true));
+  assert.ok(closes([element({}, { text: "×" })], false), "a button without a link");
 });
 
 test("only_web_links_are_reported", () => {
