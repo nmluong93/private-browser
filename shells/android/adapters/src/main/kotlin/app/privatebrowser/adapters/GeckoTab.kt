@@ -59,6 +59,12 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
      */
     var closingTap: PageTap? = null
 
+    /** The address of the load that [closingTap] started. */
+    var detour: String? = null
+
+    /** A [detour] that led to an ad: Gecko shows its empty answer instead. */
+    var deadEnd: String? = null
+
     /** Addresses the tab can go back and forward to. */
     var visited: Set<String> = emptySet()
 

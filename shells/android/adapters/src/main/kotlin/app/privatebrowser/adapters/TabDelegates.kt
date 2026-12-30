@@ -68,8 +68,13 @@ class TabDelegates(
                 !tab.movingInHistory && request.uri != tab.requestedUrl &&
                 shields.refusesLeaving(tab, request.uri, request.isRedirect)
             ) {
+                if (request.isRedirect) tab.deadEnd = tab.detour
                 engine.events?.onPopupBlocked(tab.id, request.uri, tab.private)
                 return GeckoResult.deny()
+            }
+            if (!request.isRedirect) {
+                tab.detour = request.uri
+                tab.deadEnd = null
             }
             when (engine.sort(tab, request)) {
                 MainLoad.PROCEED -> {
@@ -130,6 +135,12 @@ class TabDelegates(
             perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
             hasUserGesture: Boolean,
         ) {
+            if (url != null && url == tab.deadEnd) {
+                // Not a page the user asked for: return to the one before.
+                tab.deadEnd = null
+                session.goBack()
+                return
+            }
             tab.pageUrl = url
             // A step within the page starts no load.
             if (url == tab.requestedUrl) tab.awaitingStart = false

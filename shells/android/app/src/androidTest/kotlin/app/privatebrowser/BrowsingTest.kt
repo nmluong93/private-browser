@@ -202,7 +202,7 @@ class BrowsingTest {
         assertEquals("$OTHER_SITE/", browser.notice?.refused?.url)
         Thread.sleep(500) // time for a wrong load to start
         assertEquals(tabs, browser.snapshot.tabs.size)
-        assertEquals(site.address + path, waitForTab { true }.url)
+        waitForTab { it.url == site.address + path && it.title == path && !it.loading }
     }
 
     @Test
@@ -464,7 +464,7 @@ class BrowsingTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             val t = tab()
             throw AssertionError(
-                "tab: title=${t?.title} error=${t?.loadError} loading=${t?.loading} " +
+                "tab: url=${t?.url} title=${t?.title} error=${t?.loadError} loading=${t?.loading} " +
                     "blocked=${t?.blockedCount} shieldsFailed=${browser.shieldsFailed} " +
                     "requested=${site.requested}", e,
             )
