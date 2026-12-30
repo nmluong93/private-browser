@@ -103,7 +103,7 @@ pub(super) fn sorted_values(v: &str) -> String {
 
 /// Split a rule into its pattern and its options. A regex pattern
 /// (`/.../`) keeps any `$` inside it.
-pub(super) fn split_options(rule: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_options(rule: &str) -> (&str, Option<&str>) {
     let search_from = if rule.starts_with('/') || rule.starts_with("@@/") {
         rule.rfind('/').unwrap_or(0)
     } else {

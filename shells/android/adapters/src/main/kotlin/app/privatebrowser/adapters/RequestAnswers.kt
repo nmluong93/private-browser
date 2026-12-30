@@ -1,5 +1,6 @@
 package app.privatebrowser.adapters
 
+import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.pb_ffi.PageCosmetics
 import uniffi.pb_ffi.RequestDecision
@@ -29,12 +30,17 @@ internal class RequestAnswers(private val matcher: RequestMatcherInterface) {
         return answer.toString() to true
     }
 
+    /** Whether the page at [opener] may not open [url] in a new tab. */
+    fun blocksPopup(url: String, opener: String): Boolean =
+        matcher.decide(url, opener, ResourceKind.POPUP) != RequestDecision.Allow
+
     /** The stylesheet for a page that starts, with the state for [names]. */
     fun page(url: String): Pair<String, PageCosmetics> {
         val cosmetics = matcher.pageCosmetics(url)
         val answer = JSONObject()
             .put("css", cosmetics.hideCss())
             .put("generic", !cosmetics.genericHideOff())
+            .put("steps", JSONArray(cosmetics.proceduralRules()))
         return answer.toString() to cosmetics
     }
 

@@ -107,11 +107,27 @@ fn bench(c: &mut Criterion) {
         });
     });
 
+    // A page opens a new tab: pop-up rules live in an engine of their own.
+    let mut popup_text = list().into_text();
+    for i in 0..3_000 {
+        popup_text.push_str(&format!("||pop{i}.example^$popup\n"));
+    }
+    let popups = Matcher::new(vec![FilterList::new(popup_text).unwrap()]).unwrap();
+    let popup_req = RequestInfo::new("https://pop77.example/w?z=1", page, ResourceType::Popup);
+    c.bench_function("matcher_decide_popup", |b| {
+        b.iter(|| black_box(popups.decide(black_box(&popup_req))));
+    });
+
     // 10k generic and 10k site-specific cosmetic rules, as in EasyList.
     let mut cosmetic_text = String::with_capacity(600_000);
     for i in 0..10_000 {
         cosmetic_text.push_str(&format!("##.ad-slot-{i}\n"));
         cosmetic_text.push_str(&format!("site{i}.example##.promo-{i}\n"));
+    }
+    // The benchmarked site also has rules for the content script to run.
+    for i in 0..20 {
+        cosmetic_text.push_str(&format!("site42.example##.card-{i}:has-text(Sponsored)\n"));
+        cosmetic_text.push_str(&format!("site42.example##.wall-{i}:style(margin: 0)\n"));
     }
     // Generic rules that are not plain class or id selectors come back for
     // every page.

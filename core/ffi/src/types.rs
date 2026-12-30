@@ -58,7 +58,7 @@ impl From<api::EnginePrivacy> for EnginePrivacyInfo {
 /// Rule formats a shields adapter accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum RuleFormatKind {
-    /// WebKit content-blocker JSON.
+    /// WebKit content-blocker JSON: one rule list, a JSON array, per line.
     WebKitContentRules,
     /// Rules for the built-in GeckoView extension.
     GeckoExtension,
@@ -527,6 +527,8 @@ pub enum ResourceKind {
     WebSocket,
     /// Beacon or ping.
     Ping,
+    /// A new tab or window a page opens; ask before opening it.
+    Popup,
     /// Anything else.
     Other,
 }
@@ -544,6 +546,7 @@ impl From<ResourceKind> for api::ResourceType {
             ResourceKind::Xhr => Self::Xhr,
             ResourceKind::WebSocket => Self::WebSocket,
             ResourceKind::Ping => Self::Ping,
+            ResourceKind::Popup => Self::Popup,
             ResourceKind::Other => Self::Other,
         }
     }

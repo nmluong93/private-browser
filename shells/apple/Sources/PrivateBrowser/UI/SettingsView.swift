@@ -45,7 +45,7 @@ struct SettingsView: View {
                 toggle("Burn on exit", "Erases browsing data when you quit", \.clearOnExit)
             }
             Section {
-                Text("Built on Apple WebKit. Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0).")
+                Text("Built on Apple WebKit. Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0).")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

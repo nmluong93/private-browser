@@ -1,4 +1,5 @@
 import CoreBindings
+import WebKit
 import XCTest
 
 @testable import Adapters
@@ -50,6 +51,23 @@ final class PortConformanceTests: XCTestCase {
         XCTAssertFalse(refused)
         XCTAssertTrue(blocker.failed)
         XCTAssertTrue(blocker.isActive)
+    }
+
+    func test_compiled_rules_are_found_again_only_as_a_whole() async throws {
+        let folder = try temporaryFolder()
+        let first = ContentBlocker(folder: folder)
+        let list = #"[{"trigger":{"url-filter":"ads"},"action":{"type":"block"}}]"#
+        try first.apply(format: .webKitContentRules, rules: Data("\(list)\n\(list)".utf8))
+        _ = await first.settled()
+        let whole = await ContentBlocker(folder: folder).restore()
+        XCTAssertTrue(whole)
+
+        let store = try XCTUnwrap(WKContentRuleListStore(url: folder))
+        let names = await store.availableIdentifiers() ?? []
+        let one = try XCTUnwrap(names.first { $0.hasPrefix(RuleSet.prefix) })
+        try await store.removeContentRuleList(forIdentifier: one)
+        let part = await ContentBlocker(folder: folder).restore()
+        XCTAssertFalse(part)
     }
 
     func test_engine() throws {

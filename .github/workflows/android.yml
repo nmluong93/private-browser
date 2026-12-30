@@ -2,10 +2,10 @@ name: Android
 
 on:
   pull_request:
-    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", ".github/workflows/android.yml"]
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", "tools/lists/**", ".github/workflows/android.yml"]
   push:
     branches: [main]
-    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", ".github/workflows/android.yml"]
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", "tools/lists/**", ".github/workflows/android.yml"]
 
 permissions:
   contents: read

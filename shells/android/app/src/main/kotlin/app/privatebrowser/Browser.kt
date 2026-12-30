@@ -34,8 +34,15 @@ import uniffi.pb_ffi.PolicyInfo
 import uniffi.pb_ffi.SealedFileKind
 import uniffi.pb_ffi.defaultPolicy
 
-/** A short message for the user, with an optional undo. */
-data class Notice(val text: Int, val undoClose: Boolean = false)
+/** A short message for the user, with an optional way to take it back. */
+data class Notice(
+    val text: Int,
+    val undoClose: Boolean = false,
+    /** The new tab that was refused: offer to open it after all. */
+    val refused: BrowserCommand.OpenTab? = null,
+    /** The tab that asked for [refused]; the offer ends with it. */
+    val from: ULong? = null,
+)
 
 /**
  * Connects the core to Gecko, the encrypted files and the screens. It holds
@@ -287,6 +294,11 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
         dispatch(BrowserCommand.OpenTab(url, private))
     }
 
+    override fun onPopupBlocked(tab: ULong, url: String, private: Boolean) {
+        onBlocked(tab, 1u)
+        notice = Notice(R.string.popup_blocked, refused = BrowserCommand.OpenTab(url, private), from = tab)
+    }
+
     override fun onExternalLink(tab: ULong, url: String) = page.onExternalLink(tab, url)
 
     override fun cleanLink(tab: ULong, url: String, source: String) =
@@ -307,12 +319,20 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private fun refresh() {
         core?.let { snapshot = it.snapshot() }
+        forgetRefused()
+    }
+
+    // The address of a private page's pop-up must not outlive its tab.
+    private fun forgetRefused() {
+        val from = notice?.from ?: return
+        if (snapshot.tabs.none { it.id == from }) notice = null
     }
 
     private fun guarded(block: (BrowserCore) -> BrowserSnapshot) {
         val core = core ?: return
         try {
             snapshot = block(core)
+            forgetRefused()
         } catch (e: BrowserException) {
             notice = Notice(messageFor(e))
             refresh()

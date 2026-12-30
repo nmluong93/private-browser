@@ -6,9 +6,16 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
-- Fixed: the default lists with cookie banners were over WebKit's rule
-  limit, so nothing was blocked there. Element-hiding rules for the same
-  pages are now joined. No API change.
+- Fixed: the default lists were over WebKit's limit for one rule list, so
+  nothing was blocked there. **Breaking:** a `WebKitContentRules` payload now
+  holds one rule list per line. Migration: split it at line breaks and load
+  every list.
+- Stronger ad blocking (ADR 0030). New `ResourceType::Popup`: ask before a
+  page opens a new tab. New `PageCosmetics::procedural`, hiding rules that
+  need the content script; `:style()` rules are now part of `hide_css`.
+  FFI: `ResourceKind::Popup` and `PageCosmetics::procedural_rules`.
+  **Breaking:** exhaustive matches on `ResourceType` need the new variant,
+  and code that builds `PageCosmetics` field by field needs `procedural`.
 - A page never stands under an address it does not have (ADR 0029). New
   `Command::NavigateFromPage` for loads a page asks for, and
   `EngineEvent::LoadingUrl` for the address of a load that shows no page

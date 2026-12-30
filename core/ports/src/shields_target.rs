@@ -3,7 +3,8 @@ use crate::PortError;
 /// Rule formats an engine can accept from the core's filter pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuleFormat {
-    /// WebKit content-blocker JSON (`WKContentRuleList`).
+    /// WebKit content-blocker JSON (`WKContentRuleList`): one rule list, a
+    /// JSON array, per line. Load every list; WebKit limits the size of each.
     WebKitContentRules,
     /// Rules consumed by the built-in GeckoView extension.
     GeckoExtension,

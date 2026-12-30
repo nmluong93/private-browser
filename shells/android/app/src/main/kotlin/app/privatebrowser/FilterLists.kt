@@ -8,11 +8,11 @@ import android.content.res.AssetManager
  */
 object FilterLists {
     private const val DIR = "filters"
-    private const val COOKIE_BANNERS = "easylist-cookies.txt"
+    private const val COOKIE_BANNERS = "-cookies.txt"
 
     fun load(assets: AssetManager, cookieBanners: Boolean): List<String> {
         val names = assets.list(DIR).orEmpty().filter {
-            it.endsWith(".txt") && (cookieBanners || it != COOKIE_BANNERS)
+            it.endsWith(".txt") && (cookieBanners || !it.endsWith(COOKIE_BANNERS))
         }
         check(names.isNotEmpty()) { "no filter lists in the app" }
         return names.sorted().map { name ->

@@ -18,9 +18,9 @@ the Android shell (ADR 0029) cannot be repeated.
     checks the lists in the background. On the first launch pages wait until
     the rules are ready. If they cannot be prepared, pages load and the
     shield says that blocking is off.
-  - Element-hiding rules with the same trigger are joined in the core. One
-    rule per selector put the three default lists over WebKit's limit of
-    150,000, and nothing would have been blocked.
+  - The core hands over two lists, element hiding and network rules. WebKit
+    allows 150,000 rules in one list; the shipped lists together have more,
+    and nothing would have been blocked.
   - Turning shields off for a site changes the rules, so WebKit compiles
     them again before the page reloads. The compiled file names those sites,
     as WebKit's own cookie files do. Old files are deleted.
@@ -39,7 +39,8 @@ the Android shell (ADR 0029) cannot be repeated.
 - **Global Privacy Control** goes out as a header on loads the core starts
   and as `navigator.globalPrivacyControl` in every page. WebKit offers no way
   to add the header to other requests.
-- **Not in this version**, and not shown as settings: the core's
+- **Not in this version**, and not shown as settings: blocked pop-up tabs
+  and hiding rules that need a content script (ADR 0030); the core's
   fingerprinting protection (ADR 0009), which needs a script in the page's
   world; location, which WKWebView refuses on macOS; notifications; muting a
   tab, for which WebKit has no public API; and a count of matches in find in

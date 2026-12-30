@@ -40,4 +40,5 @@ privacy default.
 | [0027](0027-tab-audio.md) | Sound in tabs | Accepted |
 | [0028](0028-desktop-site.md) | Request desktop site | Accepted |
 | [0029](0029-android-shell.md) | The Android shell | Accepted |
+| [0030](0030-stronger-ad-blocking.md) | Stronger ad blocking: more lists, pop-ups and procedural hiding | Accepted |
 | [0031](0031-mac-shell.md) | The Mac shell | Accepted |
