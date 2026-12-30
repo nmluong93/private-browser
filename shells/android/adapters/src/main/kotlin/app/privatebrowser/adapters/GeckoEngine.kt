@@ -62,6 +62,10 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     /** The session to show for [id], or null for a tab without a page. */
     fun session(id: ULong): GeckoSession? = tabs[id]?.session
 
+    /** The tab [session] belongs to, or null once it is closed. */
+    fun tabOf(session: GeckoSession): ULong? =
+        tabs.values.firstOrNull { it.session === session }?.id
+
     /** The top page really on screen in [id]: the one that asks for things. */
     fun pageUrl(id: ULong): String? = tabs[id]?.pageUrl
 
