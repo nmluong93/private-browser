@@ -129,9 +129,10 @@ class BrowsingTest {
         val tabs = browser.snapshot.tabs.size
         val session = checkNotNull(browser.engine.session(checkNotNull(browser.snapshot.active)))
         onMain { session.loadUri("${site.address}/links") }
-        waitForTab { it.title == "links" }
+        waitForTab { it.title == "links" && !it.loading }
         tapPage()
-        rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
+        // On failure the title tells a lost tap from a lost tab.
+        waitForTab { browser.snapshot.tabs.size == tabs + 1 }
         assertEquals(null, browser.notice?.refused)
     }
 
@@ -370,8 +371,12 @@ class BrowsingTest {
         rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
     }
 
-    /** A real touch: pages may open a tab only then. */
+    /**
+     * A real touch: pages may open a tab only then. The title and the end of
+     * the load can come before the page is on screen, and an early tap is lost.
+     */
     private fun tapPage() {
+        Thread.sleep(PAINT_MS)
         val view = rule.activity.window.decorView
         val x = view.width / 2f
         val y = view.height / 2f
@@ -414,6 +419,7 @@ class BrowsingTest {
     private companion object {
         const val START_MS = 60_000L
         const val LOAD_MS = 60_000L
+        const val PAINT_MS = 1_000L
 
         /** Longer than the app waits for the extension. */
         const val QUIET_MS = 17_000L
@@ -456,7 +462,7 @@ class BrowsingTest {
         val LINKS = """
             <!doctype html><meta charset="utf-8"><title>links</title>
             <style>html, body { height: 100% }</style>
-            <body onclick="window.open('/story')">
+            <body onclick="document.title = 'tapped'; window.open('/story')">
         """.trimIndent()
     }
 }
