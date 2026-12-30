@@ -14,6 +14,36 @@ final class RulesTests: XCTestCase {
         )
     }
 
+    func test_regression_a_page_cannot_download_over_plain_http() {
+        func may(_ url: String, strict: Bool = true, allowed: String? = nil) -> Bool {
+            mayDownload(URL(string: url)!, httpsOnly: strict, httpAllowedHost: allowed)
+        }
+        XCTAssertFalse(may("http://a.example/file"))
+        XCTAssertFalse(may("file:///etc/hosts"))
+        XCTAssertTrue(may("https://a.example/file"))
+        XCTAssertTrue(may("data:text/plain,hi"))
+        XCTAssertTrue(may("blob:https://a.example/1"))
+        XCTAssertTrue(may("http://a.example/file", allowed: "a.example"))
+        XCTAssertTrue(may("http://a.example/file", strict: false))
+    }
+
+    func test_only_a_hash_part_of_the_same_page_is_the_same_document() {
+        let page = URL(string: "https://a.example/x?q=1#top")!
+        XCTAssertTrue(isSameDocument(URL(string: "https://a.example/x?q=1#end")!, page))
+        XCTAssertFalse(isSameDocument(URL(string: "https://a.example/x?q=1")!, page))
+        XCTAssertFalse(isSameDocument(URL(string: "https://a.example/x#end")!, page))
+        XCTAssertFalse(isSameDocument(URL(string: "https://b.example/x?q=1#end")!, page))
+    }
+
+    func test_regression_website_data_stays_out_of_backups() throws {
+        let folder = try temporaryFolder().appendingPathComponent("WebKit")
+        Storage.keepOutOfBackups(folder)
+        // A new URL: resource values are cached per URL.
+        let values = try URL(fileURLWithPath: folder.path)
+            .resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
     func test_secure_pages_load() {
         XCTAssertEqual(sort("https://a.example/"), .proceed)
         XCTAssertEqual(sort("HTTPS://a.example/"), .proceed)

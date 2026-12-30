@@ -45,6 +45,22 @@ func frameMayLoad(_ url: URL) -> Bool {
     ["https", "http", "blob", "data", "about"].contains(url.scheme?.lowercased() ?? "")
 }
 
+/// Whether a page may save `url` as a file. Plain HTTP only where the user
+/// already chose it.
+func mayDownload(_ url: URL, httpsOnly: Bool, httpAllowedHost: String?) -> Bool {
+    if url.scheme?.lowercased() == "data" { return true }
+    return sortMainLoad(
+        url: url, fromCore: false, redirect: false, userGesture: false, httpsOnly: httpsOnly,
+        httpAllowedHost: httpAllowedHost
+    ) == .proceed
+}
+
+/// Whether loading `url` only moves within `page`, to a `#` part of it.
+func isSameDocument(_ url: URL, _ page: URL) -> Bool {
+    func whole(_ u: URL) -> Substring { u.absoluteString.prefix { $0 != "#" } }
+    return url.fragment != nil && whole(url) == whole(page)
+}
+
 func isWebAddress(_ url: URL) -> Bool {
     ["https", "http"].contains(url.scheme?.lowercased() ?? "")
 }

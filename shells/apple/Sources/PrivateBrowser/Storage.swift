@@ -34,11 +34,7 @@ final class Storage: @unchecked Sendable {
                 at: folder, withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            // Burned data must not live on in a backup.
-            var place = folder
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? place.setResourceValues(values)
+            Self.keepOutOfBackups(folder)
 
             sealer = try FileSealer.open(secrets: secrets, platform: platform)
             let data = try? BrowserData.open(
@@ -53,6 +49,35 @@ final class Storage: @unchecked Sendable {
                 burnPending: (try? data?.burnPending()) ?? true
             )
         }
+    }
+
+    /// Burned data must not live on in a backup. Makes the folder if needed.
+    static func keepOutOfBackups(_ folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var place = folder
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? place.setResourceValues(values)
+    }
+
+    /// The folders WebKit writes to in the app's own container. Outside a
+    /// sandbox they belong to every app, so they are left alone.
+    static func keepWebsiteDataOutOfBackups() {
+        guard ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil,
+            let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
+        else { return }
+        for name in ["WebKit", "Cookies", "HTTPStorages"] {
+            keepOutOfBackups(library.appendingPathComponent(name))
+        }
+    }
+
+    // Queued before these return, so in the order of the calls.
+    func saveSoon(_ kind: SealedFileKind, _ bytes: Data) {
+        queue.async { [self] in try? write(kind, bytes) }
+    }
+
+    func recordSoon(_ visits: [HistoryUpdateInfo]) {
+        queue.async { [self] in _ = try? data?.record(updates: visits) }
     }
 
     func save(_ kind: SealedFileKind, _ bytes: Data) async throws {

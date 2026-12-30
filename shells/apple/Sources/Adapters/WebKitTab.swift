@@ -28,6 +28,8 @@ final class WebKitTab {
     var replaced = false
     /// The host the core last loaded over plain HTTP here.
     var httpHost: String?
+    /// Hosts the user chose to open over plain HTTP here.
+    var httpChosen: Set<String> = []
     var failed = false
     /// The page's process died: WebKit has nothing to reload.
     var mustLoad = false
@@ -36,6 +38,10 @@ final class WebKitTab {
     /// Dialogs the page has opened since it loaded.
     var dialogs = 0
     var dialogsMuted = false
+    /// The page asked to open another app, and was not told yes.
+    var appQuestion = false
+    /// Pages shown so far.
+    var commits = 0
 
     init(id: UInt64, isPrivate: Bool, configuration: WKWebViewConfiguration) {
         self.id = id

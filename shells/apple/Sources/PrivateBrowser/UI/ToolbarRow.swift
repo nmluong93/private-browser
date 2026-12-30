@@ -115,7 +115,7 @@ private struct ShieldsPanel: View {
             if let tab = browser.active, let url = tab.url, let host = displayHost(url: url) {
                 Text(host).font(.headline)
                 if tab.private {
-                    Text("Shields are always on in private tabs.")
+                    Text("To change shields for this site, open it in a normal tab.")
                 } else if let status = browser.shields(tab.id), status.canToggle {
                     Toggle("Block ads and trackers here", isOn: Binding(
                         get: { status.enabled },

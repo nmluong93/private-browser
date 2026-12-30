@@ -143,7 +143,6 @@ final class Browser {
     private func startShields(_ core: BrowserCore) async {
         if await blocker.restore() { engine.releaseLoads() }
         await prepareRules(core)
-        engine.releaseLoads()
     }
 
     /// Compile the lists the settings ask for. A newer call wins.
@@ -164,6 +163,7 @@ final class Browser {
         guard mine == rulesWanted else { return }
         shieldsFailed = !(installed && inForce)
         shieldsUpdating = false
+        engine.releaseLoads()
     }
 
     private func watchMemory() {
@@ -358,7 +358,7 @@ final class Browser {
     func onBackground() {
         guard let core, !core.policy().clearOnExit else { return }
         let session = core.exportSession()
-        Task { try? await storage.save(.session, session) }
+        storage.saveSoon(.session, session)
     }
 
     /// The user quits. Returns when everything is saved or erased.
@@ -379,7 +379,7 @@ final class Browser {
         guard let core else { return }
         let settings = core.exportSettings()
         revision += 1
-        Task { try? await storage.save(.settings, settings) }
+        storage.saveSoon(.settings, settings)
     }
 
     func say(_ text: String) { notice = Notice(text: text) }
@@ -426,9 +426,7 @@ extension Browser: EngineEvents {
             redrawPlanned = false
             refresh()
             let visits = core.takeHistoryUpdates()
-            if !visits.isEmpty {
-                Task { _ = try? await storage.withData { try $0.record(updates: visits) } }
-            }
+            if !visits.isEmpty { storage.recordSoon(visits) }
         }
     }
 
@@ -440,9 +438,9 @@ extension Browser: EngineEvents {
         later { self.dispatch(.openTab(url: url, private: isPrivate)) }
     }
 
-    func onExternalLink(tab: UInt64, url: URL) {
-        guard tab == snapshot.active else { return }
-        Task { await dialogs.openOtherApp(url, private: isPrivate) }
+    func onExternalLink(tab: UInt64, url: URL) async -> Bool {
+        guard tab == snapshot.active else { return false }
+        return await dialogs.openOtherApp(url, private: isPrivate)
     }
 
     func cleanLink(tab: UInt64, url: String, source: String) -> String? {

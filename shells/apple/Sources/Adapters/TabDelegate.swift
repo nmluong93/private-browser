@@ -5,15 +5,20 @@ import WebKit
 /// What a page asks of the app's window.
 @MainActor
 public protocol PageHost: AnyObject {
-    func alert(tab: UInt64, message: String, canMute: Bool) async -> Bool
-    func confirm(tab: UInt64, message: String, canMute: Bool) async -> (ok: Bool, mute: Bool)
-    func prompt(tab: UInt64, message: String, initial: String?, canMute: Bool) async
-        -> (text: String?, mute: Bool)
+    // `frame` is the site of the frame that speaks, nil for the page itself.
+    func alert(tab: UInt64, frame: String?, message: String, canMute: Bool) async -> Bool
+    func confirm(tab: UInt64, frame: String?, message: String, canMute: Bool) async
+        -> (ok: Bool, mute: Bool)
+    func prompt(tab: UInt64, frame: String?, message: String, initial: String?, canMute: Bool)
+        async -> (text: String?, mute: Bool)
     func chooseFiles(tab: UInt64, several: Bool, folders: Bool) async -> [URL]?
     func signIn(tab: UInt64, host: String, secure: Bool) async -> URLCredential?
     func mayCapture(tab: UInt64, kinds: [PermissionKind]) async -> Bool
     /// Takes over a file the page sends.
     func onDownload(_ download: WKDownload, tab: UInt64)
+    /// The page now fills the screen: say so, or it could draw a false
+    /// address bar.
+    func onFullScreen(tab: UInt64, on screen: NSScreen?)
 }
 
 /// Turns WebKit's callbacks for one tab into engine events.
@@ -39,8 +44,12 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
             guard let title = me.tab.view.title, !title.isEmpty, !me.tab.failed else { return }
             me.engine.report(.titleChanged(tab: me.tab.id, title: title))
         }
-        watch(\.canGoBack) { $0.engine.reportHistory($0.tab) }
-        watch(\.canGoForward) { $0.engine.reportHistory($0.tab) }
+        watch(\.canGoBack) { $0.historyMoved() }
+        watch(\.canGoForward) { $0.historyMoved() }
+        watch(\.fullscreenState) { me in
+            guard me.tab.view.fullscreenState == .enteringFullscreen else { return }
+            me.engine.host?.onFullScreen(tab: me.tab.id, on: me.tab.view.window?.screen)
+        }
         watch(\.url) { me in
             // WebKit changes this first, then tells that a load started:
             // look after that.
@@ -62,14 +71,27 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         })
     }
 
-    /// The page changed its own address without a load. `url` also changes
-    /// to an address that is only loading, which must never be shown over
-    /// the old page: accept nothing outside the page's origin.
+    private func historyMoved() {
+        engine.reportHistory(tab)
+        pageMovedItself()
+    }
+
+    /// The page may have changed its own address without a load. The view's
+    /// `url` also changes to an address that is only loading, which must
+    /// never be shown over the old page: ask the page itself, and accept
+    /// nothing outside its origin.
     private func pageMovedItself() {
-        guard !tab.provisional, !tab.failed, let page = tab.pageUrl, let now = tab.view.url,
-            now != page, sameOrigin(now, page)
+        guard !tab.provisional, !tab.failed, tab.pageUrl != nil, tab.view.url != tab.pageUrl
         else { return }
-        show(now)
+        tab.view.evaluateJavaScript("location.href", in: nil, in: .defaultClient) {
+            [weak self] result in
+            guard let self, !self.tab.provisional, !self.tab.failed,
+                let page = self.tab.pageUrl, case .success(let value) = result,
+                let now = (value as? String).flatMap(URL.init(string:)),
+                now != page, sameOrigin(now, page)
+            else { return }
+            self.show(now)
+        }
     }
 
     private func show(_ url: URL) {
@@ -107,13 +129,24 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         guard let url = action.request.url else { return .cancel }
         // A new window: decided in createWebViewWith.
         guard let frame = action.targetFrame else { return .allow }
-        if action.shouldPerformDownload { return frameMayLoad(url) ? .download : .cancel }
+        if action.shouldPerformDownload {
+            let safe = mayDownload(
+                url, httpsOnly: engine.httpsOnly, httpAllowedHost: tab.httpHost
+            )
+            return safe ? .download : .cancel
+        }
         guard frame.isMainFrame else { return frameMayLoad(url) ? .allow : .cancel }
 
         let address = url.absoluteString
         let fromCore = tab.awaitingStart && address == tab.requestedUrl
         // Before the page shows, only a server sends it elsewhere.
         let redirect = tab.provisional && !tab.awaitingStart
+        // Back to a page the user chose to open without HTTPS.
+        if action.navigationType == .backForward, url.scheme == "http",
+            let host = url.host()?.lowercased(), tab.httpChosen.contains(host)
+        {
+            tab.httpHost = host
+        }
         let sorted = sortMainLoad(
             url: url,
             fromCore: fromCore,
@@ -141,11 +174,23 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
             // itself: "open without security" starts from it.
             fail(secureAddress(url), .httpsUnavailable)
         case .externalApp:
-            engine.events?.onExternalLink(tab: tab.id, url: url)
+            openOtherApp(url)
         case .refuse:
             break
         }
         return .cancel
+    }
+
+    /// Pages can click their own links, so the user is asked each time, and
+    /// a page that got a no may not ask again.
+    private func openOtherApp(_ url: URL) {
+        guard !tab.appQuestion, let events = engine.events else { return }
+        tab.appQuestion = true
+        let page = tab.commits
+        Task { [tab] in
+            let opened = await events.onExternalLink(tab: tab.id, url: url)
+            if opened || tab.commits != page { tab.appQuestion = false }
+        }
     }
 
     func webView(
@@ -186,14 +231,22 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         guard passwords.contains(space.authenticationMethod) else {
             return completionHandler(.performDefaultHandling, nil)
         }
+        if challenge.previousFailureCount == 0,
+            let known = engine.signIn(for: space, isPrivate: tab.isPrivate)
+        {
+            return completionHandler(.useCredential, known)
+        }
         guard challenge.previousFailureCount < 3, let host = engine.host else {
             return completionHandler(.cancelAuthenticationChallenge, nil)
         }
         let id = tab.id
+        let engine = engine
+        let isPrivate = tab.isPrivate
         Task {
             let answer = await host.signIn(
                 tab: id, host: space.host, secure: space.receivesCredentialSecurely
             )
+            if let answer { engine.remember(answer, for: space, tab: id, isPrivate: isPrivate) }
             completionHandler(answer == nil ? .cancelAuthenticationChallenge : .useCredential, answer)
         }
     }
@@ -220,6 +273,8 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
         tab.currentLoad = navigation
         tab.provisional = false
+        tab.commits += 1
+        tab.appQuestion = false
         tab.dialogs = 0
         tab.dialogsMuted = false
         if let url = webView.url { show(url) }
@@ -262,6 +317,12 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
     }
 }
 
+/// The site of a frame inside the page; nil for the page itself.
+@MainActor
+private func speaker(_ frame: WKFrameInfo) -> String? {
+    frame.isMainFrame ? nil : frame.securityOrigin.host
+}
+
 // MARK: - Windows, dialogs, files and devices
 
 extension TabDelegate: WKUIDelegate {
@@ -280,7 +341,7 @@ extension TabDelegate: WKUIDelegate {
                 httpAllowedHost: nil
             ) == .externalApp
         {
-            engine.events?.onExternalLink(tab: tab.id, url: url)
+            openOtherApp(url)
         }
         return nil
     }
@@ -291,7 +352,9 @@ extension TabDelegate: WKUIDelegate {
     ) {
         guard let host = nextDialog() else { return completionHandler() }
         Task { [tab] in // closed tabs must stay valid until the answer
-            let mute = await host.alert(tab: tab.id, message: message, canMute: tab.dialogs > 1)
+            let mute = await host.alert(
+                tab: tab.id, frame: speaker(frame), message: message, canMute: tab.dialogs > 1
+            )
             tab.dialogsMuted = mute
             completionHandler()
         }
@@ -303,7 +366,9 @@ extension TabDelegate: WKUIDelegate {
     ) {
         guard let host = nextDialog() else { return completionHandler(false) }
         Task { [tab] in
-            let a = await host.confirm(tab: tab.id, message: message, canMute: tab.dialogs > 1)
+            let a = await host.confirm(
+                tab: tab.id, frame: speaker(frame), message: message, canMute: tab.dialogs > 1
+            )
             tab.dialogsMuted = a.mute
             completionHandler(a.ok)
         }
@@ -317,7 +382,8 @@ extension TabDelegate: WKUIDelegate {
         guard let host = nextDialog() else { return completionHandler(nil) }
         Task { [tab] in
             let a = await host.prompt(
-                tab: tab.id, message: prompt, initial: defaultText, canMute: tab.dialogs > 1
+                tab: tab.id, frame: speaker(frame), message: prompt, initial: defaultText,
+                canMute: tab.dialogs > 1
             )
             tab.dialogsMuted = a.mute
             completionHandler(a.text)

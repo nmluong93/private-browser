@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // macOS would offer tabs of its own and keep window titles on disk.
         NSWindow.allowsAutomaticWindowTabbing = false
+        Storage.keepWebsiteDataOutOfBackups()
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
     }
 

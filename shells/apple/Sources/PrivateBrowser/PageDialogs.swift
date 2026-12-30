@@ -10,6 +10,7 @@ import WebKit
 final class PageDialogs: NSObject {
     weak var browser: Browser?
     weak var window: NSWindow?
+    private var askingToSave = false
 
     private func site(_ tab: UInt64) -> String? {
         guard let browser, browser.snapshot.active == tab, let url = browser.engine.pageUrl(tab)
@@ -22,26 +23,36 @@ final class PageDialogs: NSObject {
         return await alert.beginSheetModal(for: window)
     }
 
-    private func pageAlert(_ site: String, _ message: String, canMute: Bool) -> NSAlert {
+    private func pageAlert(_ site: String, _ frame: String?, _ message: String, canMute: Bool)
+        -> NSAlert
+    {
         let alert = NSAlert()
-        alert.messageText = String(localized: "\(site) says")
+        alert.messageText = switch frame {
+        case nil: String(localized: "\(site) says")
+        case "": String(localized: "Something embedded in \(site) says")
+        case let frame?: String(localized: "\(frame), embedded in \(site), says")
+        }
         alert.informativeText = String(message.prefix(2_000))
         alert.showsSuppressionButton = canMute
         alert.suppressionButton?.title = String(localized: "Don’t let this page show more messages")
         return alert
     }
 
-    /// A question with a safe answer first.
-    private func ask(_ title: String, _ detail: String, yes: String, destructive: Bool = false)
-        async -> Bool
-    {
+    /// A question that Return never answers with yes: a page may raise it
+    /// while the user is typing.
+    private func ask(
+        _ title: String, _ detail: String, yes: String, destructive: Bool = false,
+        on other: NSWindow? = nil
+    ) async -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
         let button = alert.addButton(withTitle: yes)
-        alert.addButton(withTitle: String(localized: "Cancel"))
+        button.keyEquivalent = ""
         button.hasDestructiveAction = destructive
-        return await show(alert) == .alertFirstButtonReturn
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+        guard let other else { return await show(alert) == .alertFirstButtonReturn }
+        return await alert.beginSheetModal(for: other) == .alertFirstButtonReturn
     }
 
     // ---- the app's own questions
@@ -55,56 +66,59 @@ final class PageDialogs: NSObject {
     }
 
     func confirmShorterHistory() async -> Bool {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Delete older pages?")
-        alert.informativeText = String(
-            localized: "Pages older than this will be deleted from your history now."
+        await ask(
+            String(localized: "Delete older pages?"),
+            String(localized: "Pages older than this will be deleted from your history now."),
+            yes: String(localized: "Delete older pages"), destructive: true,
+            on: NSApp.keyWindow // the settings window
         )
-        alert.addButton(withTitle: String(localized: "Delete older pages"))
-            .hasDestructiveAction = true
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        // Asked from the settings window.
-        guard let key = NSApp.keyWindow else { return alert.runModal() == .alertFirstButtonReturn }
-        return await alert.beginSheetModal(for: key) == .alertFirstButtonReturn
     }
 
-    func openOtherApp(_ url: URL, private isPrivate: Bool) async {
-        if isPrivate {
-            let ok = await ask(
-                String(localized: "Leave private browsing?"),
-                String(localized: "Another app will open this link and may remember it."),
-                yes: String(localized: "Open the App")
-            )
-            guard ok else { return }
-        }
-        if !NSWorkspace.shared.open(url) {
+    /// Returns whether the app was opened.
+    func openOtherApp(_ url: URL, private isPrivate: Bool) async -> Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             browser?.say(String(localized: "No app on this Mac can open that link."))
+            return false
         }
+        let name = FileManager.default.displayName(atPath: app.path)
+        // Who it goes to, without the text a page can put in the link.
+        let target = String(url.absoluteString.prefix { $0 != "?" }.prefix(200))
+        let ok = await ask(
+            String(localized: "Open \(name)?"),
+            isPrivate
+                ? target + "\n\n" + String(localized: "This leaves private browsing. The app may remember the link.")
+                : target,
+            yes: String(localized: "Open the App")
+        )
+        guard ok else { return false }
+        return NSWorkspace.shared.open(url)
     }
 }
 
 extension PageDialogs: PageHost {
-    func alert(tab: UInt64, message: String, canMute: Bool) async -> Bool {
+    func alert(tab: UInt64, frame: String?, message: String, canMute: Bool) async -> Bool {
         guard let site = site(tab) else { return false }
-        let alert = pageAlert(site, message, canMute: canMute)
+        let alert = pageAlert(site, frame, message, canMute: canMute)
         _ = await show(alert)
         return alert.suppressionButton?.state == .on
     }
 
-    func confirm(tab: UInt64, message: String, canMute: Bool) async -> (ok: Bool, mute: Bool) {
+    func confirm(tab: UInt64, frame: String?, message: String, canMute: Bool) async
+        -> (ok: Bool, mute: Bool)
+    {
         guard let site = site(tab) else { return (false, false) }
-        let alert = pageAlert(site, message, canMute: canMute)
+        let alert = pageAlert(site, frame, message, canMute: canMute)
         alert.addButton(withTitle: String(localized: "OK"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         let ok = await show(alert) == .alertFirstButtonReturn
         return (ok, alert.suppressionButton?.state == .on)
     }
 
-    func prompt(tab: UInt64, message: String, initial: String?, canMute: Bool) async
-        -> (text: String?, mute: Bool)
+    func prompt(tab: UInt64, frame: String?, message: String, initial: String?, canMute: Bool)
+        async -> (text: String?, mute: Bool)
     {
         guard let site = site(tab) else { return (nil, false) }
-        let alert = pageAlert(site, message, canMute: canMute)
+        let alert = pageAlert(site, frame, message, canMute: canMute)
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = initial ?? ""
         field.setAccessibilityLabel(String(localized: "Answer"))
@@ -145,7 +159,7 @@ extension PageDialogs: PageHost {
         alert.addButton(withTitle: String(localized: "Cancel"))
         guard await show(alert) == .alertFirstButtonReturn else { return nil }
         return URLCredential(
-            user: user.stringValue, password: password.stringValue, persistence: .forSession
+            user: user.stringValue, password: password.stringValue, persistence: .none
         )
     }
 
@@ -157,7 +171,7 @@ extension PageDialogs: PageHost {
     }
 
     private func allows(_ kind: PermissionKind, tab: UInt64) async -> Bool {
-        guard let browser, let core = browser.core, let url = browser.engine.pageUrl(tab),
+        guard let browser, browser.snapshot.active == tab, let core = browser.core, let url = browser.engine.pageUrl(tab),
             let prompt = try? core.permissionPrompt(tab: tab, permission: kind, pageUrl: url)
         else { return false }
         switch prompt {
@@ -194,7 +208,14 @@ extension PageDialogs: PageHost {
     }
 
     func onDownload(_ download: WKDownload, tab: UInt64) {
+        // Only for the page on screen, and one question at a time.
+        guard browser?.snapshot.active == tab else { return download.cancel { _ in } }
         download.delegate = self
+    }
+
+    func onFullScreen(tab: UInt64, on screen: NSScreen?) {
+        guard let site = site(tab), let screen = screen ?? NSScreen.main else { return }
+        FullScreenNotice.show(String(localized: "\(site) fills the screen. Press Esc to leave."), on: screen)
     }
 }
 
@@ -203,6 +224,8 @@ extension PageDialogs: WKDownloadDelegate {
         _ download: WKDownload, decideDestinationUsing response: URLResponse,
         suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void
     ) {
+        guard !askingToSave else { return completionHandler(nil) }
+        askingToSave = true
         let name = DownloadName.clean(suggestedFilename)
         let from = response.url.flatMap { displayHost(url: $0.absoluteString) } ?? ""
         Task {
@@ -210,12 +233,27 @@ extension PageDialogs: WKDownloadDelegate {
                 String(localized: "Download “\(name)”?"), from,
                 yes: String(localized: "Download")
             )
+            askingToSave = false
             let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             guard ok, let folder else { return completionHandler(nil) }
             browser?.say(Words.downloading)
             completionHandler(DownloadName.free(name, in: folder))
         }
     }
+
+    func download(
+        _ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        decisionHandler: @escaping @MainActor (WKDownload.RedirectPolicy) -> Void
+    ) {
+        // A secure download stays secure.
+        let secure = request.url?.scheme?.lowercased() == "https"
+        let was = response.url?.scheme?.lowercased() == "https"
+        let strict = browser?.policy.httpsOnly ?? true
+        decisionHandler(secure || (!was || !strict) && request.url.map(isHttp) == true ? .allow : .cancel)
+    }
+
+    private func isHttp(_ url: URL) -> Bool { url.scheme?.lowercased() == "http" }
 
     func downloadDidFinish(_ download: WKDownload) {
         browser?.say(Words.downloaded)

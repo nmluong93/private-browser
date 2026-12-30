@@ -136,6 +136,62 @@ final class BrowsingTests: XCTestCase {
         XCTAssertEqual(browser.active?.url, site.address + "/")
     }
 
+    func test_regression_a_stopped_load_leaves_no_address_over_the_old_page() async throws {
+        try await openSite()
+        let tab = browser.snapshot.active!
+        browser.submit(site.address + "/slow")
+        try await until("the load hangs") { self.site.requests.contains("/slow") }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(browser.engine.pageUrl(tab), site.address + "/")
+        browser.dispatch(.stop(tab: tab))
+        try await until("the load ends") { self.browser.active?.loading == false }
+        XCTAssertEqual(browser.engine.pageUrl(tab), site.address + "/")
+    }
+
+    func test_regression_a_load_within_the_page_ends() async throws {
+        try await openSite()
+        browser.submit(site.address + "/#next")
+        try await until("the address follows") {
+            self.browser.active?.url == self.site.address + "/#next"
+                && self.browser.active?.loading == false
+        }
+        _ = try await js("document.getElementById('next').click()")
+        try await until("later loads still end") {
+            self.browser.active?.title == "Next" && self.browser.active?.loading == false
+        }
+    }
+
+    func test_back_within_a_page_shows_the_earlier_address() async throws {
+        try await openSite()
+        _ = try await js("history.pushState({}, '', '/app/1'); 1")
+        try await until("the address follows") {
+            self.browser.active?.url == self.site.address + "/app/1"
+        }
+        browser.dispatch(.goBack(tab: browser.snapshot.active!))
+        try await until("the first address is back") {
+            self.browser.active?.url == self.site.address + "/"
+        }
+    }
+
+    func test_regression_a_site_password_is_forgotten_by_a_burn() async throws {
+        let engine = browser.engine
+        browser.newTab(private: false)
+        let tab = browser.snapshot.active!
+        let space = URLProtectionSpace(
+            host: "a.example", port: 443, protocol: "https", realm: "r",
+            authenticationMethod: NSURLAuthenticationMethodHTTPBasic
+        )
+        let answer = URLCredential(user: "u", password: "p", persistence: .none)
+        engine.remember(answer, for: space, tab: tab, isPrivate: false)
+        XCTAssertNotNil(engine.signIn(for: space, isPrivate: false))
+        XCTAssertNil(engine.signIn(for: space, isPrivate: true))
+        await browser.burn()
+        XCTAssertNil(engine.signIn(for: space, isPrivate: false))
+        // Answered after the tab went.
+        engine.remember(answer, for: space, tab: tab, isPrivate: false)
+        XCTAssertNil(engine.signIn(for: space, isPrivate: false))
+    }
+
     func test_a_page_can_change_its_own_address() async throws {
         try await openSite()
         _ = try await js("history.pushState({}, '', '/app/1'); 1")

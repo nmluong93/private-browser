@@ -12,7 +12,8 @@ public protocol EngineEvents: AnyObject {
     /// A page opens `url` in a new tab.
     func onNewTabRequested(url: String, private: Bool)
     /// A phone or mail link clicked in `tab`.
-    func onExternalLink(tab: UInt64, url: URL)
+    /// Asks the user first. Returns whether it was opened.
+    func onExternalLink(tab: UInt64, url: URL) async -> Bool
     /// The address to load instead of `url`, if tracking codes come off it.
     func cleanLink(tab: UInt64, url: String, source: String) -> String?
 }
@@ -26,6 +27,15 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
     @MainActor var httpsOnly = true
     /// Loads wait here until request blocking is in place.
     @MainActor private var heldLoads: [@MainActor () -> Void]? = []
+
+    /// Site passwords typed since the start. WebKit would keep them itself
+    /// until the app quits, even through a Burn.
+    @MainActor private var signIns: [SignIn: URLCredential] = [:]
+
+    private struct SignIn: Hashable {
+        let space: URLProtectionSpace
+        let isPrivate: Bool
+    }
 
     let blocker: ContentBlocker
     @MainActor public weak var events: EngineEvents?
@@ -84,7 +94,10 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
             tab.view.stopLoading()
             tab.view.removeFromSuperview()
             // The last private tab takes its cookies with it.
-            if tab.isPrivate, !tabs.values.contains(where: \.isPrivate) { privateStore = nil }
+            if tab.isPrivate, !tabs.values.contains(where: \.isPrivate) {
+                privateStore = nil
+                signIns = signIns.filter { !$0.key.isPrivate }
+            }
         }
     }
 
@@ -94,6 +107,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
                 throw AdapterError.Platform(reason: "address")
             }
             tab.httpHost = address.scheme == "http" ? address.host()?.lowercased() : nil
+            if let host = tab.httpHost { tab.httpChosen.insert(host) }
             load(address, in: tab)
         }
     }
@@ -126,6 +140,9 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
                 load(url, in: tab)
             } else if tab.view.url != nil {
                 tab.view.reload()
+            } else if let url = tab.url.flatMap(URL.init(string:)) {
+                // The first load here was stopped.
+                load(url, in: tab)
             }
         }
     }
@@ -134,6 +151,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
         try onTab(id) { tab in
             tab.awaitingStart = false
             tab.requestedUrl = nil
+            if !tab.failed, let page = tab.pageUrl { tab.url = page.absoluteString }
             tab.view.stopLoading()
         }
     }
@@ -152,6 +170,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
 
     public func clearWebsiteData() throws {
         MainActor.assumeIsolated {
+            signIns = [:]
             lastClear = Task { @MainActor in
                 await WKWebsiteDataStore.default().removeData(
                     ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast
@@ -163,6 +182,7 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
     public func clearSiteData(site: String) throws {
         let domain = registrableDomain(site: site)
         MainActor.assumeIsolated {
+            signIns = [:]
             lastClear = Task { @MainActor in
                 let store = WKWebsiteDataStore.default()
                 let types = WKWebsiteDataStore.allWebsiteDataTypes()
@@ -228,7 +248,29 @@ public final class WebKitEngine: EngineAdapter, @unchecked Sendable {
     }
 
     @MainActor
+    func signIn(for space: URLProtectionSpace, isPrivate: Bool) -> URLCredential? {
+        signIns[SignIn(space: space, isPrivate: isPrivate)]
+    }
+
+    @MainActor
+    func remember(_ c: URLCredential, for space: URLProtectionSpace, tab: UInt64, isPrivate: Bool) {
+        // Closed, perhaps by a Burn, while the user typed.
+        guard tabs[tab] != nil else { return }
+        signIns[SignIn(space: space, isPrivate: isPrivate)] = c
+    }
+
+    @MainActor
     private func load(_ url: URL, in tab: WebKitTab) {
+        if heldLoads == nil, !tab.failed, !tab.mustLoad, !tab.provisional, let page = tab.pageUrl,
+            isSameDocument(url, page)
+        {
+            // WebKit only scrolls, and reports no load.
+            tab.awaitingStart = false
+            tab.requestedUrl = nil
+            tab.view.load(URLRequest(url: url))
+            report(.loadFinished(tab: tab.id))
+            return
+        }
         // As WebKit writes it, to know the load again.
         tab.requestedUrl = url.absoluteString
         tab.url = url.absoluteString
