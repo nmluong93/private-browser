@@ -9,6 +9,7 @@ set -euo pipefail
 app=app.privatebrowser
 text="$1"
 mkdir -p /tmp/device
+IFS=x read -r width height < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n 1)
 
 # Tap the middle of the first thing on screen with this text or label.
 tap() {
@@ -25,9 +26,13 @@ tap() {
       sleep 2
       return
     fi
+    # Perhaps further down in the menu.
+    adb shell input swipe $((width / 2)) $((height * 8 / 10)) $((width / 2)) $((height * 4 / 10)) 400
     sleep 2
   done
-  echo "burn: FAIL. \"$1\" is not on screen." >&2
+  adb exec-out screencap -p > /tmp/device/burn-menu.png || true
+  echo "burn: FAIL. \"$1\" is not on screen. It shows:" >&2
+  adb shell cat /data/local/tmp/ui.xml | grep -oE '(text|content-desc)="[^"]+"' >&2 || true
   exit 1
 }
 
