@@ -6,6 +6,11 @@ set -euo pipefail
 mkdir -p /tmp/device
 trap 'adb logcat -d > /tmp/device/logcat.txt || true' EXIT
 cd "$(dirname "$0")/../shells/android"
+traffic=../../scripts/android-traffic.sh
+adb root
+adb wait-for-device
+./gradlew -q :app:installDebug -Ppb.abis=x86_64
+$traffic watch
 if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
   # Name the failing tests in the job log, not only in the uploaded report.
   find app/build/outputs/androidTest-results -name 'TEST-*.xml' \
@@ -15,8 +20,11 @@ if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
     | grep -vE ' TestRunner|	at (org|androidx|kotlin)' | cut -c1-300 | tail -n 400 || true
   exit 1
 fi
+$traffic quiet
 
 ./gradlew -q :app:installDebug :app:installDebugAndroidTest -Ppb.abis=x86_64
+# Installed again, so perhaps as another user.
+$traffic watch
 # Two runs in new processes: the second is a relaunch, where Gecko starts
 # the extension in another way.
 quiet=regression_ads_are_blocked_after_a_long_look_at_the_start_page
@@ -29,5 +37,7 @@ done
 shot() { sleep "$1"; adb exec-out screencap -p > "/tmp/device/$2.png"; }
 adb shell am start -W -n app.privatebrowser/.MainActivity
 shot 8 start
+$traffic quiet
 adb shell am start -a android.intent.action.VIEW -d https://example.com/ -n app.privatebrowser/.MainActivity
 shot 15 page
+$traffic seen
