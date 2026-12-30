@@ -21,18 +21,14 @@ class LauncherIconTest {
     private fun shapes(path: Element) =
         path.getAttribute("android:pathData").count { it == 'z' }
 
-    /** Android paints this layer in one color, so only holes can be seen. */
+    /** Themed icons are painted in one color, so only holes can be seen. */
     @Test
-    fun the_themed_icon_cuts_the_keyhole_and_lines_out_of_the_globe() {
-        val path = paths("monochrome").single()
-        assertEquals("evenOdd", path.getAttribute("android:fillType"))
-        assertEquals("globe, both edges of the line, keyhole", 4, shapes(path))
-    }
-
-    @Test
-    fun the_color_icon_shows_its_background_through_the_keyhole() {
-        val globe = paths("foreground").first()
-        assertEquals("evenOdd", globe.getAttribute("android:fillType"))
-        assertEquals("globe, keyhole", 2, shapes(globe))
+    fun the_keyhole_and_map_lines_are_holes_in_every_icon() {
+        for (layer in listOf("foreground", "monochrome")) {
+            val path = paths(layer).single()
+            assertEquals(layer, "evenOdd", path.getAttribute("android:fillType"))
+            // The middle of the globe, its keyhole, and four pieces a side.
+            assertEquals(layer, 10, shapes(path))
+        }
     }
 }

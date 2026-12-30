@@ -1,11 +1,10 @@
-<!-- The keyhole is a hole: the icon's background shows through it.
-     Drawn from docs/brand/logo.svg. -->
+<!-- The keyhole and the map lines are holes: the icon's background shows
+     through them, also in themed icons. Drawn from docs/brand/logo.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="@color/icon_globe" android:fillType="evenOdd"
-        android:pathData="M29,54a25,25 0 1,0 50,0a25,25 0 1,0 -50,0z
-            M50.75,56.03A7.75,7.75 0 1,1 57.25,56.03L60.08,66Q60.38,67.5 58.88,67.5H49.12Q47.62,67.5 47.92,66z" />
-    <path android:fillColor="@color/icon_meridian" android:fillType="evenOdd"
-        android:pathData="M37.5,54a16.5,25 0 1,0 33,0a16.5,25 0 1,0 -33,0zM40.25,54a13.75,25 0 1,0 27.5,0a13.75,25 0 1,0 -27.5,0z" />
+        android:pathData="M40.75,54a13.25,25 0 1,0 26.5,0a13.25,25 0 1,0 -26.5,0zM50.75,56.03A7.75,7.75 0 1,1 57.25,56.03L60.08,66Q60.38,67.5 58.88,67.5H49.12Q47.62,67.5 47.92,66z
+            M54,29A25,25 0 0,0 32.42,41.38H40.62A15.5,25 0 0,1 54,29zM39.9,43.62H31.25A25,25 0 0,0 29.03,52.88H38.52A15.5,25 0 0,1 39.9,43.62zM38.52,55.12H29.03A25,25 0 0,0 31.25,64.38H39.9A15.5,25 0 0,1 38.52,55.12zM40.62,66.62H32.42A25,25 0 0,0 54,79A15.5,25 0 0,1 40.62,66.62z
+            M54,29A25,25 0 0,1 75.58,41.38H67.38A15.5,25 0 0,0 54,29zM68.1,43.62H76.75A25,25 0 0,1 78.97,52.88H69.48A15.5,25 0 0,0 68.1,43.62zM69.48,55.12H78.97A25,25 0 0,1 76.75,64.38H68.1A15.5,25 0 0,0 69.48,55.12zM67.38,66.62H75.58A25,25 0 0,1 54,79A15.5,25 0 0,0 67.38,66.62z" />
 </vector>
