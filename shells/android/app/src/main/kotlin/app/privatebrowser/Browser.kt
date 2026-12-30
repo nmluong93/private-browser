@@ -100,7 +100,8 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     /** Changes when settings or per-site choices do, to redraw them. */
     var revision by mutableIntStateOf(0)
         private set
-    private var pendingLink: String? = null
+    internal var pendingLink: String? = null
+        private set
 
     /** Everything is being erased and the process ends: start nothing new. */
     private var leaving = false
@@ -278,8 +279,10 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
             val planned = runCatching {
                 engineFiles.eraseBeforeNextStart(EngineFiles.Reason.BURN)
             }.isSuccess
-            page.cancelDownloads()
             val marked = runCatching { storage.withData { it.beginBurn() } }.getOrNull() != null
+            // Can take seconds, so only once both marks are on disk: the
+            // next start finishes the Burn if the app is closed meanwhile.
+            page.cancelDownloads()
             val burned = runCatching { snapshot = core.dispatch(BrowserCommand.Burn) }.isSuccess
             core.takeHistoryUpdates()
             finishBurn(core, burned)
@@ -351,7 +354,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
     /** The app may be stopped any time after this: save the open tabs. */
     fun onBackground() {
         val core = core ?: return
-        if (core.policy().clearOnExit) return
+        if (leaving || core.policy().clearOnExit) return
         val session = core.exportSession()
         scope.launch { runCatching { storage.save(SealedFileKind.SESSION, session) } }
     }

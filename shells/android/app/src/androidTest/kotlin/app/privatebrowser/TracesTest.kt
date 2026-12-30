@@ -1,14 +1,20 @@
 package app.privatebrowser
 
 import android.app.Application
+import android.content.ContentResolver
+import android.os.Bundle
+import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,6 +22,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mozilla.geckoview.WebResponse
 import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.LoadErrorKind
 
@@ -69,13 +76,51 @@ class TracesTest {
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
 
         val restarts = AtomicInteger()
+        val download = StalledDownload()
         instrumentation.runOnMainSync {
             browser.endProcess = { restarts.incrementAndGet() }
+            browser.page.download(Ask.Download("$normal.bin", download.response))
+        }
+        rule.waitUntil(WAIT_MS) { unfinished("$normal.bin") == 1 }
+        instrumentation.runOnMainSync {
             browser.burn()
+            browser.openLink(LINK)
         }
         rule.waitUntil(WAIT_MS) { restarts.get() > 0 }
+        // Closing the app while a download is being stopped must not bring
+        // the old tabs and history back.
+        assertEquals("Burn was on record before the wait", true, download.burnPending)
+        assertEquals("Burn left part of a download", 0, unfinished("$normal.bin"))
+        assertEquals("a link that arrived meanwhile is kept", LINK, browser.pendingLink)
         assertEquals("Burn left traces", emptyList<String>(), filesWith(normal))
         assertEquals("a private page left traces", emptyList<String>(), filesWith(private))
+    }
+
+    /** A download that sends nothing and does not even end when closed. */
+    private inner class StalledDownload : InputStream() {
+        @Volatile
+        var burnPending: Boolean? = null
+        val response = WebResponse.Builder("https://example.test/").body(this).build()
+
+        override fun read(): Int {
+            CountDownLatch(1).await()
+            return -1
+        }
+
+        override fun close() {
+            burnPending = runBlocking { browser.withData { it.burnPending() } }
+        }
+    }
+
+    private fun unfinished(name: String): Int {
+        val pending = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "_display_name = ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(name))
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        }
+        return app.contentResolver
+            .query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, null, pending, null)!!
+            .use { it.count }
     }
 
     private fun visit(mark: String, private: Boolean) {
@@ -124,6 +169,7 @@ class TracesTest {
 
     private companion object {
         const val WAIT_MS = 60_000L
+        const val LINK = "https://example.test/later"
 
         /** Gecko writes cookies and its cache a while after the page. */
         const val FLUSH_MS = 60_000L

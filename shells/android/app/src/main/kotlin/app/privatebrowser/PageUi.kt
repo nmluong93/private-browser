@@ -1,6 +1,7 @@
 package app.privatebrowser
 
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -47,7 +48,13 @@ class PageUi : PageHost {
     private var onFiles: ((List<Uri>) -> Unit)? = null
     private var onSystemAnswer: ((Boolean) -> Unit)? = null
 
-    private val downloads = HashMap<Job, WebResponse>()
+    private class Running(val response: WebResponse, val resolver: ContentResolver) {
+        /** Where it is saved, once that is known. */
+        @Volatile
+        var file: Uri? = null
+    }
+
+    private val downloads = HashMap<Job, Running>()
 
     var fullScreen by mutableStateOf(false)
     var ask by mutableStateOf<Ask?>(null)
@@ -157,6 +164,7 @@ class PageUi : PageHost {
     fun download(ask: Ask.Download) {
         val resolver = activity?.applicationContext?.contentResolver ?: return
         notice?.invoke(R.string.download_started)
+        val running = Running(ask.response, resolver)
         val job = main.launch {
             val saved = withContext(Dispatchers.IO) {
                 val values = ContentValues().apply {
@@ -165,6 +173,7 @@ class PageUi : PageHost {
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: return@withContext false
+                running.file = uri
                 val copied = runCatching {
                     checkNotNull(ask.response.body).use { from ->
                         checkNotNull(resolver.openOutputStream(uri)).use { from.copyTo(it) }
@@ -178,18 +187,30 @@ class PageUi : PageHost {
             }
             notice?.invoke(if (saved) R.string.download_done else R.string.download_failed)
         }
-        downloads[job] = ask.response
+        downloads[job] = running
         job.invokeOnCompletion { main.launch { downloads.remove(job) } }
     }
 
     /** Stop every download and delete what it has saved so far. */
     suspend fun cancelDownloads() {
         val running = downloads.toMap()
+        if (running.isEmpty()) return
         // Copying ends with an error once its source is closed.
         withContext(Dispatchers.IO) {
-            running.values.forEach { runCatching { it.body?.close() } }
+            running.values.forEach { runCatching { it.response.body?.close() } }
+            deleteUnfinished(running.values)
         }
         withTimeoutOrNull(CANCEL_MS) { running.keys.joinAll() }
+        // One that had only just begun, and does not end by itself.
+        withContext(Dispatchers.IO) { deleteUnfinished(running.values) }
+    }
+
+    private fun deleteUnfinished(running: Collection<Running>) {
+        val unfinished = "${MediaStore.Downloads.IS_PENDING} = 1"
+        for (download in running) {
+            val file = download.file ?: continue
+            runCatching { download.resolver.delete(file, unfinished, null) }
+        }
     }
 
     private fun fileName(response: WebResponse): String =
