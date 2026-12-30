@@ -9,8 +9,8 @@ import android.text.InputType
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
-import app.privatebrowser.ui.withoutLearning
 import android.widget.LinearLayout
+import app.privatebrowser.ui.withoutLearning
 import java.util.Calendar
 import java.util.Locale
 import org.mozilla.geckoview.AllowOrDeny
@@ -31,6 +31,9 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.TextPrompt
 
 /** The dialogs pages may open: alerts, menus, sign-in, dates and files. */
 class PagePrompts(private val page: PageUi) : PromptDelegate {
+    /** The user stays on the page, so the load that asked never starts. */
+    var onStay: (GeckoSession) -> Unit = {}
+
     override fun onAlertPrompt(session: GeckoSession, prompt: AlertPrompt) =
         show(session, prompt) { done ->
             setTitle(prompt.title).setMessage(prompt.message)
@@ -184,24 +187,24 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
     }
 
     override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: BeforeUnloadPrompt) =
-        show(session, prompt) { done ->
+        askToGo(session, prompt) { done ->
             setTitle(R.string.leave_title).setMessage(R.string.leave_message)
                 .setPositiveButton(R.string.leave_yes) { _, _ ->
-                    done(prompt.confirm(AllowOrDeny.ALLOW))
+                    done(AllowOrDeny.ALLOW)
                 }
                 .setNegativeButton(R.string.leave_no) { _, _ ->
-                    done(prompt.confirm(AllowOrDeny.DENY))
+                    done(AllowOrDeny.DENY)
                 }
         }
 
     override fun onRepostConfirmPrompt(session: GeckoSession, prompt: RepostConfirmPrompt) =
-        show(session, prompt) { done ->
+        askToGo(session, prompt) { done ->
             setTitle(R.string.resend_title).setMessage(R.string.resend_message)
                 .setPositiveButton(R.string.resend_yes) { _, _ ->
-                    done(prompt.confirm(AllowOrDeny.ALLOW))
+                    done(AllowOrDeny.ALLOW)
                 }
                 .setNegativeButton(android.R.string.cancel) { _, _ ->
-                    done(prompt.confirm(AllowOrDeny.DENY))
+                    done(AllowOrDeny.DENY)
                 }
         }
 
@@ -227,6 +230,29 @@ class PagePrompts(private val page: PageUi) : PromptDelegate {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         show()
+    }
+
+    /**
+     * A question whose "no", in any form, cancels a load. Gecko reports
+     * nothing then, and the tab would keep the address it never went to.
+     */
+    private fun askToGo(
+        session: GeckoSession,
+        prompt: PromptDelegate.BasePrompt,
+        build: AlertDialog.Builder.(done: (AllowOrDeny) -> Unit) -> Unit,
+    ): GeckoResult<PromptResponse> {
+        var goes = false
+        val result = show(session, prompt) { done ->
+            build { answer ->
+                goes = answer == AllowOrDeny.ALLOW
+                done(
+                    if (prompt is BeforeUnloadPrompt) prompt.confirm(answer)
+                    else (prompt as RepostConfirmPrompt).confirm(answer)
+                )
+            }
+        }
+        result.accept { if (!goes) onStay(session) }
+        return result
     }
 
     private fun show(

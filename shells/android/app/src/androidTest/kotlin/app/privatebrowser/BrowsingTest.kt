@@ -44,6 +44,7 @@ class BrowsingTest {
         site = LocalSite(
             mapOf(
                 "/" to ("text/html" to PAGE),
+                "/stay" to ("text/html" to STAY),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
@@ -145,6 +146,40 @@ class BrowsingTest {
     }
 
     @Test
+    fun regression_staying_on_a_page_brings_its_address_back() {
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.3")).use { silent ->
+            open(private = false, path = "/stay")
+            waitForTab { it.title == "stay" && !it.loading }
+            // Gecko lets a page ask only after a real touch.
+            val tab = waitForTab { touchPage(); it.title == "touched" }
+            val target = "https://127.0.0.3:${silent.localPort}/"
+            onMain { browser.dispatch(BrowserCommand.Navigate(tab.id, target)) }
+            rule.waitUntil(LOAD_MS) { clickInDialog(app.getString(R.string.leave_no)) }
+            val stayed = waitForTab { !it.loading }
+            assertTrue("shows ${stayed.url}", stayed.url.orEmpty().startsWith(site.address))
+            assertEquals(null, stayed.loadError)
+        }
+    }
+
+    private fun touchPage() {
+        val view = rule.activity.window.decorView
+        instrumentation.uiAutomation.executeShellCommand(
+            "input tap ${view.width / 2} ${view.height / 2}"
+        ).close()
+        Thread.sleep(500)
+    }
+
+    /** Dialogs of pages are Android's own, outside Compose. */
+    private fun clickInDialog(text: String): Boolean {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        val button = root.findAccessibilityNodeInfosByText(text)
+            .firstOrNull { it.isClickable } ?: return false
+        return button.performAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        )
+    }
+
+    @Test
     fun regression_a_private_tab_asks_before_another_app_opens() {
         onMain { browser.dispatch(BrowserCommand.OpenTab(null, true)) }
         val tab = checkNotNull(browser.snapshot.active)
@@ -225,6 +260,15 @@ class BrowsingTest {
               addEventListener("load", () => setTimeout(() => {
                 location.href = "http://" + location.search.slice(1) + "/";
               }, 500));
+            </script>
+        """.trimIndent()
+        /** Asks before the user leaves. */
+        val STAY = """
+            <!doctype html><meta charset="utf-8"><title>stay</title>
+            <body style="height: 100vh"><p>Hello</p>
+            <script>
+              addEventListener("click", () => { document.title = "touched"; });
+              addEventListener("beforeunload", (e) => e.preventDefault());
             </script>
         """.trimIndent()
         val PAGE = """
