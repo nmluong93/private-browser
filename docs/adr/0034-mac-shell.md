@@ -58,14 +58,14 @@ the Android shell (ADR 0029) cannot be repeated.
   asks before the first start, and asks for the Keychain again after each
   update, because it cannot tell that both versions come from us. A public
   release needs a Developer ID and notarization.
-
-There are no new dependencies.
 - **Dangerous sites are refused before WebKit asks for them** (ADR 0032):
   main pages, frames and downloads, redirects included.
 - **Other apps open only after a question**, since a page can click its own
   links. A page that got a no may not ask again.
 - **Site passwords live in memory here, not in WebKit**, which would keep them
   through a Burn.
+
+There are no new dependencies.
 
 ## Alternatives considered
 
