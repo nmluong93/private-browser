@@ -46,6 +46,11 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         }
         watch(\.canGoBack) { $0.historyMoved() }
         watch(\.canGoForward) { $0.historyMoved() }
+        watch(\.isLoading) { me in
+            guard !me.tab.view.isLoading, me.tab.awaitingStart else { return }
+            // Told before the callbacks of a load that did start.
+            DispatchQueue.main.async { [weak me] in me?.neverStarted() }
+        }
         watch(\.fullscreenState) { me in
             guard me.tab.view.fullscreenState == .enteringFullscreen else { return }
             me.engine.host?.onFullScreen(tab: me.tab.id, on: me.tab.view.window?.screen)
@@ -98,6 +103,14 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         tab.pageUrl = url
         tab.url = url.absoluteString
         engine.report(.urlChanged(tab: tab.id, url: url.absoluteString))
+    }
+
+    /// WebKit gave up on the core's load without a word, as it does for
+    /// ports it never connects to.
+    private func neverStarted() {
+        guard tab.awaitingStart, !tab.view.isLoading, tab.coreLoad != nil else { return }
+        tab.currentLoad = nil
+        fail(tab.requestedUrl, .other)
     }
 
     /// The error page stands under `url`, the address that failed.
@@ -294,10 +307,7 @@ final class TabDelegate: NSObject, WKNavigationDelegate {
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: any Error
     ) {
-        // An address WebKit refuses outright fails without having started.
-        let refused = tab.awaitingStart && navigation === tab.coreLoad
-        guard refused || navigation === tab.currentLoad else { return }
-        if refused { tab.currentLoad = navigation }
+        guard navigation === tab.currentLoad else { return }
         tab.provisional = false
         let error = error as NSError
         if isInterruption(error) { return ended(navigation) }
