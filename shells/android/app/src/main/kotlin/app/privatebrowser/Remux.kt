@@ -13,7 +13,8 @@ import java.nio.ByteBuffer
 /**
  * Puts the tracks of a downloaded stream into one ordinary file, without
  * touching picture or sound. Android's own media parsers read the files, in
- * a process of their own.
+ * a process of their own. Their reader of transport streams leaves out the
+ * one picture stored last: it waits for the next to know where that ends.
  */
 internal object Remux {
     private const val FIRST_BUFFER = 1024 * 1024
