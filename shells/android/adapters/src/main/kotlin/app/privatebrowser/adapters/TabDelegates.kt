@@ -62,6 +62,14 @@ class TabDelegates(
             if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
                 return GeckoResult.allow() // decided in onNewSession
             }
+            if (
+                !tab.movingInHistory &&
+                startedByPage(request.uri, tab.requestedUrl, request.isRedirect) &&
+                shields.refusesLeaving(tab, request.uri)
+            ) {
+                engine.events?.onPopupBlocked(tab.id, request.uri, tab.private)
+                return GeckoResult.deny()
+            }
             when (engine.sort(tab, request)) {
                 MainLoad.PROCEED -> {
                     // The page's own idea: the tab must not show the new
@@ -88,7 +96,7 @@ class TabDelegates(
         // without a link back to the page that opened it.
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
             if (uri.startsWith("https://") || uri.startsWith("http://")) {
-                shields.checkPopup(uri, (tab.pageUrl ?: tab.url).orEmpty()) { blocked ->
+                shields.checkPopup(tab, uri) { blocked ->
                     if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
                     else engine.events?.onNewTabRequested(uri, tab.private)
                 }
@@ -150,6 +158,7 @@ class TabDelegates(
         override fun onPageStart(session: GeckoSession, url: String) {
             tab.loading = url != "about:blank"
             if (!tab.loading) return
+            tab.tap = null // it was on the page before
             tab.awaitingStart = false
             tab.failed = false
             tab.mustLoad = false

@@ -61,6 +61,10 @@ class BrowsingTest {
                 "/" to ("text/html" to PAGE),
                 "/stay" to ("text/html" to STAY),
                 "/links" to ("text/html" to LINKS),
+                "/window" to ("text/html" to AD_WINDOW),
+                "/hijack" to ("text/html" to HIJACK),
+                "/close" to ("text/html" to CLOSE),
+                "/away" to ("text/html" to AWAY),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
@@ -134,6 +138,44 @@ class BrowsingTest {
         // On failure the title tells a lost tap from a lost tab.
         waitForTab { browser.snapshot.tabs.size == tabs + 1 }
         assertEquals(null, browser.notice?.refused)
+    }
+
+    @Test
+    fun regression_an_empty_ad_window_over_the_page_goes_away() {
+        open(private = false, path = "/window")
+        waitForTab { it.title == "window none" }
+    }
+
+    @Test
+    fun regression_a_tap_on_the_page_opens_no_other_site() {
+        refusesTap("/hijack")
+    }
+
+    @Test
+    fun regression_a_close_button_does_not_lead_to_the_ad() {
+        refusesTap("/close")
+    }
+
+    @Test
+    fun a_link_to_another_site_opens_in_a_new_tab() {
+        open(private = false, path = "/away")
+        waitForTab { it.title == "away" && !it.loading }
+        val tabs = browser.snapshot.tabs.size
+        tapPage()
+        rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
+        assertEquals(null, browser.notice?.refused)
+    }
+
+    private fun refusesTap(path: String) {
+        open(private = false, path = path)
+        waitForTab { it.title == path && !it.loading }
+        val tabs = browser.snapshot.tabs.size
+        tapPage()
+        rule.waitUntil(LOAD_MS) { browser.notice?.refused != null }
+        assertEquals("$OTHER_SITE/", browser.notice?.refused?.url)
+        Thread.sleep(500) // time for a wrong load to start
+        assertEquals(tabs, browser.snapshot.tabs.size)
+        assertEquals(site.address + path, waitForTab { true }.url)
     }
 
     @Test
@@ -458,6 +500,43 @@ class BrowsingTest {
               };
               addEventListener("load", check);
             </script>
+        """.trimIndent()
+        /** Nobody answers there. */
+        const val OTHER_SITE = "http://127.0.0.3:9"
+        /** The ad's picture does not load; its close button is in its link. */
+        val AD_WINDOW = """
+            <!doctype html><meta charset="utf-8"><title>window</title>
+            <p>Hello</p>
+            <div id="ad" style="position: fixed; inset: 0; z-index: 9999">
+              <a href="$OTHER_SITE/"><img src="$OTHER_SITE/ad.png"><b class="close">x</b></a>
+            </div>
+            <script>
+              setInterval(() => {
+                document.title = "window " + getComputedStyle(document.getElementById("ad")).display;
+              }, 200);
+            </script>
+        """.trimIndent()
+        val HIJACK = """
+            <!doctype html><meta charset="utf-8"><title>/hijack</title>
+            <style>html, body { height: 100% }</style>
+            <body onclick="window.open('$OTHER_SITE/')">
+        """.trimIndent()
+        /** Any place that is tapped is on a close button. */
+        val CLOSE = """
+            <!doctype html><meta charset="utf-8"><title>/close</title>
+            <meta name="viewport" content="width=device-width">
+            <style>
+              body { margin: 0; display: flex; flex-wrap: wrap }
+              i { width: 60px; height: 60px }
+            </style>
+            <script>
+              for (let n = 0; n < 200; n++) document.write('<i class="close-btn">x</i>');
+              addEventListener("click", () => { location.href = "$OTHER_SITE/"; });
+            </script>
+        """.trimIndent()
+        val AWAY = """
+            <!doctype html><meta charset="utf-8"><title>away</title>
+            <a href="$OTHER_SITE/" target="_blank" style="display: block; height: 2000px">Away</a>
         """.trimIndent()
         val LINKS = """
             <!doctype html><meta charset="utf-8"><title>links</title>

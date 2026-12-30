@@ -92,6 +92,16 @@
     const page = parse(text);
     if (!page) return;
     addCss(page.css);
+    if (page.overlays) {
+      const overlays = new Overlays((facts) =>
+        send({ type: "overlay", ...facts }).then((answer) => answer === true)
+      );
+      guard.overlays = overlays;
+      browser.runtime.onMessage.addListener((message) => {
+        if (message && typeof message.blockedFrame === "string") overlays.frameBlocked(message.blockedFrame);
+      });
+      overlays.start();
+    }
     const rules = page.steps?.length > 0 ? new ProceduralRules(page.steps) : null;
     if (!page.generic && !rules) return;
     const start = () => watch(page.generic, rules);

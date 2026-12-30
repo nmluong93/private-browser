@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Ads that cover the page and taps turned against the user (ADR 0034). New
+  `Tap`, `Overlay`, `SharedMatcher::refuses_tab`, `refuses_leaving` and
+  `is_ad_overlay`, and `PageCosmetics::overlays`. FFI: `TapInfo`,
+  `OverlayInfo`, the same methods on `RequestMatcher`, and
+  `PageCosmetics::overlays`. **Breaking:** code that builds `PageCosmetics`
+  field by field needs `overlays`.
 - Video downloads (ADR 0031). New `Core::note_media` (`MediaReport`) and
   `Core::videos` (`FoundVideo`, `VideoAccess`, `VideoRequest`), and from the
   new crate `pb-media`: `Manifest`, `Quality`, `Plan`, `Piece`, `PieceKey`,

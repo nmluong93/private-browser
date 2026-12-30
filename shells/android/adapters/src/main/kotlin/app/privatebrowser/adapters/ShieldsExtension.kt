@@ -2,6 +2,7 @@ package app.privatebrowser.adapters
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.util.concurrent.Executors
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
@@ -134,7 +135,7 @@ class ShieldsExtension : ShieldsAdapter {
     }
 
     /** Run [work] on the worker once the rules are ready. */
-    private fun answer(work: (RequestAnswers) -> String): GeckoResult<Any> {
+    private fun answer(work: (RequestAnswers) -> Any): GeckoResult<Any> {
         val result = GeckoResult<Any>()
         val run = { ready: RequestAnswers? ->
             if (ready == null) {
@@ -152,14 +153,25 @@ class ShieldsExtension : ShieldsAdapter {
         return result
     }
 
-    /** Tell [decided] whether [opener]'s page may not open [url] in a new tab. */
-    internal fun checkPopup(url: String, opener: String, decided: (blocked: Boolean) -> Unit) {
+    /** Whether [tab]'s page may not go to [url] because of what was tapped. */
+    internal fun refusesLeaving(tab: GeckoTab, url: String): Boolean {
+        val tap = tab.tap?.takeIf { it.age() < PageTap.LEAVING_MS } ?: return false
+        val page = tab.pageUrl ?: return false
+        return runCatching { answers?.refusesLeaving(url, page, tap.info()) }.getOrNull() ?: false
+    }
+
+    /** Tell [decided] whether [tab]'s page may not open [url] in a new tab. */
+    internal fun checkPopup(tab: GeckoTab, url: String, decided: (blocked: Boolean) -> Unit) {
+        val opener = (tab.pageUrl ?: tab.url).orEmpty()
+        val tap = tab.tap?.takeIf { it.age() < PageTap.OPENING_MS }
+        val info = tap?.info()
+        tap?.opened = true
         val run = { ready: RequestAnswers? ->
             if (ready == null) {
                 decided(false)
             } else {
                 worker.execute {
-                    val blocked = runCatching { ready.blocksPopup(url, opener) }.getOrDefault(false)
+                    val blocked = runCatching { ready.blocksPopup(url, opener, info) }.getOrDefault(false)
                     main.post { decided(blocked) }
                 }
             }
@@ -260,7 +272,17 @@ class ShieldsExtension : ShieldsAdapter {
             message: Any,
             sender: WebExtension.MessageSender,
         ): GeckoResult<Any>? {
-            if (message !is JSONObject || !sender.isTopLevel) return null
+            if (message !is JSONObject) return null
+            if (message.optString("type") == "tap") {
+                // From any frame: a tap on a player lands in one.
+                tab.tap = PageTap(
+                    link = message.optString("link").ifEmpty { null },
+                    closes = message.optBoolean("closes"),
+                    at = SystemClock.uptimeMillis(),
+                )
+                return null
+            }
+            if (!sender.isTopLevel) return null
             return when (message.optString("type")) {
                 "bind" -> {
                     val id = message.optInt("tab", -1)
@@ -280,10 +302,16 @@ class ShieldsExtension : ShieldsAdapter {
                     val state = cosmetics ?: return null
                     answer { it.names(state, message) }
                 }
+                "overlay" -> {
+                    val url = sender.url
+                    answer { it.isAdOverlay(url, message) }
+                }
                 else -> null
             }
         }
     }
+
+    private fun PageTap.age() = SystemClock.uptimeMillis() - at
 
     private companion object {
         const val APP = "shields"

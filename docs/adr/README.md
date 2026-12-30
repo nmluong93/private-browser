@@ -42,3 +42,4 @@ privacy default.
 | [0029](0029-android-shell.md) | The Android shell | Accepted |
 | [0030](0030-stronger-ad-blocking.md) | Stronger ad blocking: more lists, pop-ups and procedural hiding | Accepted |
 | [0031](0031-video-downloads.md) | Video downloads | Accepted |
+| [0034](0034-ad-windows-and-taps.md) | Ads that cover the page, and taps turned against the user | Accepted |
