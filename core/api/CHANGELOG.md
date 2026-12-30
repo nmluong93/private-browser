@@ -6,6 +6,14 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Warnings about dangerous sites (ADR 0032). New `SiteGuard` with
+  `load` and `refuses`, `Core::site_guard`, `Core::open_dangerous_site`,
+  `Error::NoSiteWarning`, `DangerousSites` and `MAX_OPENED_SITES`. FFI: the
+  same. `Command::Stop` also closes this warning when a page is behind it.
+  **Breaking:** exhaustive matches need `LoadError::DangerousSite`,
+  `ErrorAction::ReturnToPage` and `ErrorAction::OpenDangerousSite`.
+  Migration: load the list before the first page, ask `refuses` before every
+  main page and frame, and report `LoadFailed` with `DangerousSite`.
 - Light and dark theme. New `Theme`, `Core::theme` and
   `Core::set_theme`. Settings files gain an optional `"theme"` field;
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`

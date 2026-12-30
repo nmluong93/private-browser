@@ -97,7 +97,9 @@ fun SettingsScreen(browser: Browser, back: () -> Unit) = ListScreen(R.string.set
         }
         HorizontalDivider()
         Text(
-            stringResource(R.string.about, BuildConfig.VERSION_NAME),
+            stringResource(
+                R.string.about, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            ),
             Modifier.padding(Space.medium),
             style = MaterialTheme.typography.bodySmall,
         )

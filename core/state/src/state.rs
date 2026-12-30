@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pb_ports::{FindRequest, TabId};
+use pb_ports::{FindRequest, LoadError, TabId};
 
 use crate::{Command, Effect, Error, RestoredTab, Tab};
 use closed::ClosedTab;
@@ -255,6 +255,11 @@ impl BrowserState {
         }
         let tab = self.tab_mut(i);
         tab.loading = false;
+        if tab.load_error == Some(LoadError::DangerousSite) && tab.page_url().is_some() {
+            // The warning goes; the page behind it never left.
+            tab.load_error = None;
+            tab.show_page_address();
+        }
         if tab.load_not_shown() {
             tab.show_page_address();
         }

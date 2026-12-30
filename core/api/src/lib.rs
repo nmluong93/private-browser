@@ -24,6 +24,7 @@ mod report;
 mod session;
 mod settings;
 mod shields;
+mod site_guard;
 mod stats;
 mod zoom;
 
@@ -56,9 +57,9 @@ pub use pb_shields::{
     SharedMatcher, SiteExceptions, compile,
 };
 pub use pb_shields::{
-    ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_LIST_BYTES,
-    MAX_LISTS, MAX_PAGE_SCRIPT_BYTES, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys, VerifiedBundle,
-    bundle_body, bundle_signing_message, verify_bundle,
+    DangerousSites, ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES,
+    MAX_LIST_BYTES, MAX_LISTS, MAX_PAGE_SCRIPT_BYTES, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys,
+    VerifiedBundle, bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{
@@ -71,4 +72,5 @@ pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VER
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
+pub use site_guard::{MAX_OPENED_SITES, SiteGuard};
 pub use stats::{ProtectionStats, STATS_DAYS};

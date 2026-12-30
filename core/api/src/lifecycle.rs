@@ -116,6 +116,7 @@ impl Core {
                 self.stats.reset();
                 self.history.clear();
                 self.https.clear();
+                self.guard.forget_opened();
                 self.permissions.clear();
                 self.zoom.clear();
                 self.cleaned_links.clear();

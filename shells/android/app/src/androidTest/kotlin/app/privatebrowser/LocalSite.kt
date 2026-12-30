@@ -6,7 +6,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /** A small web site on the device itself, so tests need no network. */
-class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoCloseable {
+class LocalSite(
+    private val pages: Map<String, Pair<String, String>>,
+    /** Paths that answer with a redirect, and where to. */
+    private val redirects: Map<String, String> = emptyMap(),
+) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
     val requested = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<String>()
@@ -35,6 +39,13 @@ class LocalSite(private val pages: Map<String, Pair<String, String>>) : AutoClos
             ?: return
         requested += path
         headers += lines
+        redirects[path]?.let { target ->
+            client.getOutputStream().write(
+                "HTTP/1.1 302 Found\r\nLocation: $target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .toByteArray()
+            )
+            return
+        }
         val (type, body) = pages[path.substringBefore('?')] ?: ("text/plain" to "")
         val bytes = body.toByteArray()
         client.getOutputStream().apply {

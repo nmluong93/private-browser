@@ -45,6 +45,10 @@ its Kotlin bindings and downloads the pinned filter lists.
   rules, matching requests and storage run on their own threads.
 - Engine callbacks may arrive inside a core call: report them with
   `handleEngineEvent` and touch the core again only from a later message.
+- Ask `GeckoEngine.refuses` before any new way to load a page (ADR 0032).
+  `https://dangerous-site.test/` always shows the warning.
+- Never rename `android.yml` or lower its version-code offset: phones refuse
+  an older version code (ADR 0033).
 - GeckoView drops a JSON object sent as an answer to the extension without
   an error, and the page then waits forever: answer with JSON text.
 - Release builds are shrunk because that also removes GeckoView's log of page

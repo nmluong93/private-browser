@@ -18,6 +18,10 @@ Safe Browsing, Remote Settings, captive-portal and connectivity checks,
 prefetching, extension and DRM-module updates, and push. CI opens the app on
 an emulator and fails if it looks up a Mozilla or Safe Browsing host.
 
+The warnings about dangerous sites use a list inside the app ([0032](adr/0032-dangerous-site-warnings.md)):
+no address is sent anywhere to be checked, and the list changes only with a
+new version of the app.
+
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.
 Address-bar suggestions come from on-device history and bookmarks only.

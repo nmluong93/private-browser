@@ -13,6 +13,7 @@ import uniffi.pb_ffi.EngineCapabilitiesInfo
 import uniffi.pb_ffi.EngineEventInfo
 import uniffi.pb_ffi.EnginePrivacyInfo
 import uniffi.pb_ffi.FindRequestInfo
+import uniffi.pb_ffi.SiteGuardInterface
 import uniffi.pb_ffi.registrableDomain
 
 /** What the engine tells the app. All calls come on the main thread. */
@@ -44,6 +45,9 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
 
     /** Set before the first page loads. */
     var events: EngineEvents? = null
+
+    /** Knows the dangerous sites. Its list is ready before [releaseLoads]. */
+    var guard: SiteGuardInterface? = null
 
     /** The last deletion of website data; a Burn waits for it. */
     var lastClear: GeckoResult<Void>? = null
@@ -127,6 +131,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     private fun leaveError(tab: GeckoTab) {
         if (!tab.failed) return
         tab.failed = false
+        tab.refused = false
         tab.url = tab.pageUrl
     }
 
@@ -151,6 +156,7 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
     override fun stop(id: ULong) {
         val tab = tab(id)
         tab.awaitingStart = false
+        if (tab.refused) leaveError(tab)
         tab.session.stop()
     }
 
@@ -257,6 +263,10 @@ class GeckoEngine(private val runtime: GeckoRuntime, private val delegates: TabD
             httpsOnly = httpsOnly,
             httpAllowedHost = tab.httpHost,
         )
+
+    /** Whether [url] is a dangerous site the user has not chosen to open. */
+    internal fun refuses(tab: GeckoTab, url: String) =
+        guard?.refuses(url, tab.private) == true
 
     private fun whenProtected(load: () -> Unit) {
         val held = heldLoads ?: return load()

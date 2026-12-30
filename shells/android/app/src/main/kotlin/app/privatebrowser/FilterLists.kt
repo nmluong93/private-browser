@@ -7,8 +7,13 @@ import android.content.res.AssetManager
  * revision and checks their hashes; the app's signature covers them here.
  */
 object FilterLists {
+    private const val DANGEROUS = "dangerous-sites.bin"
     private const val DIR = "filters"
     private const val COOKIE_BANNERS = "-cookies.txt"
+
+    /** The phishing and malware sites, for `SiteGuard::load` (ADR 0032). */
+    fun dangerousSites(assets: AssetManager): ByteArray =
+        assets.open(DANGEROUS).use { it.readBytes() }
 
     fun load(assets: AssetManager, cookieBanners: Boolean): List<String> {
         val names = assets.list(DIR).orEmpty().filter {

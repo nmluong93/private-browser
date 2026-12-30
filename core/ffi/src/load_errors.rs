@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Failed page loads and the HTTPS-only fallback (ADR 0013).
 
+use std::sync::Arc;
+
 use pb_api::{self as api, TabId};
 
 use crate::{BrowserCore, BrowserError, BrowserSnapshot};
@@ -21,6 +23,8 @@ pub enum LoadErrorKind {
     InsecureConnection,
     /// The site has no working HTTPS.
     HttpsUnavailable,
+    /// A known phishing or malware site; the adapter refused to load it.
+    DangerousSite,
     /// Anything else.
     Other,
 }
@@ -35,6 +39,7 @@ impl From<api::LoadError> for LoadErrorKind {
             E::TimedOut => Self::TimedOut,
             E::InsecureConnection => Self::InsecureConnection,
             E::HttpsUnavailable => Self::HttpsUnavailable,
+            E::DangerousSite => Self::DangerousSite,
             E::Other => Self::Other,
         }
     }
@@ -50,6 +55,7 @@ impl From<LoadErrorKind> for api::LoadError {
             K::TimedOut => Self::TimedOut,
             K::InsecureConnection => Self::InsecureConnection,
             K::HttpsUnavailable => Self::HttpsUnavailable,
+            K::DangerousSite => Self::DangerousSite,
             K::Other => Self::Other,
         }
     }
@@ -66,6 +72,11 @@ pub enum ErrorActionKind {
     CloseTab,
     /// Call `BrowserCore::continue_over_http`. Never highlighted.
     ContinueOverHttp,
+    /// Dispatch `Stop`: the page behind the warning shows again. Label it
+    /// like `GoBack`.
+    ReturnToPage,
+    /// Call `BrowserCore::open_dangerous_site`. Never highlighted.
+    OpenDangerousSite,
 }
 
 impl From<api::ErrorAction> for ErrorActionKind {
@@ -75,6 +86,8 @@ impl From<api::ErrorAction> for ErrorActionKind {
             api::ErrorAction::GoBack => Self::GoBack,
             api::ErrorAction::CloseTab => Self::CloseTab,
             api::ErrorAction::ContinueOverHttp => Self::ContinueOverHttp,
+            api::ErrorAction::ReturnToPage => Self::ReturnToPage,
+            api::ErrorAction::OpenDangerousSite => Self::OpenDangerousSite,
         }
     }
 }
@@ -100,6 +113,30 @@ impl From<api::ErrorPage> for ErrorPageInfo {
     }
 }
 
+/// Knows the dangerous sites (ADR 0032). It never waits for the core, so
+/// engine callbacks may ask it at any time, on any thread.
+#[derive(uniffi::Object)]
+pub struct SiteGuard {
+    inner: api::SiteGuard,
+}
+
+#[uniffi::export]
+impl SiteGuard {
+    /// Use this list (`tools/lists/dangerous.py` makes it). Takes a few
+    /// milliseconds: call it on a background thread, before the first page
+    /// loads. On error the list in use stays.
+    pub fn load(&self, list: Vec<u8>) -> Result<(), BrowserError> {
+        Ok(self.inner.load(&list)?)
+    }
+
+    /// Whether to refuse loading `url` in a tab and report
+    /// `LoadErrorKind::DangerousSite`. Ask for the main page and for frames,
+    /// redirects included.
+    pub fn refuses(&self, url: String, private: bool) -> bool {
+        self.inner.refuses(&url, private)
+    }
+}
+
 #[uniffi::export]
 impl BrowserCore {
     /// The error page for a tab whose last load failed, or `None`.
@@ -114,6 +151,22 @@ impl BrowserCore {
         Ok(BrowserSnapshot::from(
             &self.lock().continue_over_http(TabId(tab))?,
         ))
+    }
+
+    /// Open the page behind a `DangerousSite` warning and stop warning about
+    /// that host for this session (in private or normal tabs only, like the
+    /// tab). Only on the user's tap on `OpenDangerousSite`.
+    pub fn open_dangerous_site(&self, tab: u64) -> Result<BrowserSnapshot, BrowserError> {
+        Ok(BrowserSnapshot::from(
+            &self.lock().open_dangerous_site(TabId(tab))?,
+        ))
+    }
+
+    /// The handle to ask before every page load.
+    pub fn site_guard(&self) -> Arc<SiteGuard> {
+        Arc::new(SiteGuard {
+            inner: self.lock().site_guard(),
+        })
     }
 }
 
@@ -131,6 +184,7 @@ mod tests {
             E::TimedOut,
             E::InsecureConnection,
             E::HttpsUnavailable,
+            E::DangerousSite,
             E::Other,
         ] {
             assert_eq!(api::LoadError::from(LoadErrorKind::from(e)), e);

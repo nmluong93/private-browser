@@ -69,8 +69,10 @@ impl Core {
         if !had_private || self.state.tabs().iter().any(|t| t.private) {
             return;
         }
-        // The private session ended: forget what it allowed over HTTP.
+        // The private session ended: forget what it allowed over HTTP, and
+        // the dangerous sites it opened.
         self.https.forget_private();
+        self.guard.forget_private();
         self.permissions.forget_private();
         self.zoom.forget_private();
         if let Some(keys) = &mut self.fingerprint {

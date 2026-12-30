@@ -53,6 +53,9 @@ pub enum BrowserError {
     /// The page did not fail for lack of HTTPS; nothing to load over HTTP.
     #[error("no HTTP fallback for this page")]
     NoHttpFallback,
+    /// The tab shows no warning about a dangerous site.
+    #[error("no warning to pass on this page")]
+    NoSiteWarning,
     /// Saved data is malformed, too new or too large.
     #[error("saved data could not be read: {reason}")]
     InvalidData {
@@ -177,6 +180,7 @@ impl From<api::Error> for BrowserError {
             api::Error::BurnIncomplete => Self::BurnIncomplete,
             api::Error::NotAWebPage => Self::NotAWebPage,
             api::Error::NoHttpFallback => Self::NoHttpFallback,
+            api::Error::NoSiteWarning => Self::NoSiteWarning,
             api::Error::PrivateTab => Self::PrivateTab,
             api::Error::FingerprintingNotStarted => Self::FingerprintingNotStarted,
             api::Error::InvalidInput => Self::InvalidInput,

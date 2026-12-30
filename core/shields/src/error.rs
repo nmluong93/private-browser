@@ -79,6 +79,9 @@ pub enum Error {
     /// format, or breaks a size, count or name limit.
     #[error("scriptlet resources are malformed")]
     ResourcesMalformed,
+    /// The list of dangerous sites is not in the expected format.
+    #[error("list of dangerous sites is malformed")]
+    SitesMalformed,
     /// A trusted public key is not a valid Ed25519 key.
     #[error("invalid trusted key")]
     InvalidTrustedKey,

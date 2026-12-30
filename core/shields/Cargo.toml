@@ -14,6 +14,10 @@ ed25519-dalek.workspace = true
 pb-ports.workspace = true
 # Already in the tree through adblock; checks regex rules before Gecko sees them (ADR 0019).
 regex.workspace = true
+# Both already in the tree: hashes and registrable domains for the list of
+# dangerous sites (ADR 0032).
+psl.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

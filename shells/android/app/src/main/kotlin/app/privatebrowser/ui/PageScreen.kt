@@ -60,6 +60,7 @@ import app.privatebrowser.R
 import java.text.NumberFormat
 import org.mozilla.geckoview.GeckoView
 import uniffi.pb_ffi.BrowserCommand
+import uniffi.pb_ffi.LoadErrorKind
 import uniffi.pb_ffi.TabInfo
 import uniffi.pb_ffi.displayHost as coreDisplayHost
 
@@ -88,11 +89,13 @@ fun PageScreen(
         if (tab?.find != null) browser.dispatch(BrowserCommand.StopFinding(tab.id))
     }
 
-    BackHandler(front && tab != null && (fullScreen || finding || tab.canGoBack)) {
+    val warned = tab?.loadError == LoadErrorKind.DANGEROUS_SITE
+    BackHandler(front && tab != null && (fullScreen || finding || warned || tab.canGoBack)) {
         when {
             tab == null -> Unit
             fullScreen -> browser.engine.session(tab.id)?.exitFullScreen()
             finding -> stopFinding()
+            warned -> browser.leaveWarning(tab.id)
             else -> browser.dispatch(BrowserCommand.GoBack(tab.id))
         }
     }

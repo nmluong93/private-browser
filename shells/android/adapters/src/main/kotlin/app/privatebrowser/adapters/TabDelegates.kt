@@ -64,6 +64,11 @@ class TabDelegates(
             }
             when (engine.sort(tab, request)) {
                 MainLoad.PROCEED -> {
+                    // Asked for every page: typed, tapped or redirected to.
+                    if (engine.refuses(tab, request.uri)) {
+                        fail(request.uri, LoadErrorKind.DANGEROUS_SITE)
+                        return GeckoResult.deny()
+                    }
                     // The page's own idea: the tab must not show the new
                     // address over the old page.
                     if (startedByPage(request.uri, tab.requestedUrl, request.isRedirect)) {
@@ -83,6 +88,13 @@ class TabDelegates(
             }
             return GeckoResult.deny()
         }
+
+        // A dangerous page inside another one stays empty.
+        override fun onSubframeLoadRequest(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny>? =
+            if (engine.refuses(tab, request.uri)) GeckoResult.deny() else GeckoResult.allow()
 
         // The core numbers tabs, so the new page opens as a tab of its own,
         // without a link back to the page that opened it.
@@ -132,6 +144,7 @@ class TabDelegates(
         /** The error page stands under [url], the address that failed. */
         private fun fail(url: String?, kind: LoadErrorKind) {
             tab.failed = true
+            tab.refused = kind == LoadErrorKind.DANGEROUS_SITE
             tab.awaitingStart = false
             if (url != null) {
                 tab.url = url
@@ -152,6 +165,7 @@ class TabDelegates(
             if (!tab.loading) return
             tab.awaitingStart = false
             tab.failed = false
+            tab.refused = false
             tab.mustLoad = false
             tab.searching = false
             engine.report(EngineEventInfo.LoadStarted(tab.id))
@@ -204,6 +218,7 @@ class TabDelegates(
 
         private fun died() {
             tab.failed = true
+            tab.refused = false
             tab.awaitingStart = false
             engine.revive(tab)
             // What a retry loads.

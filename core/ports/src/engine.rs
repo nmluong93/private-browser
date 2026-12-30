@@ -38,6 +38,10 @@ pub enum LoadError {
     /// mode) may report it directly; otherwise the core concludes it when
     /// a page it upgraded from `http` fails to connect securely (ADR 0013).
     HttpsUnavailable,
+    /// The site is on the app's list of phishing and malware sites, so the
+    /// adapter refused to load it. Adapters ask `pb_api::SiteGuard` before
+    /// every main-page load, redirects included (ADR 0032).
+    DangerousSite,
     /// Any other failure.
     Other,
 }

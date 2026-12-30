@@ -5,6 +5,7 @@ plugins {
 
 val abis = providers.gradleProperty("pb.abis").get().split(",").map(String::trim)
 val filterLists = layout.buildDirectory.dir("filter-assets")
+val dangerousSites = layout.buildDirectory.dir("dangerous-assets")
 
 android {
     namespace = "app.privatebrowser"
@@ -52,6 +53,8 @@ android {
     // the APK directly.
     packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets["main"].assets.directories.add(filterLists.get().asFile.path)
+    sourceSets["main"].assets.directories.add(dangerousSites.get().asFile.path)
+    androidResources { noCompress += "bin" } // hashes do not get smaller
 }
 
 val fetchFilterLists by tasks.registering(Exec::class) {
@@ -62,7 +65,19 @@ val fetchFilterLists by tasks.registering(Exec::class) {
     commandLine(script.path, filterLists.get().dir("filters").asFile.path)
 }
 
-tasks.named("preBuild") { dependsOn(fetchFilterLists) }
+val fetchDangerousSites by tasks.registering(Exec::class) {
+    description = "Downloads the pinned list of dangerous sites that ships in the app."
+    val script = rootProject.file("../../scripts/fetch-dangerous-sites.sh")
+    inputs.files(
+        script,
+        rootProject.file("../../tools/lists/dangerous.py"),
+        rootProject.file("../../tools/lists/dangerous-sites.pin"),
+    )
+    outputs.dir(dangerousSites)
+    commandLine(script.path, dangerousSites.get().file("dangerous-sites.bin").asFile.path)
+}
+
+tasks.named("preBuild") { dependsOn(fetchFilterLists, fetchDangerousSites) }
 
 dependencies {
     implementation(project(":adapters"))
