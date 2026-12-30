@@ -98,6 +98,24 @@ test("actions_change_the_element_instead_of_hiding_it", () => {
   assert.ok(wall.removed);
 });
 
+test("regression_removing_a_missing_class_does_not_touch_the_page", () => {
+  const body = element("page");
+  const names = new Set(["ads-not-loaded", "home"]);
+  let changes = 0;
+  body.classList = {
+    contains: (name) => names.has(name),
+    remove: (name) => { changes++; names.delete(name); },
+  };
+  page({ body: [body] });
+  const rules = new ProceduralRules([
+    { selector: [css("body")], action: { type: "remove-class", arg: "ads-not-loaded" } },
+  ]);
+  rules.run();
+  rules.run();
+  assert.deepStrictEqual([...names], ["home"]);
+  assert.strictEqual(changes, 1, "each change would run the rules again");
+});
+
 test("regression_a_rule_never_hides_the_whole_page", () => {
   const doc = page({});
   doc.querySelectorAll = () => [doc.body, doc.documentElement];

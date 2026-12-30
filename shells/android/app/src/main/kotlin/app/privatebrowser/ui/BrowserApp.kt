@@ -82,6 +82,7 @@ private fun Notices(browser: Browser, modifier: Modifier) {
     val resources = LocalResources.current
     val notice = browser.notice
     LaunchedEffect(notice) {
+        // Setting it to null also takes the last message off the screen.
         if (notice == null) return@LaunchedEffect
         val result = host.showSnackbar(
             message = resources.getString(notice.text),

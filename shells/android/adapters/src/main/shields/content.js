@@ -73,6 +73,7 @@
       rules?.schedule();
       if (!generic) return;
       for (const record of records) {
+        if (record.type === "characterData") continue;
         if (record.type === "attributes") collect(record.target);
         else for (const node of record.addedNodes) collectTree(node);
       }
@@ -82,6 +83,8 @@
       subtree: true,
       attributes: true,
       attributeFilter: ["class", "id"],
+      // A feed may only change the words of a card.
+      characterData: rules !== null,
     });
   };
 

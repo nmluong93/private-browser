@@ -40,6 +40,8 @@ data class Notice(
     val undoClose: Boolean = false,
     /** The new tab that was refused: offer to open it after all. */
     val refused: BrowserCommand.OpenTab? = null,
+    /** The tab that asked for [refused]; the offer ends with it. */
+    val from: ULong? = null,
 )
 
 /**
@@ -291,7 +293,7 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     override fun onPopupBlocked(tab: ULong, url: String, private: Boolean) {
         onBlocked(tab, 1u)
-        notice = Notice(R.string.popup_blocked, refused = BrowserCommand.OpenTab(url, private))
+        notice = Notice(R.string.popup_blocked, refused = BrowserCommand.OpenTab(url, private), from = tab)
     }
 
     override fun onExternalLink(url: String) = page.openExternally(url)
@@ -314,12 +316,20 @@ class Browser(private val app: Application) : EngineEvents, ShieldsHost {
 
     private fun refresh() {
         core?.let { snapshot = it.snapshot() }
+        forgetRefused()
+    }
+
+    // The address of a private page's pop-up must not outlive its tab.
+    private fun forgetRefused() {
+        val from = notice?.from ?: return
+        if (snapshot.tabs.none { it.id == from }) notice = null
     }
 
     private fun guarded(block: (BrowserCore) -> BrowserSnapshot) {
         val core = core ?: return
         try {
             snapshot = block(core)
+            forgetRefused()
         } catch (e: BrowserException) {
             notice = Notice(messageFor(e))
             refresh()

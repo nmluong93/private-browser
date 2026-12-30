@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
+use adblock::filters::cosmetic::CosmeticFilterAction;
 
 use crate::{MAX_URL_BYTES, Matcher};
 
@@ -84,8 +85,12 @@ impl Matcher {
             let Ok(rule) = serde_json::from_str::<ProceduralOrActionFilter>(json) else {
                 continue;
             };
+            // The content script applies styles as they are: check them here.
+            if matches!(&rule.action, Some(CosmeticFilterAction::Style(s)) if !is_safe_style(s)) {
+                continue;
+            }
             if let Some((selector, style)) = rule.as_css() {
-                if is_safe_selector(&selector) && is_safe_style(&style) {
+                if is_safe_selector(&selector) {
                     hide_css.push_str(&format!("{selector}{{{style}}}\n"));
                 }
             } else if json.len() <= MAX_PROCEDURAL_BYTES && procedural.len() < MAX_PROCEDURAL_RULES
@@ -329,6 +334,17 @@ mod tests {
             assert!(!is_safe_style(bad), "{bad}");
         }
         assert!(is_safe_style("margin-top: 0 !important; color: red"));
+    }
+
+    #[test]
+    fn regression_a_procedural_style_rule_cannot_load_anything() {
+        let m = matcher(
+            "news.example##.a:has-text(x):style(background: image(https://t.example/p))\n\
+             news.example##.b:has-text(x):style(margin: 0)\n",
+        );
+        let page = m.page_cosmetics("https://news.example/");
+        assert_eq!(page.procedural.len(), 1, "{:?}", page.procedural);
+        assert!(page.procedural[0].contains("margin"));
     }
 
     #[test]

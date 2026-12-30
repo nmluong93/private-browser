@@ -197,7 +197,9 @@ class ProceduralRules {
         e.removeAttribute(action.arg);
         break;
       case "remove-class":
-        e.classList.remove(action.arg);
+        // Removing a missing class still counts as a change to the page,
+        // which would run the rules again, forever.
+        if (e.classList.contains(action.arg)) e.classList.remove(action.arg);
         break;
       case "style":
         if (!done.has(e)) e.style.cssText += `;${action.arg}`;
