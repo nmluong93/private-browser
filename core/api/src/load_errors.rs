@@ -6,7 +6,7 @@ use pb_privacy::{PrivacyPolicy, prepare_navigation, site_host};
 use pb_state::{BrowserState, Command, Effect, Tab};
 
 use crate::https_fallback::is_http;
-use crate::{Core, Error};
+use crate::{Core, Error, SiteGuard};
 
 /// Most sites the user can allow over plain HTTP in one session; the
 /// oldest choice is forgotten first.
@@ -25,6 +25,12 @@ pub enum ErrorAction {
     /// Load the site over plain HTTP for the rest of the session
     /// ([`Core::continue_over_http`]). Never the primary action.
     ContinueOverHttp,
+    /// Close the warning; the page the user came from is still open behind
+    /// it ([`Command::Stop`]).
+    ReturnToPage,
+    /// Open a site known to be dangerous, for the rest of the session
+    /// ([`Core::open_dangerous_site`]). Never the primary action.
+    OpenDangerousSite,
 }
 
 /// The error page for a tab whose last load failed. Carries codes only;
@@ -54,6 +60,16 @@ impl ErrorPage {
             // A broken secure connection may be an attack: no way to
             // ignore it, only to leave or try again later.
             LoadError::InsecureConnection => (leave, Some(ErrorAction::Retry)),
+            // Nothing of the site was loaded: a page the user came from is
+            // still there, and "back" would go one step too far.
+            LoadError::DangerousSite => (
+                if tab.page_url().is_some() {
+                    ErrorAction::ReturnToPage
+                } else {
+                    ErrorAction::CloseTab
+                },
+                Some(ErrorAction::OpenDangerousSite),
+            ),
             LoadError::Offline
             | LoadError::HostNotFound
             | LoadError::ConnectionFailed
@@ -111,6 +127,37 @@ impl Core {
             self.https.disallow(&host, private);
         }
         result
+    }
+
+    /// Open the page behind a [`LoadError::DangerousSite`] warning, and stop
+    /// warning about that host in this kind of tab (private or not) until
+    /// the app exits, Burn, or the private session ends. The choice is never
+    /// saved. Only the user may trigger this, from the warning's
+    /// [`ErrorAction::OpenDangerousSite`].
+    ///
+    /// Fails with [`Error::NoSiteWarning`] when the tab shows no warning.
+    pub fn open_dangerous_site(&mut self, tab: TabId) -> Result<BrowserState, Error> {
+        let t = self
+            .state
+            .tab(tab)
+            .ok_or(pb_state::Error::UnknownTab(tab.0))?;
+        if t.load_error != Some(LoadError::DangerousSite) {
+            return Err(Error::NoSiteWarning);
+        }
+        let url = t.url.clone().ok_or(Error::NoSiteWarning)?;
+        let host = site_host(&url).ok_or(Error::NoSiteWarning)?;
+        let private = t.private;
+        let added = self.guard.open(host.clone(), private);
+        let result = self.dispatch(Command::NavigateFromPage { tab, url });
+        if result.is_err() && added {
+            self.guard.close(&host, private);
+        }
+        result
+    }
+
+    /// The handle adapters ask before every main-page load.
+    pub fn site_guard(&self) -> SiteGuard {
+        self.guard.clone()
     }
 
     /// Validate and rewrite a URL for a tab of this kind: like

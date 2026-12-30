@@ -15,6 +15,7 @@ use crate::https_fallback::{HttpsFallback, is_http};
 use crate::inactive::TabUse;
 use crate::permissions::Permissions;
 use crate::recency::{DEFAULT_LIVE_TABS, Recency};
+use crate::site_guard::SiteGuard;
 use crate::stats::Stats;
 use crate::videos::Videos;
 use crate::zoom::Zoom;
@@ -56,6 +57,8 @@ pub struct Core {
     pub(crate) fingerprint: Option<FingerprintKeys>,
     /// Upgraded loads and sites allowed over plain HTTP (ADR 0013).
     pub(crate) https: HttpsFallback,
+    /// Known dangerous sites, and those opened anyway (ADR 0032).
+    pub(crate) guard: SiteGuard,
     /// Site permissions and recent "not now"s (ADR 0015).
     pub(crate) permissions: Permissions,
     /// Light, dark or like the device.
@@ -109,6 +112,7 @@ impl Core {
             history: VecDeque::new(),
             fingerprint: None,
             https: HttpsFallback::default(),
+            guard: SiteGuard::default(),
             permissions: Permissions::default(),
             theme: crate::Theme::default(),
             recency: Recency::default(),
@@ -321,6 +325,7 @@ impl Core {
         self.stats.reset();
         self.history = VecDeque::new();
         self.https.clear();
+        self.guard.forget_opened();
         self.permissions.clear();
         self.zoom.clear();
         self.videos.clear();

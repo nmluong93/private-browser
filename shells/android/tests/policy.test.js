@@ -19,6 +19,7 @@ test("a_script_is_asked_about_with_the_top_page", () => {
     url: "https://ads.example/a.js",
     page: "https://top.example/",
     kind: "script",
+    private: false,
   });
 });
 
@@ -44,6 +45,12 @@ test("answers_map_to_web_request_results", () => {
   for (const allow of [null, undefined, "{}", "null", "block", "", '{"block":"yes"}', { block: true }]) {
     assert.deepStrictEqual(verdict(allow), {});
   }
+});
+
+test("a_request_says_whether_its_tab_is_private", () => {
+  const details = { type: "sub_frame", tabId: 1, url: "https://a.example/", documentUrl: "https://b.example/" };
+  assert.equal(question({ ...details, incognito: true }).private, true);
+  assert.equal(question(details).private, false);
 });
 
 const response = (more) => ({

@@ -13,9 +13,9 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ed25519_dalek::{Signer, SigningKey};
 use pb_ports::RuleFormat;
 use pb_shields::{
-    BlockingStrategy, FilterList, ListCategory, Matcher, PageScripts, ParamRules, Redirects,
-    RequestInfo, ResourceType, Resources, TrustedKeys, bundle_body, bundle_signing_message,
-    compile, verify_bundle,
+    BlockingStrategy, DangerousSites, FilterList, ListCategory, Matcher, PageScripts, ParamRules,
+    Redirects, RequestInfo, ResourceType, Resources, TrustedKeys, bundle_body,
+    bundle_signing_message, compile, verify_bundle,
 };
 
 /// Rules: 30k domain rules, 2k path rules, 1k exceptions, 1k with options.
@@ -196,7 +196,19 @@ fn bench(c: &mut Criterion) {
         });
     });
 
+    let mut sites = b"PBSITES1".to_vec();
+    for i in 0..260_000_u64 {
+        sites.extend_from_slice(&(i << 40).to_be_bytes());
+    }
+    let dangerous = DangerousSites::parse(&sites).unwrap();
+    c.bench_function("dangerous_site_lookup_260k", |b| {
+        b.iter(|| dangerous.contains(black_box("a.long.name.on.some-site.example.co.uk")));
+    });
+
     let mut slow = c.benchmark_group("build");
+    slow.bench_function("dangerous_sites_parse_260k", |b| {
+        b.iter(|| DangerousSites::parse(black_box(&sites)).unwrap());
+    });
     slow.sample_size(10);
     slow.bench_function("matcher_new_34k_rules", |b| {
         b.iter_batched(

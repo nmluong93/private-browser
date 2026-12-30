@@ -2,10 +2,12 @@ name: Android
 
 on:
   pull_request:
-    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", "tools/lists/**", ".github/workflows/android.yml"]
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-*.sh", "tools/lists/**", ".github/workflows/android.yml"]
   push:
     branches: [main]
-    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-filter-lists.sh", "tools/lists/**", ".github/workflows/android.yml"]
+    paths: ["shells/android/**", "core/**", "scripts/*android*", "scripts/fetch-*.sh", "tools/lists/**", ".github/workflows/android.yml"]
+  # The weekly update starts it on its own branch.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,7 +52,7 @@ jobs:
       - name: Unit tests, lint and build
         run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug
       # Signed with a key made here and thrown away, only so that a phone
-      # accepts the app. Releases use the real key, which CI never sees.
+      # accepts the app. The `sign` job uses the real key, and only on main.
       - name: The release app logs no page addresses
         env:
           PB_KEYSTORE: /tmp/throwaway.p12
@@ -60,7 +62,8 @@ jobs:
           keytool -genkeypair -keystore "$PB_KEYSTORE" -storetype PKCS12 -keyalg EC \
             -alias "$PB_KEY_ALIAS" -storepass:env PB_KEYSTORE_PASSWORD \
             -validity 30 -dname "CN=Private Browser CI test"
-          ./gradlew :app:assembleRelease
+          # Every build is newer than the last, so it installs as an update.
+          ./gradlew :app:assembleRelease -Ppb.versionCode=$((1000 + GITHUB_RUN_NUMBER))
           ../../scripts/check-android-log.sh app/build/outputs/apk/release/app-release.apk
           mv app/build/outputs/apk/release/app-release.apk /tmp/private-browser-test.apk
       # Not zipped, so a phone can install it straight from the browser.
@@ -126,3 +129,73 @@ jobs:
             /tmp/device/*
             shells/android/app/build/reports/androidTests/**
           retention-days: 7
+
+  # What gets the permanent signature is built from the merged source alone.
+  # Never add a cache here: a job that ran an update nobody has reviewed yet
+  # could have written to it (ADR 0033).
+  package:
+    name: Clean build to sign
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" "platforms;android-37.2" > /dev/null
+      - name: Build without a signature
+        working-directory: shells/android
+        run: |
+          ./gradlew --no-build-cache :app:assembleRelease -Ppb.versionCode=$((1000 + GITHUB_RUN_NUMBER))
+          mv app/build/outputs/apk/release/app-release-unsigned.apk /tmp/to-sign.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: to-sign
+          path: /tmp/to-sign.apk
+          retention-days: 1
+
+  # The version people install and update to, signed with the permanent key
+  # (ADR 0033). A job of its own: no build code runs where the key is.
+  #
+  # Setup, once: Settings > Environments > "release", limited to the branch
+  # main, with the secrets PB_SIGNING_KEY (the .p12 file in base64) and
+  # PB_SIGNING_PASSWORD.
+  sign:
+    name: Signed app
+    needs: [build, device, package]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: to-sign
+          path: /tmp/unsigned
+      - id: sign
+        name: Sign
+        env:
+          PB_SIGNING_KEY: ${{ secrets.PB_SIGNING_KEY }}
+          PB_KEYSTORE_PASSWORD: ${{ secrets.PB_SIGNING_PASSWORD }}
+          PB_KEYSTORE: ${{ runner.temp }}/release.p12
+        run: |
+          if [[ -z "$PB_SIGNING_KEY" || -z "$PB_KEYSTORE_PASSWORD" ]]; then
+            echo "::warning::No signed app: the signing key is not set up. See the sign job in android.yml."
+            exit 0
+          fi
+          trap 'rm -f "$PB_KEYSTORE"' EXIT
+          (umask 077 && base64 -d <<<"$PB_SIGNING_KEY" > "$PB_KEYSTORE")
+          scripts/android-sign.sh /tmp/unsigned/to-sign.apk /tmp/private-browser.apk
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: /tmp/private-browser.apk
+          archive: false
+          retention-days: 90

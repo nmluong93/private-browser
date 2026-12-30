@@ -105,6 +105,8 @@ fn tap(b: &mut Browser, tab: TabId, action: ErrorAction) -> Result<(), Error> {
         ErrorAction::GoBack => b.core.dispatch(Command::GoBack(tab)).map(drop),
         ErrorAction::CloseTab => b.core.dispatch(Command::CloseTab(tab)).map(drop),
         ErrorAction::ContinueOverHttp => b.core.continue_over_http(tab).map(drop),
+        // This web has no dangerous sites.
+        ErrorAction::ReturnToPage | ErrorAction::OpenDangerousSite => Err(Error::NoSiteWarning),
     }
 }
 

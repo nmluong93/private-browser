@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The weekly update starts it on its own branch.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -71,6 +73,8 @@ jobs:
         run: |
           python3 ../scripts/test_check_bench_budgets.py
           python3 ../tools/lists/test_prepare.py
+          python3 ../tools/lists/test_dangerous.py
+          python3 ../tools/updates/test_check.py
       # pb-ffi may not forbid `unsafe` crate-wide because UniFFI generates
       # it (ADR 0005); hand-written code there must still have none.
       - name: No hand-written unsafe in pb-ffi

@@ -53,6 +53,10 @@ pub enum Error {
     /// plain-HTTP fallback to offer.
     #[error("no HTTP fallback for this page")]
     NoHttpFallback,
+    /// The tab does not show the warning about a dangerous site, so there
+    /// is nothing to open anyway.
+    #[error("no warning to pass on this page")]
+    NoSiteWarning,
     /// A value the shell supplied is malformed (e.g. an app version).
     #[error("invalid input")]
     InvalidInput,

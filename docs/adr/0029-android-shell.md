@@ -30,7 +30,7 @@ open whether Gecko blocks from declarative rules or asks per request.
 - **Gecko makes no request of its own.** Safe Browsing, Remote Settings,
   connectivity checks, prefetching, updates and push are off. CI captures
   the emulator's DNS lookups and fails on Mozilla or Safe Browsing hosts.
-  Turning off Safe Browsing means no warning about known malicious pages.
+  The app warns about known malicious pages from its own list (ADR 0032).
 - **HTTPS-only is enforced in the adapter.** Gecko's own HTTPS-only mode
   would also upgrade the plain-HTTP page the user chose (ADR 0013).
   Instead, links to `http` go back through the core, and a redirect to

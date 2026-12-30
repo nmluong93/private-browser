@@ -10,6 +10,7 @@ DerivedData/
 
 # Android
 .gradle/
+.kotlin/
 local.properties
 /shells/android/**/build/
 *.apk

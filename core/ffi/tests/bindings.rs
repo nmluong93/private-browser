@@ -44,6 +44,9 @@ fn per_request() -> (Arc<FakeEngine>, Arc<BrowserCore>) {
     (engine, core)
 }
 
+/// A list of dangerous sites with only `phishing.test` on it.
+const PHISHING_LIST: &[u8] = b"PBSITES1\x8c\x0d\xa6\x07\x6b\x80\x2d\x89";
+
 #[test]
 fn a_shell_can_browse_through_the_bindings() {
     let (engine, _, core) = webkit();
@@ -423,6 +426,47 @@ fn a_shell_shows_load_errors_and_can_continue_over_http() {
     assert_eq!(
         core.continue_over_http(tab).unwrap_err(),
         BrowserError::NoHttpFallback
+    );
+}
+
+#[test]
+fn a_shell_warns_about_a_dangerous_site_and_can_open_it_anyway() {
+    let (engine, core) = per_request();
+    let guard = core.site_guard();
+    let url = "https://phishing.test/";
+    assert!(!guard.refuses(url.into(), false), "no list yet");
+    assert!(matches!(
+        guard.load(b"not a list".to_vec()),
+        Err(BrowserError::Shields { .. })
+    ));
+    guard.load(PHISHING_LIST.to_vec()).unwrap();
+    assert!(guard.refuses(url.into(), false));
+    let snap = core
+        .dispatch(BrowserCommand::OpenTab {
+            url: Some(url.into()),
+            private: false,
+        })
+        .unwrap();
+    let tab = snap.active.unwrap();
+    core.handle_engine_event(EngineEventInfo::LoadFailed {
+        tab,
+        error: LoadErrorKind::DangerousSite,
+    });
+    assert_eq!(
+        core.error_page(tab),
+        Some(ErrorPageInfo {
+            error: LoadErrorKind::DangerousSite,
+            primary: ErrorActionKind::CloseTab,
+            secondary: Some(ErrorActionKind::OpenDangerousSite),
+        })
+    );
+    let before = engine.calls().len();
+    core.open_dangerous_site(tab).unwrap();
+    assert!(engine.calls().len() > before);
+    assert!(!guard.refuses(url.into(), false));
+    assert_eq!(
+        core.open_dangerous_site(tab).unwrap_err(),
+        BrowserError::NoSiteWarning
     );
 }
 
