@@ -7,8 +7,8 @@ mod support;
 use std::sync::Arc;
 
 use pb_api::{
-    BlockingStrategy, Compiled, Core, Decision, Error, FilterList, PrivacyPolicy, RequestInfo,
-    ResourceType, compile,
+    BlockingStrategy, Compiled, Core, Decision, Error, FilterList, Overlay, PrivacyPolicy,
+    RequestInfo, ResourceType, SiteExceptions, Tap, compile,
 };
 use pb_ports::fakes::{FakeEngine, RecordingShieldsTarget, SimulatedWebKitTarget};
 use pb_ports::{RuleFormat, RulePayload};
@@ -48,6 +48,36 @@ fn per_request_core_blocks_after_rules_are_installed() {
     let compiled = compile(core.blocking_strategy(), lists()).unwrap();
     core.install_rules(compiled).unwrap();
     assert_eq!(core.check_request(&ad()), Decision::Block);
+}
+
+#[test]
+fn hijacked_taps_and_ad_windows_are_stopped_until_shields_are_off_for_the_site() {
+    let mut core = per_request_core();
+    core.install_rules(compile(BlockingStrategy::PerRequest, lists()).unwrap())
+        .unwrap();
+    let matcher = core.request_matcher().unwrap();
+    // An address no list knows.
+    let (page, other) = ("https://news.example/", "https://unknown.test/");
+    let closing = Tap {
+        closes: true,
+        ..Tap::default()
+    };
+    let window = Overlay {
+        pictures: vec![Some(other.into())],
+        links: vec![other.into()],
+        ..Overlay::default()
+    };
+    let answers = || {
+        [
+            matcher.refuses_tab(other, page, &Tap::default()),
+            matcher.refuses_leaving(other, page, &closing),
+            matcher.is_ad_overlay(page, &window),
+        ]
+    };
+    assert_eq!(answers(), [true; 3]);
+    core.set_site_exceptions(SiteExceptions::from_hosts(["news.example"]).unwrap())
+        .unwrap();
+    assert_eq!(answers(), [false; 3]);
 }
 
 #[test]

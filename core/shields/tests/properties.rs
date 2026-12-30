@@ -7,7 +7,8 @@
 use pb_ports::fakes::{SimulatedGeckoTarget, SimulatedWebKitTarget};
 use pb_ports::{RuleFormat, ShieldsTarget};
 use pb_shields::{
-    BlockingStrategy, Compiled, FilterList, Matcher, RequestInfo, ResourceType, compile,
+    BlockingStrategy, Compiled, FilterList, Matcher, Overlay, RequestInfo, ResourceType, Tap,
+    compile,
 };
 use proptest::prelude::*;
 
@@ -193,6 +194,20 @@ fn request_of(
 
 proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    #[test]
+    fn taps_and_overlays_never_panic_on_hostile_urls(
+        url in hostile_url(),
+        link in hostile_url(),
+        page in "\\PC{0,100}",
+        closes in any::<bool>(),
+    ) {
+        let tap = Tap { link: Some(link.clone()), closes, opened: true };
+        let _ = tap.refuses_tab(&url, &page);
+        let _ = tap.refuses_leaving(&url, &page);
+        let overlay = Overlay { pictures: vec![Some(link)], links: vec![url], ..Overlay::default() };
+        let _ = overlay.is_ad(&page);
+    }
 
     #[test]
     fn matcher_never_panics_on_hostile_urls(
