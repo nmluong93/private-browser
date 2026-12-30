@@ -3,7 +3,7 @@
 use roxmltree::{Document, Node, ParsingOptions};
 use url::Url;
 
-use crate::pieces::{MAX_TEXT_BYTES, MAX_URL_BYTES, Pieces, resolve};
+use crate::pieces::{MAX_TEXT_BYTES, MAX_URL_BYTES, Pieces, millis, resolve};
 use crate::{ByteRange, Container, Error, MAX_PIECES, Piece, Plan, Quality};
 
 /// Most XML nodes read; exact timelines have one per piece.
@@ -96,6 +96,7 @@ pub(crate) fn parse(base: &Url, text: &str) -> Result<Vec<(Quality, Plan)>, Erro
                 tracks,
                 container: picture.container,
                 one_timeline: true,
+                duration_ms: seconds.and_then(millis),
             },
         ));
     }

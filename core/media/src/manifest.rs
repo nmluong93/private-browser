@@ -6,6 +6,9 @@ use crate::{Error, MAX_PIECES, MediaKind, Plan, dash, hls};
 /// Largest manifest read. Long videos with exact timelines reach a few MB.
 pub const MAX_MANIFEST_BYTES: usize = 8 * 1024 * 1024;
 
+/// Most that a player and a manifest differ about the same video.
+const MAX_DIFFERENCE_MS: u64 = 1_000;
+
 /// A picture quality the stream comes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Quality {
@@ -103,6 +106,16 @@ impl Manifest {
                 Ok(plan)
             }
         }
+    }
+
+    /// Whether this is the stream of a player whose video lasts `player_ms`:
+    /// tells streams apart on a page that plays several. `playlists` are
+    /// those of the first quality, as for [`plan`](Self::plan). `None` when
+    /// the stream does not say how long it is, or cannot be planned.
+    pub fn lasts(&self, player_ms: u64, playlists: &[(String, Vec<u8>)]) -> Option<bool> {
+        let own = self.plan(0, playlists).ok()?.duration_ms?;
+        // Players round, and count from the first picture to the last sound.
+        Some(own.abs_diff(player_ms) <= MAX_DIFFERENCE_MS)
     }
 }
 
