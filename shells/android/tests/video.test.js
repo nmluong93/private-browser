@@ -70,6 +70,7 @@ function page({ top = true, frames = [] } = {}) {
     sent,
     add: (...args) => videos[videos.push(new HTMLVideoElement(...args)) - 1],
     play: (video) => events.playing({ target: video }),
+    lengthen: (video) => events.durationchange && events.durationchange({ target: video }),
     scroll: () => events.scroll(),
     change: () => events.changed && events.changed(),
     cover: (position) => (covers[0] = { position, contains: () => false, parentElement: null }),
@@ -124,6 +125,18 @@ test("players_on_the_screen_are_placed_as_parts_of_it", () => {
       ],
     },
   ]);
+});
+
+test("regression_the_length_of_a_stream_is_told_once_it_is_known", () => {
+  const { add, play, lengthen, rest, take } = page();
+  const video = add("blob:https://a.example/1", rect(0, 0, 300, 200), { duration: Infinity });
+  play(video);
+  rest();
+  assert.strictEqual(take("players")[0].players[0].ms, 0);
+  video.duration = 3;
+  lengthen(video);
+  rest();
+  assert.strictEqual(take("players")[0].players[0].ms, 3000);
 });
 
 test("a_video_that_waits_for_a_tap_is_reported_too", () => {

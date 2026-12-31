@@ -95,6 +95,9 @@ class TabDelegates(
                     // Asked for every page: typed, tapped or redirected to.
                     if (engine.refuses(tab, request.uri)) {
                         fail(request.uri, LoadErrorKind.DANGEROUS_SITE)
+                        // Else Gecko shows the answer that redirected as a
+                        // page, in place of the one to go back to.
+                        if (request.isRedirect) session.stop()
                         return GeckoResult.deny()
                     }
                     // The page's own idea: the tab must not show the new
