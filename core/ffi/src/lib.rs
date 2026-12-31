@@ -18,6 +18,7 @@ mod data;
 mod error;
 mod find;
 mod forget;
+mod hijack;
 mod history;
 mod lifecycle;
 mod load_errors;
@@ -44,6 +45,7 @@ pub use data::{
 pub use error::{AdapterError, BrowserError};
 pub use find::{FindRequestInfo, max_find_query_chars};
 pub use forget::{display_host, registrable_domain};
+pub use hijack::{OverlayInfo, TapInfo};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
 pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind, SiteGuard};

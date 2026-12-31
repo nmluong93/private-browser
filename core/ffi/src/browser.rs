@@ -433,6 +433,12 @@ impl PageCosmetics {
         format!("[{}]", self.inner.procedural.join(","))
     }
 
+    /// Look for ads that cover the page and ask
+    /// `RequestMatcher::is_ad_overlay` about them.
+    pub fn overlays(&self) -> bool {
+        self.inner.overlays
+    }
+
     /// Generic rules are off for this page: skip collecting names.
     pub fn generic_hide_off(&self) -> bool {
         self.inner.generic_hide_off

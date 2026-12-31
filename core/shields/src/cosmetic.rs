@@ -49,6 +49,11 @@ pub struct PageCosmetics {
     pub procedural: Vec<String>,
     /// Generic rules are off for this page (`$generichide`): skip step 2.
     pub generic_hide_off: bool,
+    /// Look for ads that cover the page, and ask
+    /// [`SharedMatcher::is_ad_overlay`](crate::SharedMatcher::is_ad_overlay)
+    /// about them. Off where `$generichide` says that hiding by looks alone
+    /// breaks the site.
+    pub overlays: bool,
     pub(crate) exceptions: HashSet<String>,
 }
 
@@ -102,6 +107,7 @@ impl Matcher {
             hide_css,
             procedural,
             generic_hide_off: res.generichide,
+            overlays: !res.generichide,
             exceptions: res.exceptions,
         }
     }

@@ -2,6 +2,7 @@ package app.privatebrowser.adapters
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.util.concurrent.Executors
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
@@ -148,7 +149,7 @@ class ShieldsExtension : ShieldsAdapter {
     }
 
     /** Run [work] on the worker once the rules are ready. */
-    private fun answer(work: (RequestAnswers) -> String): GeckoResult<Any> {
+    private fun answer(work: (RequestAnswers) -> Any): GeckoResult<Any> {
         val result = GeckoResult<Any>()
         val run = { ready: RequestAnswers? ->
             if (ready == null) {
@@ -166,14 +167,56 @@ class ShieldsExtension : ShieldsAdapter {
         return result
     }
 
-    /** Tell [decided] whether [opener]'s page may not open [url] in a new tab. */
-    internal fun checkPopup(url: String, opener: String, decided: (blocked: Boolean) -> Unit) {
+    /**
+     * Run [then] once the tap behind what [tab]'s page does now is known.
+     * The page's own message about it goes another way than Gecko's report
+     * of the load, so either may come first.
+     */
+    internal fun afterTap(tab: GeckoTab, then: () -> Unit) {
+        if (answers == null || tab.tap?.mayLeave(SystemClock.uptimeMillis()) == true) return then()
+        var done = false
+        val once = {
+            if (!done) {
+                done = true
+                then()
+            }
+        }
+        tab.tapWaiters.add(once)
+        main.postDelayed({
+            tab.tapWaiters.remove(once)
+            once()
+        }, TAP_MS)
+    }
+
+    /**
+     * Whether [tab]'s page may not go to [url] because of what was tapped.
+     * After a close button, also where its own site sends it ([redirect]).
+     */
+    internal fun refusesLeaving(tab: GeckoTab, url: String, redirect: Boolean): Boolean {
+        val tap = if (redirect) {
+            tab.closingTap
+        } else {
+            tab.tap?.takeIf { it.mayLeave(SystemClock.uptimeMillis()) }
+                .also { tab.closingTap = it?.takeIf(PageTap::closes) }
+        }
+        val page = tab.pageUrl
+        // Closing may also mean going back.
+        if (tap == null || page == null || url in tab.visited) return false
+        return runCatching { answers?.refusesLeaving(url, page, tap.info()) }.getOrNull() ?: false
+    }
+
+    /** Tell [decided] whether [tab]'s page may not open [url] in a new tab. */
+    internal fun checkPopup(tab: GeckoTab, url: String, decided: (blocked: Boolean) -> Unit) {
+        val opener = (tab.pageUrl ?: tab.url).orEmpty()
+        val tap = tab.tap?.takeIf { it.mayOpen(SystemClock.uptimeMillis()) }
+        val info = tap?.info()
+        tap?.opened = true
         val run = { ready: RequestAnswers? ->
             if (ready == null) {
                 decided(false)
             } else {
                 worker.execute {
-                    val blocked = runCatching { ready.blocksPopup(url, opener) }.getOrDefault(false)
+                    val blocked = runCatching { ready.blocksPopup(url, opener, info) }.getOrDefault(false)
                     main.post { decided(blocked) }
                 }
             }
@@ -292,7 +335,20 @@ class ShieldsExtension : ShieldsAdapter {
             message: Any,
             sender: WebExtension.MessageSender,
         ): GeckoResult<Any>? {
-            if (message !is JSONObject || !sender.isTopLevel) return null
+            if (message !is JSONObject) return null
+            if (message.optString("type") == "tap") {
+                // From any frame: a tap on a player lands in one.
+                tab.tap = PageTap(
+                    link = message.optString("link").ifEmpty { null },
+                    closes = message.optBoolean("closes"),
+                    at = SystemClock.uptimeMillis(),
+                )
+                val waiting = tab.tapWaiters.toList()
+                tab.tapWaiters.clear()
+                waiting.forEach { it() }
+                return null
+            }
+            if (!sender.isTopLevel) return null
             return when (message.optString("type")) {
                 "bind" -> {
                     val id = message.optInt("tab", -1)
@@ -300,6 +356,11 @@ class ShieldsExtension : ShieldsAdapter {
                     null
                 }
                 "page" -> {
+                    // A new page: the tap was on the one before. Gecko's own
+                    // reports will not do: a load starts before the app is
+                    // asked about it, and a page can change its address.
+                    tab.tap = null
+                    tab.closingTap = null
                     // The engine names the page; the message does not.
                     val url = sender.url
                     answer { ready ->
@@ -312,6 +373,10 @@ class ShieldsExtension : ShieldsAdapter {
                     val state = cosmetics ?: return null
                     answer { it.names(state, message) }
                 }
+                "overlay" -> {
+                    val url = sender.url
+                    answer { it.isAdOverlay(url, message) }
+                }
                 else -> null
             }
         }
@@ -323,6 +388,9 @@ class ShieldsExtension : ShieldsAdapter {
         const val LOCATION = "resource://android/assets/shields/"
         const val TRUSTED = WebExtension.MessageSender.ENV_TYPE_EXTENSION
         const val READY_MS = 15_000L
+
+        /** Not noticed by the user, and far longer than a message takes. */
+        const val TAP_MS = 200L
 
         /** More than any page needs. */
         const val MAX_WAITING = 2_000
