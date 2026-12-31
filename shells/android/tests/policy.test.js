@@ -56,6 +56,7 @@ test("a_request_says_whether_its_tab_is_private", () => {
 const response = (more) => ({
   type: "xmlhttprequest",
   tabId: 3,
+  frameId: 4,
   statusCode: 200,
   url: "https://cdn.example/a",
   documentUrl: "https://player.example/embed",
@@ -75,6 +76,7 @@ test("videos_and_manifests_are_reported_with_the_page_and_the_frame", () => {
       url: "https://cdn.example/a",
       contentType: "video/mp4",
       player: true,
+      frame: 4,
     }
   );
   const named = media(response({ url: "https://cdn.example/a.M3U8?token=1" }));

@@ -45,6 +45,7 @@ fn note(core: &BrowserCore, tab: u64, url: &str) -> bool {
         url.into(),
         String::new(),
         false,
+        3,
     )
 }
 
@@ -72,15 +73,15 @@ fn a_shell_can_find_plan_and_load_a_stream() {
     assert_eq!(manifest.qualities()[0].height, Some(720));
     let list = manifest.playlists(0).remove(0);
     let body = b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:1,\n1.ts\n#EXT-X-ENDLIST";
-    let plan = manifest
-        .plan(
-            0,
-            vec![PlaylistBody {
-                url: list,
-                body: body.to_vec(),
-            }],
-        )
-        .unwrap();
+    let lists = vec![PlaylistBody {
+        url: list,
+        body: body.to_vec(),
+    }];
+    assert_eq!(manifest.lasts(1_000, lists.clone()), Some(true));
+    assert_eq!(manifest.lasts(9_000, lists.clone()), Some(false));
+    let of = |frame| core.videos_of(tab, frame, "blob:https://a.example/1".into());
+    assert!(of(3).len() == 2 && of(0).is_empty());
+    let plan = manifest.plan(0, lists).unwrap();
     assert_eq!(plan.container, ContainerKind::Ts);
     let piece = &plan.tracks[0][0];
     assert_eq!(piece.url, "https://cdn.example/v/1.ts");

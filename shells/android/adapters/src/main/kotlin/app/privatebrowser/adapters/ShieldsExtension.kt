@@ -24,6 +24,12 @@ interface ShieldsHost {
     /** A page loaded what may be a video: `BrowserCore::note_media`. */
     fun onMedia(tab: ULong, media: MediaSeen)
 
+    /** Where the page now shows videos. */
+    fun onPlayers(tab: ULong, players: PlayersSeen)
+
+    /** The page moves: what [onPlayers] said is no longer true. */
+    fun onPlayersMoving(tab: ULong)
+
     /** The extension started after [ShieldsExtension.install] gave up. */
     fun onLateStart()
 }
@@ -35,6 +41,7 @@ class MediaSeen(
     val url: String,
     val contentType: String,
     val player: Boolean,
+    val frame: Long,
 )
 
 /**
@@ -253,8 +260,21 @@ class ShieldsExtension : ShieldsAdapter {
                                 url = message.optString("url"),
                                 contentType = message.optString("contentType"),
                                 player = message.optBoolean("player"),
+                                frame = message.optLong("frame", -1),
                             ),
                         )
+                    }
+                    null
+                }
+                "players" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let {
+                        host?.onPlayers(it.id, PlayersSeen.read(message))
+                    }
+                    null
+                }
+                "moving" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let {
+                        host?.onPlayersMoving(it.id)
                     }
                     null
                 }
