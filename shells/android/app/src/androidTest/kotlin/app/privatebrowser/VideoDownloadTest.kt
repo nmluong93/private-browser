@@ -113,6 +113,12 @@ class VideoDownloadTest {
         rule.waitUntil("each video has its button", WAIT_MS) {
             buttons.all { rule.onAllNodes(it).fetchSemanticsNodes().size == 1 }
         }
+        // Before that, the app asks which of the two streams it is.
+        rule.waitUntil("the stream's length is known", WAIT_MS) {
+            browser.players.of(checkNotNull(browser.snapshot.active)).any {
+                it.url.startsWith("blob:") && it.durationMs in 2_700uL..3_300uL
+            }
+        }
         val places = buttons.map { rule.onNode(it).fetchSemanticsNode().boundsInRoot }
         // As the page has them: 130 apart, in a view as wide as the page.
         val scale = rule.density.density

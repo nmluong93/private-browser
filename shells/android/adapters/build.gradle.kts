@@ -31,6 +31,11 @@ dependencies {
     api(libs.geckoview)
     implementation(libs.androidx.annotation)
     implementation(libs.coroutines.android)
+    constraints {
+        implementation(libs.guava) {
+            because("GeckoView brings an older one with CVE-2026-102554")
+        }
+    }
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }
