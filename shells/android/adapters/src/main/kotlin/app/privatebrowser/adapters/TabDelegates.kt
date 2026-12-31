@@ -65,17 +65,18 @@ class TabDelegates(
                 return GeckoResult.allow() // decided in onNewSession
             }
             if (!request.hasUserGesture || request.isRedirect || request.uri == tab.requestedUrl) {
-                return decide(request)
+                return decide(session, request)
             }
             val result = GeckoResult<AllowOrDeny>()
             shields.afterTap(tab) {
                 val open = engine.tabs().any { it === tab }
-                result.completeFrom(if (open) decide(request) else GeckoResult.deny())
+                result.completeFrom(if (open) decide(session, request) else GeckoResult.deny())
             }
             return result
         }
 
         private fun decide(
+            session: GeckoSession,
             request: GeckoSession.NavigationDelegate.LoadRequest,
         ): GeckoResult<AllowOrDeny> {
             if (
