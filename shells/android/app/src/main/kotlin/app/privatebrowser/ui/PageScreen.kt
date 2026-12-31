@@ -29,12 +29,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -59,7 +62,6 @@ import app.privatebrowser.Browser
 import app.privatebrowser.R
 import app.privatebrowser.adapters.PlayerSeen
 import java.text.NumberFormat
-import org.mozilla.geckoview.GeckoView
 import uniffi.pb_ffi.BrowserCommand
 import uniffi.pb_ffi.LoadErrorKind
 import uniffi.pb_ffi.TabInfo
@@ -85,6 +87,8 @@ fun PageScreen(
     // The video whose button opened the sheet, or none from the menu.
     var player by remember { mutableStateOf<PlayerSeen?>(null) }
     val fullScreen = browser.page.fullScreen && tab != null
+
+    val pull = rememberPullToReload(tab?.id)
 
     val finding = tab != null && (tab.find != null || browser.page.findOpen == tab.id)
     val stopFinding = {
@@ -119,12 +123,14 @@ fun PageScreen(
                 browser.core == null -> Unit // the first frame, before the core is up
                 tab == null || tab.url == null -> StartPage(browser, private)
                 else -> {
-                    GeckoPage(browser, tab.id, front)
+                    val canPull = front && !fullScreen && tab.loadError == null && !pull.reloading
+                    GeckoPage(browser, tab.id, front, pull, canPull)
                     if (tab.loadError != null) ErrorPage(browser, tab)
                     else if (!fullScreen) PlayerButtons(browser, tab) {
                         player = it
                         sheet = Sheet.VIDEOS
                     }
+                    PullIndicator(pull, tab.loading, Modifier.align(Alignment.TopCenter))
                 }
             }
             // Over the page, not beside it, so the page never changes size.
@@ -172,13 +178,19 @@ private fun LoadProgress(tab: TabInfo, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GeckoPage(browser: Browser, tab: ULong, front: Boolean) {
+private fun GeckoPage(
+    browser: Browser, tab: ULong, front: Boolean, pull: PullToReload, canPull: Boolean,
+) {
     val session = browser.engine.session(tab) ?: return
     val background = MaterialTheme.colorScheme.surface.toArgb()
+    val threshold = with(LocalDensity.current) {
+        PullToRefreshDefaults.PositionalThreshold.toPx()
+    }
     AndroidView(
         factory = { context ->
-            GeckoView(context).apply {
+            PageView(context, threshold).apply {
                 // Keep the keyboard's suggestions and autofill as the system has them.
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES_EXCLUDE_DESCENDANTS
             }
@@ -195,10 +207,17 @@ private fun GeckoPage(browser: Browser, tab: ULong, front: Boolean) {
             view.isFocusable = front
             if (!front) view.clearFocus()
             if (view.session !== session) {
+                view.callOff() // still to the tab that was pulled
                 view.releaseSession()
                 // No white flash before a dark page.
                 view.coverUntilFirstPaint(background)
                 view.setSession(session)
+            }
+            view.canPull = canPull
+            view.onPull = pull::pull
+            view.onLetGo = { reload ->
+                if (reload) browser.dispatch(BrowserCommand.Reload(tab))
+                pull.letGo(reload)
             }
         },
     )

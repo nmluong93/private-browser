@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -60,6 +61,8 @@ class BrowsingTest {
             mapOf(
                 "/" to ("text/html" to PAGE),
                 "/stay" to ("text/html" to STAY),
+                "/long" to ("text/html" to LONG),
+                "/no-pull" to ("text/html" to NO_PULL),
                 "/links" to ("text/html" to LINKS),
                 "/window" to ("text/html" to AD_WINDOW),
                 "/hijack" to ("text/html" to HIJACK),
@@ -319,6 +322,58 @@ class BrowsingTest {
         rule.onNodeWithText(app.getString(R.string.private_label)).assertIsDisplayed()
     }
 
+    @Test
+    fun pulling_a_page_down_reloads_it() {
+        open(private = false, path = "/long")
+        waitForTab { it.title == "long" && !it.loading }
+        assertEquals(1, loads("/long"))
+        drag(from = 0.2f, to = 0.25f)
+        Thread.sleep(QUIET_PULL_MS)
+        assertEquals("a short pull does nothing", 1, loads("/long"))
+        drag(from = 0.2f, to = 0.8f)
+        rule.waitUntil(LOAD_MS) { loads("/long") == 2 }
+        waitForTab { it.title == "long" && !it.loading }
+        // Down the page, the same movement scrolls back up.
+        drag(from = 0.8f, to = 0.2f)
+        waitForTab { it.title == "scrolled" }
+        drag(from = 0.3f, to = 0.6f)
+        Thread.sleep(QUIET_PULL_MS)
+        assertEquals("scrolling up does not reload", 2, loads("/long"))
+    }
+
+    @Test
+    fun a_page_that_uses_the_pull_itself_is_not_reloaded() {
+        open(private = false, path = "/no-pull")
+        waitForTab { it.title == "no-pull" && !it.loading }
+        drag(from = 0.2f, to = 0.8f)
+        waitForTab { it.title == "moved" }
+        Thread.sleep(QUIET_PULL_MS)
+        assertEquals(1, loads("/no-pull"))
+    }
+
+    private fun loads(path: String) = site.requested.count { it == path }
+
+    /** One finger up or down the middle of the screen, in parts of its height. */
+    private fun drag(from: Float, to: Float) {
+        Thread.sleep(PAINT_MS)
+        val view = rule.activity.window.decorView
+        val start = SystemClock.uptimeMillis()
+        val send = { action: Int, part: Float ->
+            val event = MotionEvent.obtain(
+                start, SystemClock.uptimeMillis(), action, view.width / 2f, view.height * part, 0,
+            )
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, from)
+        for (i in 1..DRAG_STEPS) {
+            Thread.sleep(16)
+            send(MotionEvent.ACTION_MOVE, from + (to - from) * i / DRAG_STEPS)
+        }
+        send(MotionEvent.ACTION_UP, to)
+    }
+
     private fun darkClock(): Boolean {
         var dark = false
         onMain {
@@ -494,6 +549,10 @@ class BrowsingTest {
         const val START_MS = 60_000L
         const val LOAD_MS = 60_000L
         const val PAINT_MS = 1_000L
+        const val DRAG_STEPS = 30
+
+        /** Time for a wrong reload to happen. */
+        const val QUIET_PULL_MS = 2_000L
 
         /** Longer than the app waits for the extension. */
         const val QUIET_MS = 17_000L
@@ -504,6 +563,23 @@ class BrowsingTest {
               addEventListener("load", () => setTimeout(() => {
                 location.href = "http://" + location.search.slice(1) + "/";
               }, 500));
+            </script>
+        """.trimIndent()
+        val LONG = """
+            <!doctype html><meta charset="utf-8"><title>long</title>
+            <meta name="viewport" content="width=device-width">
+            <body style="height: 1000vh"><p>Hello</p>
+            <script>
+              addEventListener("scroll", () => { if (scrollY > 0) document.title = "scrolled"; });
+            </script>
+        """.trimIndent()
+        /** A map or a game: it handles the finger itself. */
+        val NO_PULL = """
+            <!doctype html><meta charset="utf-8"><title>no-pull</title>
+            <body style="height: 100vh"><p>Hello</p>
+            <script>
+              addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+              addEventListener("touchmove", () => { document.title = "moved"; });
             </script>
         """.trimIndent()
         /** Asks before the user leaves. */
