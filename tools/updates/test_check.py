@@ -164,6 +164,35 @@ class Whole(unittest.TestCase):
             self.assertIn("Needs a person", report.text())
             self.assertEqual(len(report.stuck), 1)
 
+    def test_the_mirror_is_asked_when_the_lists_project_is_gone(self):
+        asked = []
+
+        def newest(repo):
+            asked.append(repo)
+            if "github.com" in repo:
+                raise check.subprocess.CalledProcessError(128, "git")
+            return "a" * 40
+
+        commit, url, digest = check.newest_sites(newest, lambda _: b"list")
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(commit, "a" * 40)
+        self.assertTrue(url.startswith("https://gitlab.com/hagezi/mirror/-/raw/" + commit))
+        self.assertEqual(digest, check.hashlib.sha256(b"list").hexdigest())
+
+    def test_without_any_source_the_list_stays_and_the_rest_goes_on(self):
+        def gone(_):
+            raise OSError("404")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / check.PIN).parent.mkdir(parents=True)
+            (root / check.PIN).write_text("old https://a.example/\n", encoding="utf-8")
+            report = check.Report()
+            check.update_sites(root, report, lambda: check.newest_sites(lambda _: "a" * 40, gone))
+            self.assertEqual((root / check.PIN).read_text(encoding="utf-8"), "old https://a.example/\n")
+            self.assertTrue(report.sites_missing)
+            self.assertIn("no source of the list answered", report.text())
+
 
 if __name__ == "__main__":
     unittest.main()

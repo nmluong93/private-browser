@@ -19,6 +19,7 @@ Only names and versions of public packages are sent anywhere.
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -35,8 +36,17 @@ PIN = "tools/lists/dangerous-sites.pin"
 
 GECKO = "https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml"
 OSV = "https://api.osv.dev/v1"
-SITES_REPO = "hagezi/dns-blocklists"
-SITES_FILE = "wildcard/tif.medium-onlydomains.txt"
+# The list's own project, then its author's mirror: either can be down.
+SITES = (
+    (
+        "https://github.com/hagezi/dns-blocklists",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/{}/wildcard/tif.medium-onlydomains.txt",
+    ),
+    (
+        "https://gitlab.com/hagezi/mirror",
+        "https://gitlab.com/hagezi/mirror/-/raw/{}/dns-blocklists/wildcard/tif.medium-onlydomains.txt",
+    ),
+)
 
 MAX_BYTES = 50_000_000
 VERSION = re.compile(r"\d+(\.\d+)*")
@@ -62,8 +72,10 @@ def fetch(url, body=None):
 
 def newest_commit(repo):
     out = subprocess.run(
-        ["git", "ls-remote", f"https://github.com/{repo}", "refs/heads/main"],
+        ["git", "ls-remote", repo, "refs/heads/main"],
         check=True, capture_output=True, text=True, timeout=60,
+        # A repository that is gone asks for a password.
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     ).stdout
     commit = out.split("\t")[0]
     if not COMMIT.fullmatch(commit):
@@ -225,6 +237,7 @@ def catalog_name(catalog, module):
 class Report:
     def __init__(self):
         self.updated, self.stuck, self.sites = [], [], None
+        self.sites_missing = False
 
     def problem(self, name, version, fix, problems):
         ids = ", ".join(sorted(re.sub(r"[^\w-]", "", p["id"]) for p in problems))
@@ -243,6 +256,8 @@ class Report:
             out += ["", "**Updated**", "", *[f"- {u}" for u in self.updated]]
         if self.sites:
             out += ["", f"**Dangerous sites:** the newest list, revision `{self.sites[:12]}`."]
+        if self.sites_missing:
+            out += ["", "**Dangerous sites:** no source of the list answered, so it stays as it was."]
         if self.stuck:
             out += ["", "**Needs a person.** These have a known problem and no update that this check can make:"]
             out += ["", *[f"- {s}" for s in self.stuck]]
@@ -302,11 +317,26 @@ def update_libraries(root, classpath, report):
         report.problem(module, version, fix, problems)
 
 
-def update_sites(root, report):
+def newest_sites(newest=newest_commit, get=fetch):
+    """(revision, address, SHA-256) from the first source that answers, or None."""
+    for repo, address in SITES:
+        try:
+            commit = newest(repo)
+            url = address.format(commit)
+            return commit, url, hashlib.sha256(get(url)).hexdigest()
+        except (UpdateError, OSError, subprocess.SubprocessError) as error:
+            print(f"{repo}: {type(error).__name__}", file=sys.stderr)
+    return None
+
+
+def update_sites(root, report, newest=newest_sites):
     path = root / PIN
-    commit = newest_commit(SITES_REPO)
-    url = f"https://raw.githubusercontent.com/{SITES_REPO}/{commit}/{SITES_FILE}"
-    digest = hashlib.sha256(fetch(url)).hexdigest()
+    found = newest()
+    if found is None:
+        # The engine's updates must not wait for the list.
+        report.sites_missing = True
+        return
+    commit, url, digest = found
     if path.read_text(encoding="utf-8").split()[0] == digest:
         return
     path.write_text(f"{digest} {url}\n", encoding="utf-8")
@@ -321,6 +351,9 @@ def main(classpath, output):
     update_sites(ROOT, report)
     Path(output).write_text(report.text(), encoding="utf-8")
     print(report.text())
+    if report.sites_missing:
+        # Tells the workflow to fail once the rest is proposed.
+        Path(output).with_name("no-list").touch()
 
 
 if __name__ == "__main__":
