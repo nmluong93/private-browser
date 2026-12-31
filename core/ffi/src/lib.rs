@@ -28,6 +28,7 @@ mod sealed;
 mod stats;
 mod tabs;
 mod types;
+mod videos;
 mod zoom;
 
 pub use adapters::{EngineAdapter, ShieldsAdapter};
@@ -45,7 +46,7 @@ pub use find::{FindRequestInfo, max_find_query_chars};
 pub use forget::{display_host, registrable_domain};
 pub use history::{HistoryRangeKind, HistoryRetentionKind};
 pub use lifecycle::{ExitPlanInfo, ForgetPlanInfo, LaunchInfo};
-pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind};
+pub use load_errors::{ErrorActionKind, ErrorPageInfo, LoadErrorKind, SiteGuard};
 pub use permissions::{
     PermissionAnswerKind, PermissionChoiceKind, PermissionKind, PermissionPromptInfo,
     SiteAllowInfo, SitePermissionInfo,
@@ -59,5 +60,9 @@ pub use types::{
     AddressKind, BlockingKind, BrowserSnapshot, EngineCapabilitiesInfo, EngineEventInfo,
     EnginePrivacyInfo, FindInfo, PolicyInfo, ResourceKind, RuleFormatKind, SearchEngineKind,
     ShieldsStatusInfo, TabInfo, default_policy,
+};
+pub use videos::{
+    ContainerKind, FoundVideo, MediaKindInfo, PieceInfo, PlanInfo, PlaylistBody, QualityInfo,
+    VideoError, VideoManifest, VideoRequestInfo, max_manifest_bytes,
 };
 pub use zoom::{SiteZoomInfo, zoom_levels};

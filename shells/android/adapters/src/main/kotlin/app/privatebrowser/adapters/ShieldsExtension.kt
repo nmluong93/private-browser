@@ -12,6 +12,7 @@ import uniffi.pb_ffi.PageCosmetics
 import uniffi.pb_ffi.RequestMatcherInterface
 import uniffi.pb_ffi.RuleFormatKind
 import uniffi.pb_ffi.ShieldsAdapter
+import uniffi.pb_ffi.SiteGuardInterface
 
 /** What the extension needs from the app, on the main thread. */
 interface ShieldsHost {
@@ -20,9 +21,28 @@ interface ShieldsHost {
 
     fun onBlocked(tab: ULong, count: UInt)
 
+    /** A page loaded what may be a video: `BrowserCore::note_media`. */
+    fun onMedia(tab: ULong, media: MediaSeen)
+
+    /** Where the page now shows videos. */
+    fun onPlayers(tab: ULong, players: PlayersSeen)
+
+    /** The page moves: what [onPlayers] said is no longer true. */
+    fun onPlayersMoving(tab: ULong)
+
     /** The extension started after [ShieldsExtension.install] gave up. */
     fun onLateStart()
 }
+
+/** What a page loaded, in the page's own words: untrusted. */
+class MediaSeen(
+    val page: String,
+    val document: String,
+    val url: String,
+    val contentType: String,
+    val player: Boolean,
+    val frame: Long,
+)
 
 /**
  * `ShieldsTarget` through a WebExtension built into the app. The extension
@@ -43,6 +63,10 @@ class ShieldsExtension : ShieldsAdapter {
     private val unreported = HashMap<Int, UInt>()
 
     var host: ShieldsHost? = null
+
+    /** Knows the dangerous sites. Set before the first page loads. */
+    @Volatile
+    var guard: SiteGuardInterface? = null
 
     override fun acceptedFormats() = listOf(RuleFormatKind.PER_REQUEST_MATCHER)
 
@@ -99,7 +123,9 @@ class ShieldsExtension : ShieldsAdapter {
      * then load unfiltered and the app says that blocking is off.
      */
     fun start(matcher: RequestMatcherInterface?) {
-        answers = matcher?.let(::RequestAnswers)
+        answers = matcher?.let {
+            RequestAnswers(it) { url, private -> guard?.refuses(url, private) == true }
+        }
         released = true
         waiting.release(answers)
     }
@@ -174,6 +200,11 @@ class ShieldsExtension : ShieldsAdapter {
     private fun cleanable(tab: GeckoTab, url: String) =
         !tab.movingInHistory && url != tab.requestedUrl && url != tab.url
 
+    /** The engine refused a frame before the extension could see its request. */
+    internal fun frameRefused(tab: GeckoTab) {
+        host?.onBlocked(tab.id, 1u)
+    }
+
     private fun blocked(extensionTab: Int) {
         val tab = tabs.firstOrNull { it.extensionTab == extensionTab }
         if (tab != null) {
@@ -218,6 +249,34 @@ class ShieldsExtension : ShieldsAdapter {
                     answer {
                         JSONObject().apply { clean?.let { put("redirect", it) } }.toString()
                     }
+                }
+                "media" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let { tab ->
+                        host?.onMedia(
+                            tab.id,
+                            MediaSeen(
+                                page = message.optString("page"),
+                                document = message.optString("document"),
+                                url = message.optString("url"),
+                                contentType = message.optString("contentType"),
+                                player = message.optBoolean("player"),
+                                frame = message.optLong("frame", -1),
+                            ),
+                        )
+                    }
+                    null
+                }
+                "players" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let {
+                        host?.onPlayers(it.id, PlayersSeen.read(message))
+                    }
+                    null
+                }
+                "moving" -> {
+                    tabs.firstOrNull { it.extensionTab == from }?.let {
+                        host?.onPlayersMoving(it.id)
+                    }
+                    null
                 }
                 else -> null
             }

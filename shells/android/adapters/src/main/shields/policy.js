@@ -45,6 +45,29 @@ function question(details) {
     url: details.url,
     page: topPage(details),
     kind: KINDS[details.type] || "other",
+    private: details.incognito === true,
+  };
+}
+
+// What a page loaded, if it may be a video or a stream's manifest. A cheap
+// first look at every response; the core has the last word.
+function media(details) {
+  if (details.tabId < 0 || details.statusCode < 200 || details.statusCode > 299) return null;
+  const header = (details.responseHeaders || []).find((h) => h.name.toLowerCase() === "content-type");
+  const contentType = (header && header.value) || "";
+  const player = details.type === "media";
+  const manifest =
+    /mpegurl|dash\+xml/i.test(contentType) || /\.(m3u8|mpd)$/i.test(details.url.split(/[?#]/, 1)[0]);
+  if (!player && !manifest) return null;
+  return {
+    type: "media",
+    tab: details.tabId,
+    page: topPage(details),
+    document: details.documentUrl || details.originUrl || "",
+    url: details.url,
+    contentType,
+    player,
+    frame: details.frameId,
   };
 }
 
@@ -67,4 +90,4 @@ function verdict(text) {
   return answer.block === true ? { cancel: true } : {};
 }
 
-if (typeof module !== "undefined") module.exports = { parse, question, verdict, topPage };
+if (typeof module !== "undefined") module.exports = { media, parse, question, verdict, topPage };

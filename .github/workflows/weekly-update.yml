@@ -1,0 +1,124 @@
+name: Weekly security update
+
+# Looks for security updates to the browser engine and the other components,
+# and for a newer list of dangerous sites, and proposes them as one pull
+# request (tools/updates/check.py, ADR 0033). Nothing merges by itself.
+#
+# Setup, once: Settings > Actions > General > Workflow permissions >
+# "Allow GitHub Actions to create and approve pull requests".
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: weekly-update
+
+env:
+  NDK: 29.0.14206865
+  BRANCH: chore/weekly-update
+
+jobs:
+  # Runs the new versions' build code, so it may only read.
+  check:
+    name: Look for updates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" "platforms;android-37.2" > /dev/null
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          cache-read-only: true
+      - name: Look for updates
+        run: |
+          (cd shells/android && ./gradlew -q :app:dependencies --configuration releaseRuntimeClasspath) > /tmp/classpath.txt
+          mkdir /tmp/update
+          python3 -I tools/updates/check.py /tmp/classpath.txt /tmp/update/report.md
+          cat /tmp/update/report.md >> "$GITHUB_STEP_SUMMARY"
+      # The task list is the one in shells/android/CLAUDE.md.
+      - name: Write the checksums of new versions
+        run: |
+          if ! git diff --quiet -- shells/android/gradle; then
+            cd shells/android
+            ./gradlew --write-verification-metadata sha256 testDebugUnitTest :app:lintDebug \
+              :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+          fi
+      - name: The new list of dangerous sites can be used
+        run: scripts/fetch-dangerous-sites.sh /tmp/dangerous-sites.bin
+      - id: diff
+        run: |
+          git diff > /tmp/update/changes.patch
+          if [[ -s /tmp/update/changes.patch ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: update
+          path: /tmp/update
+          retention-days: 7
+
+  # May write, so it runs nothing from the update: it applies the patch, and
+  # only to the files that such an update changes.
+  propose:
+    name: Open the pull request
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: update
+          path: /tmp/update
+      - name: Apply the update
+        run: |
+          git apply --index /tmp/update/changes.patch
+          extra=$(git diff --cached --name-only | grep -vxF \
+            -e shells/android/gradle/libs.versions.toml \
+            -e shells/android/gradle/verification-metadata.xml \
+            -e core/Cargo.toml -e core/Cargo.lock \
+            -e tools/lists/dangerous-sites.pin || true)
+          if [[ -n "$extra" ]]; then
+            echo "The update changes other files: $extra" >&2
+            exit 1
+          fi
+          git switch -c "$BRANCH"
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "chore(deps): weekly security update"
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # This branch is the workflow's own: last week's is replaced.
+          git push --force origin "$BRANCH"
+          # A push by a workflow starts no other workflow, except like this.
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run android.yml --ref "$BRANCH"
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file /tmp/update/report.md
+          elif ! gh pr create --base main --head "$BRANCH" \
+              --title "chore(deps): weekly security update" --body-file /tmp/update/report.md; then
+            echo "::error::The update is ready on the branch $BRANCH, but GitHub refused the pull request. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests."
+            exit 1
+          fi

@@ -948,6 +948,7 @@ dependencies = [
  "criterion",
  "ed25519-dalek",
  "pb-data",
+ "pb-media",
  "pb-ports",
  "pb-privacy",
  "pb-shields",
@@ -987,6 +988,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pb-media"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "roxmltree",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "pb-ports"
 version = "0.1.0"
 dependencies = [
@@ -1017,8 +1028,10 @@ dependencies = [
  "ed25519-dalek",
  "pb-ports",
  "proptest",
+ "psl",
  "regex",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
@@ -1271,6 +1284,15 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "rusqlite"

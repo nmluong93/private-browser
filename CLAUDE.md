@@ -14,6 +14,7 @@ core/                 Rust workspace (all shared logic lives here)
   state/              tabs, sessions, navigation, settings (command -> state reducer)
   shields/            ad/tracker filtering, list updates, one compiler per rule format
   privacy/            cookie, HTTPS-only, GPC and link-cleaning policy
+  media/              video downloads: finding videos, HLS/DASH manifests
   data/               encrypted history, bookmarks and suggestions (SQLite)
   ports/              port traits, capabilities, fakes, conformance tests
 shells/
@@ -49,11 +50,12 @@ These come from the agreed plan. The reviewer agent enforces them.
 
 ```
 pb-ffi -> pb-api
-pb-api -> pb-state, pb-shields, pb-privacy, pb-data, pb-ports
+pb-api -> pb-state, pb-shields, pb-privacy, pb-data, pb-media, pb-ports
 pb-state -> pb-ports
 pb-shields -> pb-ports
 pb-data -> pb-ports
 pb-privacy -> (none of ours)
+pb-media -> (none of ours)
 pb-ports -> (none of ours)
 ```
 

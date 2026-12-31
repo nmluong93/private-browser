@@ -6,6 +6,26 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Warnings about dangerous sites (ADR 0032). New `SiteGuard` with
+  `load` and `refuses`, `Core::site_guard`, `Core::open_dangerous_site`,
+  `Error::NoSiteWarning`, `DangerousSites` and `MAX_OPENED_SITES`. FFI: the
+  same. `Command::Stop` and `Command::GoBack` close this warning when a page
+  is behind it.
+  **Breaking:** exhaustive matches need `LoadError::DangerousSite`,
+  `ErrorAction::ReturnToPage` and `ErrorAction::OpenDangerousSite`.
+  Migration: load the list before the first page, ask `refuses` before every
+  main page and frame, and report `LoadFailed` with `DangerousSite`.
+- Video downloads (ADR 0031). New `Core::note_media` (`MediaReport`) and
+  `Core::videos` (`FoundVideo`, `VideoAccess`, `VideoRequest`), and from the
+  new crate `pb-media`: `Manifest`, `Quality`, `Plan`, `Piece`, `PieceKey`,
+  `ByteRange`, `Container`, `MediaKind` and `MediaError`. FFI:
+  `BrowserCore::note_media` and `videos`, the objects `FoundVideo` and
+  `VideoManifest`, and `max_manifest_bytes`. Additive.
+- A download button on each video. New `Core::videos_of` (`Player`) and
+  `Manifest::lasts`; `MediaReport` gains `frame` and `Plan` gains
+  `duration_ms`. FFI: `BrowserCore::videos_of`, `VideoManifest::lasts`, and
+  `note_media` takes `frame`. **Breaking** only for code that builds
+  `MediaReport` or `Plan`, neither released yet.
 - Light and dark theme. New `Theme`, `Core::theme` and
   `Core::set_theme`. Settings files gain an optional `"theme"` field;
   older files read it as `system`. FFI: `ThemeKind`, `BrowserCore::theme`

@@ -24,7 +24,9 @@ mod report;
 mod session;
 mod settings;
 mod shields;
+mod site_guard;
 mod stats;
+mod videos;
 mod zoom;
 
 pub use crate::core::{Core, MAX_PENDING_HISTORY};
@@ -39,6 +41,11 @@ pub use pb_data::{
     Bookmark, BookmarkFolder, DataStore, FileSealer, FolderId, HistoryEntry, HistoryRange,
     HistoryUpdate, ImportSummary, MAX_BOOKMARKS, MAX_FOLDER_DEPTH, MAX_FOLDERS, MAX_HISTORY,
     MAX_IMPORT_BYTES, MAX_SEALED_BYTES, SealedKind, Suggestion,
+};
+pub use pb_media::Error as MediaError;
+pub use pb_media::{
+    ByteRange, Container, MAX_MANIFEST_BYTES, MAX_PIECES, Manifest, MediaKind, Piece, PieceKey,
+    Plan, Quality,
 };
 pub use pb_ports::{
     EngineCapabilities, EngineEvent, EnginePort, EnginePrivacy, FindRequest, LoadError,
@@ -56,9 +63,9 @@ pub use pb_shields::{
     SharedMatcher, SiteExceptions, compile,
 };
 pub use pb_shields::{
-    ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES, MAX_LIST_BYTES,
-    MAX_LISTS, MAX_PAGE_SCRIPT_BYTES, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys, VerifiedBundle,
-    bundle_body, bundle_signing_message, verify_bundle,
+    DangerousSites, ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES,
+    MAX_LIST_BYTES, MAX_LISTS, MAX_PAGE_SCRIPT_BYTES, MAX_TRUSTED_KEYS, PageCosmetics, TrustedKeys,
+    VerifiedBundle, bundle_body, bundle_signing_message, verify_bundle,
 };
 pub use pb_state::Error as StateError;
 pub use pb_state::{
@@ -71,4 +78,6 @@ pub use report::{BreakageKind, BreakageReport, MAX_APP_VERSION_BYTES, REPORT_VER
 pub use session::MAX_SESSION_BYTES;
 pub use settings::{MAX_SETTINGS_BYTES, Settings};
 pub use shields::{BundleRequest, CompiledBundle, ShieldsStatus, compile_bundle};
+pub use site_guard::{MAX_OPENED_SITES, SiteGuard};
 pub use stats::{ProtectionStats, STATS_DAYS};
+pub use videos::{FoundVideo, MAX_VIDEOS_PER_TAB, MediaReport, Player, VideoAccess, VideoRequest};

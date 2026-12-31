@@ -26,7 +26,7 @@
         <item quantity="other">Shields on. %d ads and trackers blocked on this page</item>
     </plurals>
     <string name="shields_off">Shields off for this site</string>
-    <string name="shields_failed">Ad blocking could not start. Close and reopen the app to try again.</string>
+    <string name="shields_failed">Ad blocking or site warnings could not start. Close and reopen the app to try again.</string>
     <string name="shields_site">Block ads and trackers here</string>
     <string name="shields_site_detail">Turn off only if the page does not work</string>
     <string name="shields_private">Shields are always on in private tabs.</string>
@@ -130,7 +130,7 @@
     <string name="after_one_month">After 30 days</string>
     <string name="shorten_text">Pages older than this will be deleted from your history now.</string>
     <string name="shorten_yes">Delete older pages</string>
-    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0).</string>
+    <string name="about">Version %s. Built on Mozilla GeckoView (MPL 2.0). Filter lists: EasyList, EasyPrivacy and EasyList Cookie List by the EasyList authors (GPL 3.0 or CC BY-SA 3.0); uBlock filters by the uBlock Origin authors, AdGuard Mobile Ads filter by AdGuard and ABPVN List by ABPVN (GPL 3.0). Dangerous sites: Threat Intelligence Feeds by HaGeZi (GPL 3.0).</string>
     <!-- Messages -->
     <string name="popup_blocked">Blocked an ad from opening a new tab</string>
     <!-- Button beside popup_blocked: open the new tab after all -->
@@ -155,9 +155,12 @@
     <string name="load_insecure_advice">The site could not prove who it is. Someone may be trying to read what you send, so the page was not opened.</string>
     <string name="load_https">No secure version of this site</string>
     <string name="load_https_advice">Without HTTPS, others on your network can see and change what you do on this site.</string>
+    <string name="load_dangerous">Dangerous site</string>
+    <string name="load_dangerous_advice">This site is known for scams or harmful software. It may try to steal your passwords or money, so it was not opened.</string>
     <string name="action_retry">Try again</string>
     <string name="action_close_tab">Close tab</string>
     <string name="action_http">Open without security</string>
+    <string name="action_dangerous">Open it anyway</string>
     <!-- Links and downloads -->
     <string name="link_new_tab">Open in new tab</string>
     <string name="link_private_tab">Open in private tab</string>
@@ -170,6 +173,40 @@
     <string name="download_started">Downloading</string>
     <string name="download_done">Saved in Downloads</string>
     <string name="download_failed">The download failed. Try again.</string>
+    <!-- Video downloads -->
+    <string name="videos">Download video</string>
+    <!-- Read aloud for the button over a video on a page -->
+    <string name="video_this">Download this video</string>
+    <!-- The same with several videos on the screen: their number, from the top -->
+    <string name="video_this_numbered">Download video %1$d on this page</string>
+    <!-- Downloads that are running now -->
+    <string name="downloads">Downloads</string>
+    <string name="videos_title">Videos on this page</string>
+    <string name="videos_looking">Looking for videos</string>
+    <string name="videos_none">No video found that can be saved. Start playing it, then look again. Some sites, such as YouTube, send video in a form that only their own player can read.</string>
+    <string name="videos_private">Saved videos stay on this phone after you close your private tabs, and other apps can see them.</string>
+    <!-- One of several videos: its number, then its name -->
+    <string name="video_numbered">%1$d. %2$s</string>
+    <!-- The site a video comes from, then its best quality, such as 1080p -->
+    <string name="video_detail">%1$s, up to %2$s</string>
+    <!-- Picture height in lines, such as 1080p -->
+    <string name="quality_lines">%1$dp</string>
+    <!-- Megabits per second -->
+    <string name="quality_rate">%1$s Mbit/s</string>
+    <string name="quality_only">Original quality</string>
+    <string name="quality_title">Choose a quality</string>
+    <string name="video_protected">Copy-protected by the site, so it cannot be saved</string>
+    <string name="video_live">Live video cannot be saved</string>
+    <string name="video_unsupported">This kind of stream cannot be saved</string>
+    <string name="video_unreachable">Could not be reached. Try again.</string>
+    <string name="video_failed">The video could not be saved. Try again.</string>
+    <string name="video_no_space">Not enough space on this phone for the video.</string>
+    <!-- Name of a video from a private tab, in the app and as a file; tells nothing about the page -->
+    <string name="video_unnamed">Video</string>
+    <string name="video_finishing">Almost done</string>
+    <string name="video_cancel_named">Stop downloading %s</string>
+    <!-- System notification while videos download; names no page -->
+    <string name="video_notice">Downloading video</string>
     <!-- Site permissions; %s is the site -->
     <string name="ask_camera">%s wants to use your camera.</string>
     <string name="ask_microphone">%s wants to use your microphone.</string>

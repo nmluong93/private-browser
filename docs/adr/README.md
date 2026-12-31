@@ -41,3 +41,6 @@ privacy default.
 | [0028](0028-desktop-site.md) | Request desktop site | Accepted |
 | [0029](0029-android-shell.md) | The Android shell | Accepted |
 | [0030](0030-stronger-ad-blocking.md) | Stronger ad blocking: more lists, pop-ups and procedural hiding | Accepted |
+| [0031](0031-video-downloads.md) | Video downloads | Accepted |
+| [0032](0032-dangerous-site-warnings.md) | Warnings about dangerous sites, from a list on the device | Accepted |
+| [0033](0033-security-updates-and-signing.md) | Weekly security updates and one signing key | Accepted |

@@ -7,7 +7,8 @@
 use pb_ports::fakes::{SimulatedGeckoTarget, SimulatedWebKitTarget};
 use pb_ports::{RuleFormat, ShieldsTarget};
 use pb_shields::{
-    BlockingStrategy, Compiled, FilterList, Matcher, RequestInfo, ResourceType, compile,
+    BlockingStrategy, Compiled, DangerousSites, FilterList, Matcher, RequestInfo, ResourceType,
+    compile,
 };
 use proptest::prelude::*;
 
@@ -317,5 +318,22 @@ mod site_exceptions {
             let _ = set.covers_url(&url);
             let _ = set.covers_host(&url);
         }
+    }
+}
+
+proptest! {
+    /// Neither a damaged list nor a strange host may crash the lookup.
+    #[test]
+    fn any_bytes_and_any_host_are_safe_for_the_dangerous_sites(
+        bytes in prop::collection::vec(any::<u8>(), 0..64),
+        entries in prop::collection::btree_set(any::<u64>(), 1..8),
+        host in "\\PC{0,300}",
+    ) {
+        let _ = DangerousSites::parse(&bytes);
+        let mut list = b"PBSITES1".to_vec();
+        for e in entries {
+            list.extend_from_slice(&e.to_be_bytes());
+        }
+        let _ = DangerousSites::parse(&list).unwrap().contains(&host);
     }
 }

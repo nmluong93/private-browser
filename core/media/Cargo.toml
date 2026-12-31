@@ -1,0 +1,20 @@
+[package]
+name = "pb-media"
+description = "Private Browser core: finding videos and reading streams for downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Reads DASH manifests: no DTDs from the network, no unsafe code (ADR 0031).
+roxmltree.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

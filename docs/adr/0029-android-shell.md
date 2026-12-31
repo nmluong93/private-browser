@@ -30,7 +30,7 @@ open whether Gecko blocks from declarative rules or asks per request.
 - **Gecko makes no request of its own.** Safe Browsing, Remote Settings,
   connectivity checks, prefetching, updates and push are off. CI captures
   the emulator's DNS lookups and fails on Mozilla or Safe Browsing hosts.
-  Turning off Safe Browsing means no warning about known malicious pages.
+  The app warns about known malicious pages from its own list (ADR 0032).
 - **HTTPS-only is enforced in the adapter.** Gecko's own HTTPS-only mode
   would also upgrade the plain-HTTP page the user chose (ADR 0013).
   Instead, links to `http` go back through the core, and a redirect to
@@ -42,6 +42,13 @@ open whether Gecko blocks from declarative rules or asks per request.
   belong to the page on screen, not to the next one.
 - **A private tab asks before a phone, mail or SMS link opens another app**,
   which may remember it.
+- **Burn deletes Gecko's files and restarts the app.** Gecko forgets a
+  cookie or a cached page when told to, but old copies stay in its database's
+  journal and in deleted cache entries. Only deleting the files erases them,
+  and Gecko needs a new process then. A mark written first finishes a Burn
+  that was cut short. "Clear on exit" does the same. "Forget this site" cannot,
+  because the files are shared by all sites: old copies of its cookies can
+  stay until Gecko reuses the space.
 - **The build checks what it downloads**: Gradle by checksum, every
   dependency against `gradle/verification-metadata.xml`, CI actions by
   commit.
