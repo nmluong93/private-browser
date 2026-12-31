@@ -147,6 +147,11 @@ class HostilePagesTest {
         assertEquals(warned.id, back.id)
         assertTrue("shows ${back.url}", back.url.orEmpty().startsWith(site.address + path))
         rule.onNodeWithText(app.getString(R.string.load_dangerous)).assertDoesNotExist()
+        // Not only its address: a page that is gone says nothing any more.
+        val seen = back.title
+        waitForTab { it.title != seen && it.title?.startsWith("still here") == true }
+        val page = onMainGet { browser.engine.pageUrl(back.id) }
+        assertTrue("is on $page", page.orEmpty().startsWith(site.address + path))
     }
 
     /** Open a page of the site; it has no HTTPS, so by a tap. Once a test: the app remembers the tap. */
@@ -186,12 +191,17 @@ class HostilePagesTest {
         /** `TEST_SITE` in tools/lists/dangerous.py. */
         const val DANGEROUS = "https://login.dangerous-site.test/account"
 
-        /** Goes where its query says once it is on screen. */
+        /**
+         * Goes where its query says once it is on screen, and keeps saying
+         * in its title that it is still there.
+         */
         val LEAVE = """
             <!doctype html><meta charset="utf-8"><title>leave</title><p>Hello</p>
             <script>
               addEventListener("load", () => setTimeout(() => {
                 location.href = location.search.slice(1);
+                let n = 0;
+                setInterval(() => { document.title = "still here " + n++; }, 300);
               }, 500));
             </script>
         """.trimIndent()
