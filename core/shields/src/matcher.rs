@@ -121,7 +121,7 @@ impl std::fmt::Debug for Matcher {
 }
 
 /// The longest prefix of `s` within [`MAX_URL_BYTES`], cut on a char boundary.
-fn truncate(s: &str) -> &str {
+pub(crate) fn truncate(s: &str) -> &str {
     if s.len() <= MAX_URL_BYTES {
         return s;
     }

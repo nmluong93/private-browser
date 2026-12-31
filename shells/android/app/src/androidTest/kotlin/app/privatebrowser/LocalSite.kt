@@ -10,12 +10,13 @@ class LocalSite(
     private val pages: Map<String, Pair<String, String>>,
     private val files: (String) -> Pair<String, ByteArray>? = { null },
     private val moved: Map<String, String> = emptyMap(),
+    host: String = HOST,
     private val caching: String = "no-store",
 ) : AutoCloseable {
-    private val socket = ServerSocket(0, 50, InetAddress.getByName(HOST))
+    private val socket = ServerSocket(0, 50, InetAddress.getByName(host))
     val requested = CopyOnWriteArrayList<String>()
     val headers = CopyOnWriteArrayList<String>()
-    val address = "http://$HOST:${socket.localPort}"
+    val address = "http://$host:${socket.localPort}"
 
     init {
         thread(isDaemon = true) {

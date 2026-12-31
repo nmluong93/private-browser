@@ -49,6 +49,13 @@ function question(details) {
   };
 }
 
+// A picture or a frame right in the page, not in a frame of it.
+function isPartOfPage(details) {
+  if (details.tabId < 0) return false;
+  if (details.type === "sub_frame") return details.parentFrameId === 0;
+  return details.frameId === 0 && (details.type === "image" || details.type === "imageset");
+}
+
 // What a page loaded, if it may be a video or a stream's manifest. A cheap
 // first look at every response; the core has the last word.
 function media(details) {
@@ -90,4 +97,4 @@ function verdict(text) {
   return answer.block === true ? { cancel: true } : {};
 }
 
-if (typeof module !== "undefined") module.exports = { media, parse, question, verdict, topPage };
+if (typeof module !== "undefined") module.exports = { isPartOfPage, media, parse, question, verdict, topPage };

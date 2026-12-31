@@ -15,6 +15,13 @@ if ! ./gradlew :app:connectedDebugAndroidTest -Ppb.abis=x86_64; then
   # Name the failing tests in the job log, not only in the uploaded report.
   find app/build/outputs/androidTest-results -name 'TEST-*.xml' \
     -exec grep -hE -A 25 '<testcase|<failure' {} + | cut -c1-400 | head -n 400 || true
+  echo "--- what happened during each failed test (test pages only)"
+  adb logcat -d | awk '
+    /TestRunner: started: / { n = 0; failed = 0 }
+    /GeckoSession|GeckoConsole|TestRunner: (started|failed)/ { if (n < 150) line[n++] = substr($0, 1, 300) }
+    /TestRunner: failed: / { failed = 1 }
+    /TestRunner: finished: / { if (failed) for (i = 0; i < n; i++) print line[i]; n = 0; failed = 0 }
+  ' || true
   echo "--- the app's own log (test pages only)"
   adb logcat -d | grep -iE 'gecko|privatebrowser|AndroidRuntime|DEBUG  |JavaScript' \
     | grep -vE ' TestRunner|	at (org|androidx|kotlin)' | cut -c1-300 | tail -n 400 || true

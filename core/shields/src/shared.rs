@@ -1,6 +1,6 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::{Decision, Matcher, PageCosmetics, RequestInfo, SiteExceptions};
+use crate::{Decision, Matcher, Overlay, PageCosmetics, RequestInfo, SiteExceptions, Tap};
 
 #[derive(Default)]
 struct Rules {
@@ -65,6 +65,31 @@ impl SharedMatcher {
             }
             _ => String::new(),
         }
+    }
+
+    /// Whether the page at `page_url` may not open `url` in a new tab after
+    /// `tap` ([`Tap::refuses_tab`]). Asks no filter list: ask
+    /// [`decide`](Self::decide) too.
+    pub fn refuses_tab(&self, url: &str, page_url: &str, tap: &Tap) -> bool {
+        self.active_on(page_url) && tap.refuses_tab(url, page_url)
+    }
+
+    /// Whether the page at `page_url` may not go to `url` itself after `tap`
+    /// ([`Tap::refuses_leaving`]).
+    pub fn refuses_leaving(&self, url: &str, page_url: &str, tap: &Tap) -> bool {
+        self.active_on(page_url) && tap.refuses_leaving(url, page_url)
+    }
+
+    /// Whether to hide `overlay` on the page at `page_url`
+    /// ([`Overlay::is_ad`]).
+    pub fn is_ad_overlay(&self, page_url: &str, overlay: &Overlay) -> bool {
+        self.active_on(page_url) && overlay.is_ad(page_url)
+    }
+
+    /// Rules are installed, and shields are on for this page's site.
+    fn active_on(&self, page_url: &str) -> bool {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        current.matcher.is_some() && !current.exceptions.covers_url(page_url)
     }
 
     /// Whether rules are installed.
@@ -196,6 +221,40 @@ mod tests {
         assert_eq!(network_thread_copy.decide(&elsewhere), Decision::Block);
         shared.set_exceptions(SiteExceptions::new());
         assert_eq!(network_thread_copy.decide(&ad()), Decision::Block);
+    }
+
+    #[test]
+    fn taps_and_overlays_are_judged_only_where_shields_are_on() {
+        let shared = SharedMatcher::default();
+        let (page, ad) = ("https://news.example/", "https://ads.example/");
+        let tap = Tap {
+            closes: true,
+            ..Tap::default()
+        };
+        let overlay = Overlay {
+            missing: 1,
+            ..Overlay::default()
+        };
+        let all = |shared: &SharedMatcher| {
+            [
+                shared.refuses_tab(ad, page, &tap),
+                shared.refuses_leaving(ad, page, &tap),
+                shared.is_ad_overlay(page, &overlay),
+                shared.page_cosmetics(page).overlays,
+            ]
+        };
+        assert_eq!(all(&shared), [false; 4], "no rules yet");
+        shared.replace(matcher("||ads.example^"));
+        assert_eq!(all(&shared), [true; 4]);
+        shared.set_exceptions(SiteExceptions::from_hosts(["news.example"]).unwrap());
+        assert_eq!(all(&shared), [false; 4], "shields off for the site");
+    }
+
+    #[test]
+    fn overlays_are_left_alone_where_a_list_turns_generic_hiding_off() {
+        let m = matcher("@@||news.example^$generichide");
+        assert!(!m.page_cosmetics("https://news.example/").overlays);
+        assert!(m.page_cosmetics("https://other.example/").overlays);
     }
 
     #[test]

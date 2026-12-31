@@ -59,8 +59,8 @@ pub use pb_privacy::{
 };
 pub use pb_shields::Error as ShieldsError;
 pub use pb_shields::{
-    BlockingStrategy, Compiled, Decision, FilterList, Matcher, RequestInfo, ResourceType,
-    SharedMatcher, SiteExceptions, compile,
+    BlockingStrategy, Compiled, Decision, FilterList, Matcher, Overlay, RequestInfo, ResourceType,
+    SharedMatcher, SiteExceptions, Tap, compile,
 };
 pub use pb_shields::{
     DangerousSites, ListCategory, MAX_BUNDLE_BYTES, MAX_COSMETIC_NAME_BYTES, MAX_COSMETIC_NAMES,

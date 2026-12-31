@@ -50,6 +50,27 @@ internal class GeckoTab(val id: ULong, val private: Boolean) {
     var muted = false
     var media: MediaSession? = null
 
+    /** The user's last tap on the page, until another page loads. */
+    var tap: PageTap? = null
+
+    /** What waits for the word of a tap that is still on its way. */
+    val tapWaiters = ArrayList<() -> Unit>()
+
+    /**
+     * The tap that closed something and still made the page load an address
+     * of its own site: that address may lead on to the ad.
+     */
+    var closingTap: PageTap? = null
+
+    /** The last address the page asked for: where [closingTap] may lead. */
+    var detour: String? = null
+
+    /** A [detour] that led to an ad: Gecko shows its empty answer instead. */
+    var deadEnd: String? = null
+
+    /** Addresses the tab can go back and forward to. */
+    var visited: Set<String> = emptySet()
+
     /** The WebExtension's id for this tab, once its page has said so. */
     var extensionTab: Int? = null
 }

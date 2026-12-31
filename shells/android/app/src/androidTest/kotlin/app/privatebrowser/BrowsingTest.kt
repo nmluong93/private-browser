@@ -64,10 +64,16 @@ class BrowsingTest {
                 "/long" to ("text/html" to LONG),
                 "/no-pull" to ("text/html" to NO_PULL),
                 "/links" to ("text/html" to LINKS),
+                "/window" to ("text/html" to AD_WINDOW),
+                "/hijack" to ("text/html" to HIJACK),
+                "/close" to ("text/html" to close("location.href = '$OTHER_SITE/'")),
+                "/close-detour" to ("text/html" to close("location.href = '/go'")),
+                "/away" to ("text/html" to AWAY),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
                 "/ad-scroll.js" to ("text/javascript" to "window.ad = true;"),
-            )
+            ),
+            moved = mapOf("/go" to "$OTHER_SITE/"),
         )
         rule.waitUntil(START_MS) { browser.core != null || browser.startFailed }
         assertFalse("the browser must start", browser.startFailed)
@@ -137,6 +143,74 @@ class BrowsingTest {
         // On failure the title tells a lost tap from a lost tab.
         waitForTab { browser.snapshot.tabs.size == tabs + 1 }
         assertEquals(null, browser.notice?.refused)
+    }
+
+    @Test
+    fun regression_an_empty_ad_window_over_the_page_goes_away() {
+        open(private = false, path = "/window")
+        waitForTab { it.title == "window none" }
+    }
+
+    @Test
+    fun regression_a_tap_on_the_page_opens_no_other_site() {
+        refusesTap("/hijack")
+    }
+
+    @Test
+    fun regression_a_close_button_does_not_lead_to_the_ad() {
+        refusesTap("/close")
+    }
+
+    @Test
+    fun a_link_to_another_site_opens_in_a_new_tab() {
+        open(private = false, path = "/away")
+        waitForTab { it.title == "away" && !it.loading }
+        val tabs = browser.snapshot.tabs.size
+        tapPage()
+        rule.waitUntil(LOAD_MS) { browser.snapshot.tabs.size == tabs + 1 }
+        assertEquals(null, browser.notice?.refused)
+    }
+
+    /** The page's own address, which leads on to the ad. */
+    @Test
+    fun regression_a_close_button_does_not_lead_to_the_ad_by_a_detour() {
+        refusesTap("/close-detour")
+    }
+
+    @Test
+    fun a_close_button_may_go_back_to_another_site() {
+        val pages = mapOf("/" to ("text/html" to close("history.back()")))
+        LocalSite(pages, host = "127.0.0.3").use { other ->
+            open(private = false)
+            val tab = waitForTab { it.title?.startsWith("done") == true && !it.loading }
+            onMain { browser.dispatch(BrowserCommand.Navigate(tab.id, other.address)) }
+            waitForTab { it.loadError == LoadErrorKind.HTTPS_UNAVAILABLE }
+            rule.onNodeWithText(app.getString(R.string.action_http)).performClick()
+            waitForTab { it.title == "/" && !it.loading }
+            tapPage()
+            waitForTab { it.url.orEmpty().startsWith(site.address) }
+            assertEquals(null, browser.notice?.refused)
+        }
+    }
+
+    private fun refusesTap(path: String) {
+        open(private = false, path = path)
+        waitForTab { it.title == path && !it.loading }
+        val tabs = browser.snapshot.tabs.size
+        // Several times: the tap and the load it causes reach the app on
+        // different ways, and either may win.
+        repeat(5) {
+            onMain { browser.notice = null }
+            // The first page of a run may take long to be on screen.
+            waitForTab {
+                if (browser.notice?.refused == null) tapPage()
+                browser.notice?.refused != null
+            }
+            assertEquals("$OTHER_SITE/", browser.notice?.refused?.url)
+            Thread.sleep(500) // time for a wrong load to start
+            assertEquals(tabs, browser.snapshot.tabs.size)
+            waitForTab { it.url == site.address + path && it.title == path && !it.loading }
+        }
     }
 
     @Test
@@ -450,7 +524,7 @@ class BrowsingTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             val t = tab()
             throw AssertionError(
-                "tab: title=${t?.title} error=${t?.loadError} loading=${t?.loading} " +
+                "tab: url=${t?.url} title=${t?.title} error=${t?.loadError} loading=${t?.loading} " +
                     "blocked=${t?.blockedCount} shieldsFailed=${browser.shieldsFailed} " +
                     "requested=${site.requested}", e,
             )
@@ -534,6 +608,44 @@ class BrowsingTest {
               };
               addEventListener("load", check);
             </script>
+        """.trimIndent()
+        /** Nobody answers there. Not a port that Gecko itself refuses. */
+        const val OTHER_SITE = "http://127.0.0.4:4999"
+        /** The ad's picture does not load; its close button is in its link. */
+        val AD_WINDOW = """
+            <!doctype html><meta charset="utf-8"><title>window</title>
+            <p>Hello</p>
+            <div id="ad" style="position: fixed; inset: 0; z-index: 9999">
+              <a href="$OTHER_SITE/"><img src="$OTHER_SITE/ad.png"><b class="close">x</b></a>
+            </div>
+            <script>
+              setInterval(() => {
+                document.title = "window " + getComputedStyle(document.getElementById("ad")).display;
+              }, 200);
+            </script>
+        """.trimIndent()
+        val HIJACK = """
+            <!doctype html><meta charset="utf-8"><title>/hijack</title>
+            <style>html, body { height: 100% }</style>
+            <body onclick="window.open('$OTHER_SITE/')">
+        """.trimIndent()
+        /** Any place that is tapped is on a close button. */
+        fun close(then: String) = """
+            <!doctype html><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width">
+            <style>
+              body { margin: 0; display: flex; flex-wrap: wrap }
+              i { width: 60px; height: 60px }
+            </style>
+            <script>
+              document.title = location.pathname;
+              for (let n = 0; n < 200; n++) document.write('<i class="close-btn">x</i>');
+              addEventListener("click", () => { $then; });
+            </script>
+        """.trimIndent()
+        val AWAY = """
+            <!doctype html><meta charset="utf-8"><title>away</title>
+            <a href="$OTHER_SITE/" target="_blank" style="display: block; height: 2000px">Away</a>
         """.trimIndent()
         val LINKS = """
             <!doctype html><meta charset="utf-8"><title>links</title>

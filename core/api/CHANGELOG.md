@@ -6,6 +6,12 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Ads that cover the page and taps turned against the user (ADR 0034). New
+  `Tap`, `Overlay`, `SharedMatcher::refuses_tab`, `refuses_leaving` and
+  `is_ad_overlay`, and `PageCosmetics::overlays`. FFI: `TapInfo`,
+  `OverlayInfo`, the same methods on `RequestMatcher`, and
+  `PageCosmetics::overlays`. **Breaking:** code that builds `PageCosmetics`
+  field by field needs `overlays`.
 - Warnings about dangerous sites (ADR 0032). New `SiteGuard` with
   `load` and `refuses`, `Core::site_guard`, `Core::open_dangerous_site`,
   `Error::NoSiteWarning`, `DangerousSites` and `MAX_OPENED_SITES`. FFI: the

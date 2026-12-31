@@ -2,10 +2,12 @@ package app.privatebrowser.adapters
 
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.pb_ffi.OverlayInfo
 import uniffi.pb_ffi.PageCosmetics
 import uniffi.pb_ffi.RequestDecision
 import uniffi.pb_ffi.RequestMatcherInterface
 import uniffi.pb_ffi.ResourceKind
+import uniffi.pb_ffi.TapInfo
 
 /**
  * Answers the extension's questions with the core's matcher. Runs on a
@@ -40,9 +42,34 @@ internal class RequestAnswers(
         return answer.toString() to true
     }
 
-    /** Whether the page at [opener] may not open [url] in a new tab. */
-    fun blocksPopup(url: String, opener: String): Boolean =
-        matcher.decide(url, opener, ResourceKind.POPUP) != RequestDecision.Allow
+    /**
+     * Whether the page at [opener] may not open [url] in a new tab after
+     * [tap]. Without a tap, only the lists decide.
+     */
+    fun blocksPopup(url: String, opener: String, tap: TapInfo?): Boolean =
+        matcher.decide(url, opener, ResourceKind.POPUP) != RequestDecision.Allow ||
+            (tap != null && matcher.refusesTab(url, opener, tap))
+
+    /** Whether the page at [page] may not go to [url] itself after [tap]. */
+    fun refusesLeaving(url: String, page: String, tap: TapInfo): Boolean =
+        matcher.refusesLeaving(url, page, tap)
+
+    /** Whether what [message] describes covers the page at [page] with an ad. */
+    fun isAdOverlay(page: String, message: JSONObject): Boolean = matcher.isAdOverlay(
+        page,
+        OverlayInfo(
+            letters = count(message, "letters"),
+            usable = message.optBoolean("usable"),
+            missing = count(message, "missing"),
+            pictures = strings(message, "pictures").map { it.ifEmpty { null } },
+            links = strings(message, "links"),
+            afterTap = message.optBoolean("afterTap"),
+            afterAd = message.optBoolean("afterAd"),
+        ),
+    )
+
+    private fun count(message: JSONObject, key: String) =
+        message.optInt(key).coerceAtLeast(0).toUInt()
 
     /** The stylesheet for a page that starts, with the state for [names]. */
     fun page(url: String): Pair<String, PageCosmetics> {
@@ -50,6 +77,7 @@ internal class RequestAnswers(
         val answer = JSONObject()
             .put("css", cosmetics.hideCss())
             .put("generic", !cosmetics.genericHideOff())
+            .put("overlays", cosmetics.overlays())
             .put("steps", JSONArray(cosmetics.proceduralRules()))
         return answer.toString() to cosmetics
     }
