@@ -19,7 +19,9 @@ another key: people had to uninstall the app and lose their bookmarks.
   - Rust crates and Android libraries move only when osv.dev knows a problem
     in the version we ship and a fix exists. A problem without a usable fix
     is named in the pull request.
-  - The list of dangerous sites (ADR 0032) moves to the newest.
+  - The list of dangerous sites (ADR 0032) moves to the newest. If no source
+    of it answers, the rest is still proposed, and the workflow fails so that
+    somebody notices.
 - **A person merges it.** GitHub starts no code review for it, and the pull
   request says so. The emulator tests run on the branch first. An
   update that breaks the browser must not reach people by itself.
