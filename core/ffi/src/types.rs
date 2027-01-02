@@ -58,7 +58,7 @@ impl From<api::EnginePrivacy> for EnginePrivacyInfo {
 /// Rule formats a shields adapter accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum RuleFormatKind {
-    /// WebKit content-blocker JSON.
+    /// WebKit content-blocker JSON: one rule list, a JSON array, per line.
     WebKitContentRules,
     /// Rules for the built-in GeckoView extension.
     GeckoExtension,

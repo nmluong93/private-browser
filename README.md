@@ -5,7 +5,7 @@ A lightweight, privacy-first, ad-free browser for iOS, macOS and Android.
 - Shared Rust **privacy core** (`core/`): tabs, navigation, privacy policy,
   content blocking, storage.
 - Native **shells**: SwiftUI on WebKit for iOS and macOS, Kotlin on GeckoView
-  for Android (`shells/`, not started yet).
+  for Android (`shells/`). Android and macOS have a first version.
 - Architecture: [ADR 0001](docs/adr/0001-architecture.md).
   Conventions: [CLAUDE.md](CLAUDE.md) and [ADR 0002](docs/adr/0002-engineering-conventions.md).
 

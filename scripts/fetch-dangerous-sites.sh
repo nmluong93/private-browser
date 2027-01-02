@@ -22,14 +22,19 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# macOS brings shasum, and a sha256sum that cannot check a hash by itself.
+sha256() {
+  if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1
+}
+
 own="https://github.com/nmluong93/private-browser/releases/download/dangerous-sites/$hash.txt"
 found=
 for from in "$own" "$url"; do
   if ! curl -sSfL --retry 4 --max-filesize 50000000 --proto-redir =https \
       -o "$work/sites.txt" --url "$from"; then
     echo "No list at $from" >&2
-  elif ! sha256sum -c --status <<<"$hash  $work/sites.txt"; then
-    echo "Not the pinned list: $from has $(sha256sum "$work/sites.txt" | cut -d' ' -f1)" >&2
+  elif got="$(sha256 "$work/sites.txt")"; [[ "$got" != "$hash" ]]; then
+    echo "Not the pinned list: $from has $got" >&2
   else
     found=1
     break

@@ -39,24 +39,36 @@ struct Rule {
 /// request would be blocked.
 #[derive(Debug, Default)]
 pub struct SimulatedWebKitTarget {
-    rules: Mutex<Vec<Rule>>,
+    lists: Mutex<Vec<Vec<Rule>>>,
 }
 
 impl SimulatedWebKitTarget {
     /// Number of active rules.
     pub fn rule_count(&self) -> usize {
-        lock(&self.rules).len()
+        lock(&self.lists).iter().map(Vec::len).sum()
     }
 
     /// Would WebKit block a request for `url` made by the page at
     /// `page_url`? `resource_type` is a WebKit name: `document`, `image`,
     /// `style-sheet`, `script`, `font`, `raw`, `media`, ...
     pub fn would_block(&self, url: &str, page_url: &str, resource_type: &str) -> bool {
-        let rules = lock(&self.rules);
         let page_host = host(page_url);
         let third_party = registrable(host(url)) != registrable(page_host);
+        // WebKit runs each list on its own; one that blocks is enough.
+        lock(&self.lists)
+            .iter()
+            .any(|rules| Self::list_blocks(rules, url, page_host, third_party, resource_type))
+    }
+
+    fn list_blocks(
+        rules: &[Rule],
+        url: &str,
+        page_host: &str,
+        third_party: bool,
+        resource_type: &str,
+    ) -> bool {
         let mut blocked = false;
-        for rule in rules.iter() {
+        for rule in rules {
             if !rule.matches(url, page_host, third_party, resource_type) {
                 continue;
             }
@@ -153,20 +165,23 @@ impl ShieldsTarget for SimulatedWebKitTarget {
         if payload.format != RuleFormat::WebKitContentRules {
             return Err(PortError::Unsupported);
         }
-        let json: Value = serde_json::from_slice(&payload.bytes)
-            .map_err(|_| PortError::Platform("rules are not JSON".into()))?;
-        let list = json
-            .as_array()
-            .ok_or_else(|| PortError::Platform("rules are not a JSON array".into()))?;
-        if list.len() > WEBKIT_RULE_LIMIT {
-            return Err(PortError::Platform("too many rules".into()));
+        let mut lists = Vec::new();
+        for json in serde_json::Deserializer::from_slice(&payload.bytes).into_iter::<Value>() {
+            let json = json.map_err(|_| PortError::Platform("rules are not JSON".into()))?;
+            let list = json
+                .as_array()
+                .ok_or_else(|| PortError::Platform("rules are not a JSON array".into()))?;
+            if list.len() > WEBKIT_RULE_LIMIT {
+                return Err(PortError::Platform("too many rules".into()));
+            }
+            lists.push(
+                list.iter()
+                    .map(Rule::parse)
+                    .collect::<Result<Vec<_>, _>>()?,
+            );
         }
-        let parsed = list
-            .iter()
-            .map(Rule::parse)
-            .collect::<Result<Vec<_>, _>>()?;
-        // Replace only after the whole list compiled, as WebKit does.
-        *lock(&self.rules) = parsed;
+        // Replace only after every list compiled, as the shells do.
+        *lock(&self.lists) = lists;
         Ok(())
     }
 }
@@ -239,6 +254,16 @@ mod tests {
         );
         assert!(t.would_block("https://ads.example/x", PAGE, "script"));
         assert!(!t.would_block("https://ads.example/ok", PAGE, "script"));
+    }
+
+    #[test]
+    fn an_exception_only_unblocks_within_its_own_list() {
+        const BLOCK: &str =
+            r#"[{"trigger":{"url-filter":"ads\\.example"},"action":{"type":"block"}}]"#;
+        const ALLOW: &str = r#"[{"trigger":{"url-filter":"ads\\.example"},"action":{"type":"ignore-previous-rules"}}]"#;
+        let t = target(&format!("{BLOCK}\n{ALLOW}"));
+        assert_eq!(t.rule_count(), 2);
+        assert!(t.would_block("https://ads.example/x", PAGE, "script"));
     }
 
     #[test]

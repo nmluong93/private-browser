@@ -25,6 +25,9 @@ The warnings about dangerous sites use a list inside the app ([0032](adr/0032-da
 no address is sent anywhere to be checked, and the list changes only with a
 new version of the app.
 
+On macOS, WebKit's fraudulent-website warning and link previews are off
+(`shells/apple/Sources/Adapters/WebKitEngine.swift`, [0036](adr/0036-mac-shell.md)).
+
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.
 Address-bar suggestions come from on-device history and bookmarks only.

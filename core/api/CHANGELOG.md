@@ -6,6 +6,10 @@ version bump and a migration note here.
 
 ## 0.1.0 (unreleased)
 
+- Fixed: the default lists were over WebKit's limit for one rule list, so
+  nothing was blocked there. **Breaking:** a `WebKitContentRules` payload now
+  holds one rule list per line. Migration: split it at line breaks and load
+  every list.
 - Ads that cover the page and taps turned against the user (ADR 0034). New
   `Tap`, `Overlay`, `SharedMatcher::refuses_tab`, `refuses_leaving` and
   `is_ad_overlay`, and `PageCosmetics::overlays`. FFI: `TapInfo`,
