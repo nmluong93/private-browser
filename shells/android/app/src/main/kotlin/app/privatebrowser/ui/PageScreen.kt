@@ -205,9 +205,6 @@ private fun GeckoPage(
                 if (front) ViewGroup.FOCUS_AFTER_DESCENDANTS
                 else ViewGroup.FOCUS_BLOCK_DESCENDANTS
             view.isFocusable = front
-            // Turning the line above off turns this off too, but not back on:
-            // a tap would then give the page no focus, and so no keyboard.
-            view.isFocusableInTouchMode = front
             if (!front) view.clearFocus()
             if (view.session !== session) {
                 view.callOff() // still to the tab that was pulled

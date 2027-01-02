@@ -492,9 +492,16 @@ class BrowsingTest {
         rule.onNodeWithText(site.address.removePrefix("http://")).performClick()
         rule.onNode(hasSetTextAction()).assertIsDisplayed()
         onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        // The screen only fades out while the test waits for it, and until
+        // then it would take the tap.
+        rule.waitUntil(LOAD_MS) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
         rule.waitUntil("keyboard closed again", LOAD_MS) { !keyboardIsOpen() }
+        rule.waitForIdle()
 
         tapPage()
+        rule.waitUntil("focus after the address bar", LOAD_MS) {
+            onMainGet { rule.activity.currentFocus } === pageView()
+        }
         rule.waitUntil("keyboard after the address bar", LOAD_MS) { keyboardIsOpen() }
     }
 
