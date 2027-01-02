@@ -23,7 +23,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
@@ -68,6 +70,7 @@ class BrowsingTest {
                 "/hijack" to ("text/html" to HIJACK),
                 "/close" to ("text/html" to close("location.href = '$OTHER_SITE/'")),
                 "/close-detour" to ("text/html" to close("location.href = '/go'")),
+                "/field" to ("text/html" to FIELD),
                 "/away" to ("text/html" to AWAY),
                 "/leave" to ("text/html" to LEAVE),
                 "/good.js" to ("text/javascript" to "window.good = true;"),
@@ -478,6 +481,35 @@ class BrowsingTest {
         rule.waitUntil(LOAD_MS) { imeOptions().any { it and flag != 0 } }
     }
 
+    @Test
+    fun regression_the_keyboard_opens_for_a_page_after_another_screen() {
+        open(private = false, path = "/field")
+        waitForTab { it.title == "field" && !it.loading }
+        tapPage()
+        rule.waitUntil("keyboard on a fresh page", LOAD_MS) { keyboardIsOpen() }
+
+        // Any screen over the page; the address bar is the most common one.
+        rule.onNodeWithText(site.address.removePrefix("http://")).performClick()
+        rule.onNode(hasSetTextAction()).assertIsDisplayed()
+        onMain { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        // The screen only fades out while the test waits for it, and until
+        // then it would take the tap.
+        rule.waitUntil(LOAD_MS) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil("keyboard closed again", LOAD_MS) { !keyboardIsOpen() }
+        rule.waitForIdle()
+
+        tapPage()
+        rule.waitUntil("focus after the address bar", LOAD_MS) {
+            onMainGet { rule.activity.currentFocus } === pageView()
+        }
+        rule.waitUntil("keyboard after the address bar", LOAD_MS) { keyboardIsOpen() }
+    }
+
+    private fun keyboardIsOpen() = onMainGet {
+        ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    }
+
     /** What the keyboard was told about the fields it served. */
     private fun imeOptions(): List<Int> {
         val out = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
@@ -581,6 +613,13 @@ class BrowsingTest {
               addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
               addEventListener("touchmove", () => { document.title = "moved"; });
             </script>
+        """.trimIndent()
+        /** A text field wherever it is tapped. */
+        val FIELD = """
+            <!doctype html><meta charset="utf-8"><title>field</title>
+            <meta name="viewport" content="width=device-width">
+            <style>body { margin: 0 } textarea { width: 100%; height: 100vh }</style>
+            <textarea aria-label="Text"></textarea>
         """.trimIndent()
         /** Asks before the user leaves. */
         val STAY = """
