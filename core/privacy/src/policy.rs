@@ -12,7 +12,8 @@ pub struct PrivacyPolicy {
     pub send_gpc: bool,
     /// Remove known tracking parameters from URLs before loading them.
     pub strip_tracking_params: bool,
-    /// Engine for address-bar searches; only non-profiling engines exist.
+    /// Engine for address-bar searches. The default does not profile users;
+    /// Google is the user's own choice (ADR 0035).
     pub search_engine: SearchEngine,
     /// Use the cookie-banner filter lists: hide consent pop-ups and block
     /// the scripts that show them, without accepting anything.
@@ -52,7 +53,8 @@ impl Default for PrivacyPolicy {
 }
 
 impl PrivacyPolicy {
-    /// Whether `self` turns off a protection that `other` has on. Shells
+    /// Whether `self` turns off a protection that `other` has on, or moves
+    /// searches to an engine that may profile the user. Shells
     /// ask the user before applying a weaker policy they did not choose
     /// themselves (an imported file, a sync).
     pub fn is_weaker_than(&self, other: &PrivacyPolicy) -> bool {
@@ -63,6 +65,7 @@ impl PrivacyPolicy {
             || (other.hide_cookie_banners && !self.hide_cookie_banners)
             || (other.block_fingerprinting && !self.block_fingerprinting)
             || (other.clear_on_exit && !self.clear_on_exit)
+            || (self.search_engine.may_profile() && !other.search_engine.may_profile())
             || self.history_retention > other.history_retention
     }
 
@@ -150,5 +153,17 @@ mod tests {
             ..strict
         };
         assert!(!other_engine.is_weaker_than(&strict));
+    }
+
+    #[test]
+    fn moving_searches_to_google_is_weaker_and_moving_away_is_not() {
+        let private = PrivacyPolicy::default();
+        let google = PrivacyPolicy {
+            search_engine: SearchEngine::Google,
+            ..private
+        };
+        assert!(google.is_weaker_than(&private));
+        assert!(!private.is_weaker_than(&google));
+        assert!(!google.is_weaker_than(&google));
     }
 }

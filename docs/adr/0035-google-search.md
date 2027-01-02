@@ -15,6 +15,8 @@ makes the address bar less useful. The user asked for the choice.
 - `SearchEngine::Google` joins the setting, last in the list. DuckDuckGo
   stays the default, also for settings files that name no engine.
 - Google is used only after the user picks it. The browser never suggests it.
+- A policy that moves searches to Google counts as weaker in
+  `is_weaker_than`, so an imported settings file cannot do it unasked.
 - The list says in one line what the choice costs: Google may save searches
   and link them to the user. There is no second question.
 - The search address carries the search terms and nothing else: no client

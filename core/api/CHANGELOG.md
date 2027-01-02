@@ -8,7 +8,8 @@ version bump and a migration note here.
 
 - Google as a search engine the user can choose (ADR 0035). New
   `SearchEngine::Google`, saved as `"google"`. FFI: `SearchEngineKind::Google`.
-  The default stays DuckDuckGo. **Breaking:** exhaustive matches need the new
+  The default stays DuckDuckGo, and a settings file that moves searches to
+  Google counts as weakening privacy. **Breaking:** exhaustive matches need the new
   variant. Migration: name it in settings, with a note that Google may link
   searches to the user.
 - Ads that cover the page and taps turned against the user (ADR 0034). New

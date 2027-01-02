@@ -51,6 +51,14 @@ impl SearchEngine {
         Self::ALL.into_iter().find(|e| e.id() == id)
     }
 
+    /// Whether the engine may save searches and link them to the user.
+    pub(crate) fn may_profile(self) -> bool {
+        match self {
+            Self::DuckDuckGo | Self::Startpage | Self::BraveSearch | Self::Mojeek => false,
+            Self::Google => true,
+        }
+    }
+
     fn base(self) -> &'static str {
         match self {
             Self::DuckDuckGo => "https://duckduckgo.com/",
