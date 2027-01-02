@@ -51,6 +51,7 @@ fun SettingsScreen(browser: Browser, back: () -> Unit) = ListScreen(R.string.set
         Choice(
             R.string.set_search, policy.searchEngine,
             SearchEngineKind.entries.associateWith(::engineName),
+            mapOf(SearchEngineKind.GOOGLE to R.string.search_google_detail),
         ) { set(policy.copy(searchEngine = it)) }
         HorizontalDivider()
         Toggle(R.string.set_https, policy.httpsOnly, R.string.set_https_detail) {
@@ -125,10 +126,17 @@ internal fun engineName(engine: SearchEngineKind): Int = when (engine) {
     SearchEngineKind.STARTPAGE -> R.string.search_startpage
     SearchEngineKind.BRAVE_SEARCH -> R.string.search_brave
     SearchEngineKind.MOJEEK -> R.string.search_mojeek
+    SearchEngineKind.GOOGLE -> R.string.search_google
 }
 
 @Composable
-private fun <T> Choice(title: Int, now: T, options: Map<T, Int>, pick: (T) -> Unit) {
+private fun <T> Choice(
+    title: Int,
+    now: T,
+    options: Map<T, Int>,
+    details: Map<T, Int> = emptyMap(),
+    pick: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(stringResource(title)) },
@@ -144,6 +152,7 @@ private fun <T> Choice(title: Int, now: T, options: Map<T, Int>, pick: (T) -> Un
                 options.forEach { (value, label) ->
                     ListItem(
                         headlineContent = { Text(stringResource(label)) },
+                        supportingContent = details[value]?.let { { Text(stringResource(it)) } },
                         leadingContent = { RadioButton(value == now, onClick = null) },
                         colors = seeThrough(),
                         modifier = Modifier.selectable(value == now, role = Role.RadioButton) {

@@ -234,7 +234,7 @@ fn per_request_matchers_follow_site_shields() {
 fn settings_and_sessions_round_trip_without_private_tabs() {
     let (_, _, core) = webkit();
     let mut policy = default_policy();
-    policy.search_engine = SearchEngineKind::Mojeek;
+    policy.search_engine = SearchEngineKind::Google;
     core.set_policy(policy).unwrap();
     core.dispatch(BrowserCommand::OpenTab {
         url: Some("https://a.example/".into()),

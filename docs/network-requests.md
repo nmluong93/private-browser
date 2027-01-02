@@ -7,7 +7,7 @@ rule 1). Keep this page in step with the code; reviewers check it.
 | Request | When | What is sent | Opt-in | ADR |
 | --- | --- | --- | --- | --- |
 | Page loads | The user opens or follows a link, or submits the address bar | What the site asks for, with GPC and HTTPS-only applied | User action | [0001](adr/0001-architecture.md) |
-| Address-bar search | The user submits a search | The search terms, to the chosen non-profiling engine only | User action | [0004](adr/0004-engine-events-and-saved-data.md) |
+| Address-bar search | The user submits a search | The search terms, to the chosen engine only: DuckDuckGo unless the user picks another | User action | [0004](adr/0004-engine-events-and-saved-data.md), [0035](adr/0035-google-search.md) |
 | Filter-list bundle update | At most once a day, on unmetered networks, when the device is not in low-power mode | Nothing beyond the HTTPS request for one signed file; no identifier | On by default | [0007](adr/0007-signed-filter-lists.md) |
 | Breakage report | The user reviews one report and confirms sending it | Site host, kind, app version, shields settings | Each report | [0009](adr/0009-fingerprinting-and-breakage-reports.md) |
 | Video download | The user opens "Download video" (the manifests of the videos the page already loaded), then chooses one (its pieces) | What the page itself would send, with cookies only to the page's own site and only the page's origin as referrer | User action | [0031](adr/0031-video-downloads.md) |

@@ -30,7 +30,8 @@ data must never include private tabs (rule 4).
 - **Address bar**: `pb_privacy::interpret_input` (input at most 8 KiB)
   prepares `http(s)` URLs like any navigation, turns bare hosts into
   `https://` URLs, rejects script and local schemes, and searches anything
-  else with a non-profiling `SearchEngine` (DuckDuckGo by default).
+  else with a non-profiling `SearchEngine` (DuckDuckGo by default; ADR 0035
+  adds Google as a choice).
 - **Saved data** is versioned JSON parsed with `serde_json`, which the
   workspace already uses (ADR 0003); no new crate. Each format has a size
   limit (settings 256 KiB, session 8 MiB), every field is type checked,

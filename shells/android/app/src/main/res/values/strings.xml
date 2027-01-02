@@ -105,6 +105,8 @@
     <string name="search_startpage" translatable="false">Startpage</string>
     <string name="search_brave" translatable="false">Brave Search</string>
     <string name="search_mojeek" translatable="false">Mojeek</string>
+    <string name="search_google" translatable="false">Google</string>
+    <string name="search_google_detail">May save your searches and link them to you</string>
     <string name="set_https">Secure connections only</string>
     <string name="set_https_detail">Asks before opening a site without HTTPS</string>
     <string name="set_cookies">Block cross-site cookies</string>
