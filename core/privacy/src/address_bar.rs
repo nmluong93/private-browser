@@ -7,8 +7,9 @@ pub const MAX_INPUT_BYTES: usize = 8 * 1024;
 /// Longest page URL the core stores or shows, in bytes.
 pub const MAX_PAGE_URL_BYTES: usize = 64 * 1024;
 
-/// Search engine used for address-bar searches. Only engines that do not
-/// profile users are offered; the default is DuckDuckGo.
+/// Search engine used for address-bar searches. The default is DuckDuckGo.
+/// All but Google promise not to profile their users; Google is offered only
+/// as the user's own choice (ADR 0035).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum SearchEngine {
     /// duckduckgo.com
@@ -20,15 +21,18 @@ pub enum SearchEngine {
     BraveSearch,
     /// mojeek.com
     Mojeek,
+    /// google.com; may link searches to the user
+    Google,
 }
 
 impl SearchEngine {
     /// Every engine, in the order settings show them.
-    pub const ALL: [SearchEngine; 4] = [
+    pub const ALL: [SearchEngine; 5] = [
         Self::DuckDuckGo,
         Self::Startpage,
         Self::BraveSearch,
         Self::Mojeek,
+        Self::Google,
     ];
 
     /// Stable identifier used in settings files.
@@ -38,6 +42,7 @@ impl SearchEngine {
             Self::Startpage => "startpage",
             Self::BraveSearch => "brave",
             Self::Mojeek => "mojeek",
+            Self::Google => "google",
         }
     }
 
@@ -46,12 +51,21 @@ impl SearchEngine {
         Self::ALL.into_iter().find(|e| e.id() == id)
     }
 
+    /// Whether the engine may save searches and link them to the user.
+    pub(crate) fn may_profile(self) -> bool {
+        match self {
+            Self::DuckDuckGo | Self::Startpage | Self::BraveSearch | Self::Mojeek => false,
+            Self::Google => true,
+        }
+    }
+
     fn base(self) -> &'static str {
         match self {
             Self::DuckDuckGo => "https://duckduckgo.com/",
             Self::Startpage => "https://www.startpage.com/sp/search",
             Self::BraveSearch => "https://search.brave.com/search",
             Self::Mojeek => "https://www.mojeek.com/search",
+            Self::Google => "https://www.google.com/search",
         }
     }
 
@@ -342,6 +356,14 @@ mod tests {
     }
 
     #[test]
+    fn google_gets_the_search_terms_and_nothing_else() {
+        assert_eq!(
+            SearchEngine::Google.search_url("giá vàng & more"),
+            "https://www.google.com/search?q=gi%C3%A1+v%C3%A0ng+%26+more"
+        );
+    }
+
+    #[test]
     fn host_like_input_the_url_parser_rejects_is_searched() {
         // Looks like host:port, but the port is out of range.
         assert!(is_search("example.com:99999"));
@@ -378,7 +400,7 @@ mod tests {
         for engine in SearchEngine::ALL {
             assert_eq!(SearchEngine::from_id(engine.id()), Some(engine));
         }
-        assert_eq!(SearchEngine::from_id("google"), None);
+        assert_eq!(SearchEngine::from_id("tracker-search"), None);
     }
 
     #[test]

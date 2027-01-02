@@ -118,6 +118,9 @@ pub enum SearchEngineKind {
     BraveSearch,
     /// mojeek.com
     Mojeek,
+    /// google.com; may link searches to the user, so say so where it is
+    /// offered (ADR 0035)
+    Google,
 }
 
 impl From<SearchEngineKind> for api::SearchEngine {
@@ -127,6 +130,7 @@ impl From<SearchEngineKind> for api::SearchEngine {
             SearchEngineKind::Startpage => Self::Startpage,
             SearchEngineKind::BraveSearch => Self::BraveSearch,
             SearchEngineKind::Mojeek => Self::Mojeek,
+            SearchEngineKind::Google => Self::Google,
         }
     }
 }
@@ -138,6 +142,7 @@ impl From<api::SearchEngine> for SearchEngineKind {
             api::SearchEngine::Startpage => Self::Startpage,
             api::SearchEngine::BraveSearch => Self::BraveSearch,
             api::SearchEngine::Mojeek => Self::Mojeek,
+            api::SearchEngine::Google => Self::Google,
         }
     }
 }

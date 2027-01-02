@@ -91,6 +91,25 @@ fn the_search_engine_follows_the_policy() {
 }
 
 #[test]
+fn a_chosen_google_is_used_and_survives_a_restart() {
+    let mut b = browser();
+    b.core
+        .set_policy(PrivacyPolicy {
+            search_engine: SearchEngine::Google,
+            ..PrivacyPolicy::default()
+        })
+        .unwrap();
+    let saved = b.core.export_settings();
+
+    let mut fresh = browser();
+    fresh.core.import_settings(&saved).unwrap();
+    assert_eq!(
+        fresh.core.classify_address_bar("cats").unwrap(),
+        AddressInput::Search("https://www.google.com/search?q=cats".into())
+    );
+}
+
+#[test]
 fn typing_a_script_url_is_refused_and_changes_nothing() {
     let mut b = browser();
     let before = b.core.snapshot();

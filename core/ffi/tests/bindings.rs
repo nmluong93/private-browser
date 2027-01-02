@@ -234,7 +234,7 @@ fn per_request_matchers_follow_site_shields() {
 fn settings_and_sessions_round_trip_without_private_tabs() {
     let (_, _, core) = webkit();
     let mut policy = default_policy();
-    policy.search_engine = SearchEngineKind::Mojeek;
+    policy.search_engine = SearchEngineKind::Google;
     core.set_policy(policy).unwrap();
     core.dispatch(BrowserCommand::OpenTab {
         url: Some("https://a.example/".into()),
@@ -251,12 +251,13 @@ fn settings_and_sessions_round_trip_without_private_tabs() {
     assert!(!String::from_utf8_lossy(&session).contains("secret"));
 
     let (engine, _, fresh) = webkit();
-    assert!(!fresh.settings_weaken_privacy(settings.clone()).unwrap());
+    // A file that moves searches to Google needs the user's yes (ADR 0035).
+    assert!(fresh.settings_weaken_privacy(settings.clone()).unwrap());
     assert_eq!(fresh.import_settings(settings).unwrap(), policy);
     assert_eq!(
         fresh.classify_address_bar("cats".into()).unwrap(),
         AddressKind::Search {
-            url: "https://www.mojeek.com/search?q=cats".into()
+            url: "https://www.google.com/search?q=cats".into()
         }
     );
     let snap = fresh.restore_session(session).unwrap();
