@@ -16,6 +16,7 @@ mod cosmetic;
 mod dangerous;
 mod error;
 mod exceptions;
+mod hijack;
 mod list;
 mod matcher;
 mod param_rules;
@@ -40,6 +41,7 @@ pub use cosmetic::{
 pub use dangerous::{DangerousSites, MAX_DANGEROUS_SITES};
 pub use error::Error;
 pub use exceptions::{MAX_HOST_BYTES, MAX_SITE_EXCEPTIONS, SiteExceptions};
+pub use hijack::{Overlay, Tap};
 pub use list::{FilterList, MAX_LIST_BYTES, MAX_LISTS};
 pub use matcher::Matcher;
 pub use param_rules::{MAX_PARAM_RULES, ParamRules};

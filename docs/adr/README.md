@@ -44,4 +44,5 @@ privacy default.
 | [0031](0031-video-downloads.md) | Video downloads | Accepted |
 | [0032](0032-dangerous-site-warnings.md) | Warnings about dangerous sites, from a list on the device | Accepted |
 | [0033](0033-security-updates-and-signing.md) | Weekly security updates and one signing key | Accepted |
-| [0034](0034-mac-shell.md) | The Mac shell | Accepted |
+| [0034](0034-ad-windows-and-taps.md) | Ads that cover the page, and taps turned against the user | Accepted |
+| [0036](0036-mac-shell.md) | The Mac shell | Accepted |

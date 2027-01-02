@@ -1,4 +1,4 @@
-# 0034. The Mac shell
+# 0036. The Mac shell
 
 - Status: Accepted
 - Date: 2026-12-30

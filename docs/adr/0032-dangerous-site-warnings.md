@@ -17,6 +17,11 @@ nobody which sites are visited.
   and scam feeds. The build downloads it at a pinned revision, checks its
   hash, and the app's signature covers it, like the filter lists. The weekly
   update (ADR 0033) moves the pin. The app makes no new request.
+- **We keep a copy of every list we ship**, in this repository's release
+  `dangerous-sites`, named after its hash. The build looks there first and
+  then at the pinned address. On 2026-12-31 the list's GitHub project went
+  offline and no Android build worked. The weekly update asks its author's
+  GitLab mirror next; that one forgets old revisions, so it alone is no copy.
 - **The file holds hashes, not names**: the first 8 bytes of each domain's
   SHA-256, sorted (`tools/lists/dangerous.py`). It is 2 MB on disk and in
   memory; a lookup is a few hashes and binary searches. SHA-256 is used to

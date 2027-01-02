@@ -33,6 +33,7 @@ class TabDelegates(
         session.navigationDelegate = Navigation(tab, engine)
         session.progressDelegate = Progress(tab, engine)
         session.contentDelegate = Content(tab, engine)
+        session.historyDelegate = History(tab)
         session.mediaSessionDelegate = Media(tab, engine)
         session.promptDelegate = prompts
         session.permissionDelegate = permissions(tab.id)
@@ -47,6 +48,7 @@ class TabDelegates(
             navigationDelegate = null
             progressDelegate = null
             contentDelegate = null
+            historyDelegate = null
             mediaSessionDelegate = null
             promptDelegate = null
             permissionDelegate = null
@@ -62,11 +64,41 @@ class TabDelegates(
             if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
                 return GeckoResult.allow() // decided in onNewSession
             }
+            if (!request.hasUserGesture || request.isRedirect || request.uri == tab.requestedUrl) {
+                return decide(session, request)
+            }
+            val result = GeckoResult<AllowOrDeny>()
+            shields.afterTap(tab) {
+                val open = engine.tabs().any { it === tab }
+                result.completeFrom(if (open) decide(session, request) else GeckoResult.deny())
+            }
+            return result
+        }
+
+        private fun decide(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny> {
+            if (
+                !tab.movingInHistory && request.uri != tab.requestedUrl &&
+                shields.refusesLeaving(tab, request.uri, request.isRedirect)
+            ) {
+                if (request.isRedirect) tab.deadEnd = tab.detour
+                engine.events?.onPopupBlocked(tab.id, request.uri, tab.private)
+                return GeckoResult.deny()
+            }
+            if (!request.isRedirect) {
+                tab.detour = request.uri
+                tab.deadEnd = null
+            }
             when (engine.sort(tab, request)) {
                 MainLoad.PROCEED -> {
                     // Asked for every page: typed, tapped or redirected to.
                     if (engine.refuses(tab, request.uri)) {
                         fail(request.uri, LoadErrorKind.DANGEROUS_SITE)
+                        // Else Gecko shows the answer that redirected as a
+                        // page, in place of the one to go back to.
+                        if (request.isRedirect) session.stop()
                         return GeckoResult.deny()
                     }
                     // The page's own idea: the tab must not show the new
@@ -107,9 +139,11 @@ class TabDelegates(
         // without a link back to the page that opened it.
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
             if (uri.startsWith("https://") || uri.startsWith("http://")) {
-                shields.checkPopup(uri, (tab.pageUrl ?: tab.url).orEmpty()) { blocked ->
-                    if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
-                    else engine.events?.onNewTabRequested(uri, tab.private)
+                shields.afterTap(tab) {
+                    shields.checkPopup(tab, uri) { blocked ->
+                        if (blocked) engine.events?.onPopupBlocked(tab.id, uri, tab.private)
+                        else engine.events?.onNewTabRequested(uri, tab.private)
+                    }
                 }
             }
             return null
@@ -121,6 +155,12 @@ class TabDelegates(
             perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
             hasUserGesture: Boolean,
         ) {
+            if (url != null && url == tab.deadEnd) {
+                // Not a page the user asked for: return to the one before.
+                tab.deadEnd = null
+                session.goBack()
+                return
+            }
             tab.pageUrl = url
             // A step within the page starts no load.
             if (url == tab.requestedUrl) tab.awaitingStart = false
@@ -163,6 +203,15 @@ class TabDelegates(
         private fun reportHistory() = engine.report(
             EngineEventInfo.HistoryChanged(tab.id, tab.canGoBack, tab.canGoForward)
         )
+    }
+
+    private class History(val tab: GeckoTab) : GeckoSession.HistoryDelegate {
+        override fun onHistoryStateChange(
+            session: GeckoSession,
+            historyList: GeckoSession.HistoryDelegate.HistoryList,
+        ) {
+            tab.visited = historyList.takeLast(MAX_VISITED).mapTo(HashSet()) { it.uri }
+        }
     }
 
     private class Progress(val tab: GeckoTab, val engine: GeckoEngine) :
@@ -253,5 +302,10 @@ class TabDelegates(
 
         private fun playing(now: Boolean) =
             engine.report(EngineEventInfo.AudioChanged(tab.id, now))
+    }
+
+    private companion object {
+        /** Gecko itself keeps 50 pages per tab. */
+        const val MAX_VISITED = 50
     }
 }

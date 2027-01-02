@@ -1,6 +1,6 @@
 # shells/apple (SwiftUI on WebKit) — macOS first, iOS later
 
-Read the root `CLAUDE.md` first. Decisions and known gaps: ADR 0034.
+Read the root `CLAUDE.md` first. Decisions and known gaps: ADR 0036.
 
 - A Swift package: `Adapters` (port implementations), `PrivateBrowser` (the
   app) and `CoreBindings` (UniFFI-generated, in `Generated/`, never edited).

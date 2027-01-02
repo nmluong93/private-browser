@@ -10,6 +10,10 @@ on:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+  # A list that came in another way is kept too.
+  push:
+    branches: [main]
+    paths: [tools/lists/dangerous-sites.pin, scripts/keep-dangerous-sites.sh]
 
 permissions: {}
 
@@ -24,12 +28,13 @@ jobs:
   # Runs the new versions' build code, so it may only read.
   check:
     name: Look for updates
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
+      no-list: ${{ steps.diff.outputs.no-list }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -64,6 +69,9 @@ jobs:
           git diff > /tmp/update/changes.patch
           if [[ -s /tmp/update/changes.patch ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -e /tmp/update/no-list ]]; then
+            echo "no-list=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.diff.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -111,6 +119,8 @@ jobs:
         run: |
           # This branch is the workflow's own: last week's is replaced.
           git push --force origin "$BRANCH"
+          # Before the builds, which look for the copy.
+          scripts/keep-dangerous-sites.sh
           # A push by a workflow starts no other workflow, except like this.
           gh workflow run ci.yml --ref "$BRANCH"
           gh workflow run android.yml --ref "$BRANCH"
@@ -122,3 +132,30 @@ jobs:
             echo "::error::The update is ready on the branch $BRANCH, but GitHub refused the pull request. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests."
             exit 1
           fi
+
+  # Our own copy of the list that main is built with.
+  keep:
+    name: Keep the list of dangerous sites
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/keep-dangerous-sites.sh
+
+  # Fails, so that GitHub tells the owner. The other updates went ahead.
+  no-list:
+    name: The list of dangerous sites has a source
+    needs: check
+    if: needs.check.outputs.no-list == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::No source of the list of dangerous sites answered. The app keeps the list it has, which gets old. See SITES in tools/updates/check.py."
+          exit 1

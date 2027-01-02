@@ -26,7 +26,7 @@ no address is sent anywhere to be checked, and the list changes only with a
 new version of the app.
 
 On macOS, WebKit's fraudulent-website warning and link previews are off
-(`shells/apple/Sources/Adapters/WebKitEngine.swift`, [0034](adr/0034-mac-shell.md)).
+(`shells/apple/Sources/Adapters/WebKitEngine.swift`, [0036](adr/0036-mac-shell.md)).
 
 There is no telemetry, analytics or crash reporting, and no request is
 made on the user's behalf in the background other than the list update.

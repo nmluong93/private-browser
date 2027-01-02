@@ -7,7 +7,16 @@ browser.webRequest.onBeforeRequest.addListener(
   (details) => {
     const ask = question(details);
     if (!ask) return {};
-    return browser.runtime.sendNativeMessage(APP, ask).then(verdict, () => ({}));
+    return browser.runtime.sendNativeMessage(APP, ask).then((text) => {
+      const result = verdict(text);
+      if ((result.cancel || result.redirectUrl) && isPartOfPage(details)) {
+        // The page may have a window around it that is empty now.
+        browser.tabs
+          .sendMessage(details.tabId, { blocked: details.url }, { frameId: 0 })
+          .catch(() => {});
+      }
+      return result;
+    }, () => ({}));
   },
   { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
   ["blocking"]

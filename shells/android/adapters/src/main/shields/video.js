@@ -226,6 +226,8 @@
   document.addEventListener("loadedmetadata", played, true);
   document.addEventListener("playing", played, true);
   document.addEventListener("emptied", () => soon(), true);
+  // A stream may say only later how long it is, which tells whose it is.
+  document.addEventListener("durationchange", () => soon(), true);
   document.addEventListener("scroll", moving, { capture: true, passive: true });
   window.addEventListener("resize", moving);
   window.addEventListener("load", () => soon());
